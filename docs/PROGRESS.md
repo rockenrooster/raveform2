@@ -5,7 +5,7 @@ is a signed release `build-<commits>` (first: build-25). The release key is in `
 owner should keep one more elsewhere. The title's UPDATE button downloads a newer release, checks its sum and signer and hands it to
 Android's installer.
 
-## "Audit again keeping in mind the spirit of raveform" (the owner, 2026-12-23): the swarm is back (build 51)
+## "Audit again keeping in mind the spirit of raveform" (the owner, 2026-12-23): the swarm is back (build 52)
 
 The first audit held the game against its own plan; this one against the first game. Both were measured the same way (DESIGN.md, section 0): a bot
 that never aims, looking through the game's camera. **RAVEFORM 2 played the song and had lost the swarm:** 4 to 18 enemies on the screen where the first

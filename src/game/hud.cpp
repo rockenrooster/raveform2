@@ -403,9 +403,8 @@ void Game::uiPlay() {
         }
         for (const sim::Pickup& c : w_->pick) {
             V2 px;
-            if (!c.on || c.kind < sim::kSingleAt || !onScreen(ground(c.pos, 3.3f), px)) continue;
-            const int k = c.kind - sim::kSingleAt;
-            ui_.text(sim::kSingle[k].name, px.x, px.y, 9 * dp, kGroove, ink(1), {kMid, 0.04f, 0, 3 * dp, paper(0.8f)});
+            if (!c.on || c.kind < sim::kSingleAt || !onScreen(ground(c.pos, 0), px)) continue;
+            ui_.text(sim::kSingle[c.kind - sim::kSingleAt].name, px.x, px.y + 34 * dp, 9 * dp, kGroove, ink(1), {kMid, 0.04f, 0, 3 * dp, paper(0.8f)});  // under its ring: over the others stand the cuts' signs
         }
     }
     // The groove along the top: how far the record has played, or how much is left of the headliner.
@@ -439,7 +438,7 @@ void Game::uiPlay() {
             if (w_->rising || w_->building) {
                 char t[32];
                 const int bars = int(std::ceil(left / 4 - 0.01));
-                if (bars > 1) std::snprintf(t, sizeof t, "DROP IN %d", bars), ui_.text(t, cx, gy + 19 * dp, 9 * dp, kGroove, accent(2, 0.75f + 0.25f * m_.kick), {kMid, 0.08f, 0, 2.2f * dp, paper(0.7f)});
+                if (bars > 1) std::snprintf(t, sizeof t, "DROP IN %d", bars), ui_.text(t, cx, gy + 19 * dp, 9.5f * dp, kGroove, ink(1), {kMid, 0.08f, 0, 2.6f * dp, paper(0.75f)});
             }
             ui_.box(cx - gw * 0.5f + gw * all, gy, 9 * dp, 9 * dp, 4.5f * dp, accent(glass_ ? 0 : 1), ink(1), 1.4f * dp);
             ui_.box(cx, gy, 2 * dp, 9 * dp, 0, ink(0.5f)), ui_.box(cx + gw * 0.5f, gy, 2 * dp, 13 * dp, 0, ink(0.8f));
