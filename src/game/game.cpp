@@ -597,6 +597,10 @@ void Game::event(const sim::Event& e) {
             case Ev::Flip: audio_.shot(S::Whoosh, 0.25f, pan, e.b ? 4.0f : 0.0f); return;
             case Ev::Mix:
             case Ev::FlipDeny:
+            case Ev::Loot:
+            case Ev::Level:
+            case Ev::Choice:
+            case Ev::Crowd:
             case Ev::Toss: return;
             case Ev::Hurt: audio_.shot(S::Hurt, 0.35f, pan, 3); return;
             case Ev::Down:
