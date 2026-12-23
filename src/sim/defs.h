@@ -46,6 +46,12 @@ struct CutDef {
 extern const CutDef kCut[kCuts];
 extern const Cut kRiffCut[kRiffs];  // which cut each instrument of the band is
 
+// Mashups, the first game's fusions: two cuts with two dots each can be mixed into one. It is the gold ring of the next choice.
+enum class Mash : u8 { LaserShow, Downpour, WallOfSound, Swarm, Turntablism, ChainReaction, Orchestra, Planetarium, StageDive, Count };
+constexpr int kMashes = int(Mash::Count), kMashAt = 100;  // (in an offer: kMashAt + which)
+struct MashDef { const char* name; const char* brief; Cut a, b; };
+extern const MashDef kMash[kMashes];
+
 enum class Phase : u8 { LeadIn, Part1, Pick1, Part2, Pick2, BossIn, Boss, RunOut, Over };
 enum class Mode : u8 { Set, Single, After, Listen };
 

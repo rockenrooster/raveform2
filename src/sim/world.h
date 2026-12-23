@@ -128,7 +128,9 @@ struct Player {
     V2 past[96];             // where it was (for DELAY), one a tick, ring
     V2 pastAim[96];
     int pastAt = 0;
+    u16 mash = 0;            // mashups, a bit each
     int lv(Cut c) const { return cut[int(c)]; }
+    bool has(Mash m) const { return (mash >> int(m)) & 1; }
     int steps = 2;           // shots a beat just now (the band plays the same ones)
     float xp = 0;            // notes gathered toward the next cut
     int level = 0, owed = 0; // cuts earned; those still to be offered
@@ -305,6 +307,7 @@ struct World {
     void spill(V2 at, int value);
     void stepLoot();
     void take(int i, int cut);
+    void gain(Player& q, int what);            // a cut's next dot, or a mashup
     void clearAll(bool reward);
     void addHype(int i, float v);
     bool active(int side) const { return dropping || seen(side); }

@@ -119,7 +119,7 @@ void World::phrase(bool second) {
     Director& D = dir;
     const int n = D.phrase++;
     const double t = std::floor(beat + 0.5);
-    float budget = R.budget * (1 + 0.05f * float(setup.record)) * (0.62f + 0.13f * float(n)) * (second ? 1.30f : 1.0f) * (setup.level == 0 ? 0.75f : (setup.level == 2 ? 1.25f : 1.0f));
+    float budget = R.budget * (setup.record ? 1.20f + 0.05f * float(setup.record) : 1.0f) * (0.62f + 0.13f * float(n)) * (second ? 1.45f : 1.0f) * (setup.level == 0 ? 0.75f : (setup.level == 2 ? 1.25f : 1.0f));
     budget *= 1 + 0.18f * float(setup.stage);
     if (players > 1) budget *= 1.5f;
     const int here = p[0].side, there = here ^ 1;
@@ -245,7 +245,7 @@ void World::stepDirector() {
         case Phase::Pick1:
         case Phase::Pick2: {  // the calm: until everybody has their cut, then on with it at a bar line, not at once
             bool all = beat - start >= 8;
-            for (int i = 0; i < players; ++i) all = all && (chosen[i] || !p[i].here || p[i].down);
+            for (int i = 0; i < players; ++i) all = all && ((chosen[i] && p[i].owed == 0) || !p[i].here || p[i].down);
             if (all && phaseEnd > 1e11) phaseEnd = std::floor(beat / 4 + 1e-9) * 4 + (beat - std::floor(beat / 4) * 4 > 2.5 ? 8 : 4);
             if (beat >= phaseEnd) phaseTo(phase == Phase::Pick1 ? Phase::Part2 : Phase::BossIn);
             break;

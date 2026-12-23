@@ -360,7 +360,9 @@ void Engine::sixteenth(i64 n) {
             if (building && dropAt_ - b <= 1.01) continue;
             const auto& ra = l == 1 ? t.at : t.upAt[minv(l, 3) - 2];
             const int rs = ra[size_t(((n % i64(ra.size())) + i64(ra.size())) % i64(ra.size()))];
-            if (rs >= 0 && dues_ < 256) due_[dues_++] = {b + double(sw), i, rs, u8(l == 1 ? 0 : minv(l, 3)), 1 + 1.2f * sat(1 - float(b - riffFrom_[p.riff]) / 8)};  // a new one steps forward for two bars
+            const float fresh = 1 + 1.2f * sat(1 - float(b - riffFrom_[p.riff]) / 8);  // a new one steps forward for two bars
+            if (rs >= 0 && l >= 4 && dues_ < 256) due_[dues_++] = {b + double(sw) + (p.read == Read::Drum ? 0.75 : 0.0), i, rs, 3, 0.45f, 0, i8(p.read == Read::Drum ? 0 : 1)};  // a mashup's: doubled an octave up, a drum answered
+            if (rs >= 0 && dues_ < 256) due_[dues_++] = {b + double(sw), i, rs, u8(l == 1 ? 0 : minv(l, 3)), fresh};
             continue;
         }
         const int si = at[size_t(k)];

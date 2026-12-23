@@ -105,7 +105,7 @@ private:
     V4 ink(float a = 1) const;
     V4 paper(float a = 1) const;
     V4 accent(int i, float a = 1) const;
-    void sleeve(int cut, float cx, float cy, float s, float turn, float alpha);
+    void sleeve(int cut, float cx, float cy, float s, float turn, float alpha);  // a cut's, or a mashup's (kMashAt + which)
 
     Args args_;
     Env env_;

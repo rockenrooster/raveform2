@@ -415,7 +415,8 @@ void Game::uiPlay() {
     auto bx = [&](float fromRight) { return swap ? env_.left + fromRight : W - env_.right - fromRight; };
     // Both buttons stand above and beside the place where the aiming thumb lands, a button's width clear of it, as in the first game.
     // FLIP: both sides of the record in one button. A ring closes on it every beat: press as they meet.
-    {
+    const bool calm = w_->phase == Phase::Pick1 || w_->phase == Phase::Pick2;  // (nothing to flip from: the signs get the room)
+    if (!calm) {
         const float x = bx(112 * dp), y = H - env_.bottom - 218 * dp, r = 40 * dp * (pressed_ == 1 ? 0.92f : 1.0f) * (1 + 0.035f * m_.kick);
         const float ph = float(fract(clock_));
         const bool ready = q.flipWait <= 0 && !w_->building;
@@ -433,7 +434,7 @@ void Game::uiPlay() {
         hot(1, x, y, r * 2.35f, r * 2.35f, true);
     }
     // DROP: fills with the crowd's hype. (LISTEN gives it away.)
-    {
+    if (!calm) {
         const float x = bx(206 * dp), y = H - env_.bottom - 156 * dp, full = q.hype >= 1 && !w_->building && !w_->dropping ? 1.0f : 0.0f;
         const float r = (w_->dropping ? 26.0f : lerp(25.0f, 35.0f, dropGlow_)) * dp * (pressed_ == 2 ? 0.92f : 1.0f) * (1 + (full > 0 ? 0.10f : 0.02f) * m_.kick);  // small until it is ready
         dropGlow_ = damp(dropGlow_, full, 8, 0.016f);
@@ -463,12 +464,13 @@ void Game::uiPlay() {
         if (q.hype >= 1 && q.drops == 0) hint(3, "THE CROWD IS READY. PRESS DROP.", 12);
         if (w_->phase == Phase::Part2 && in > 8) hint(4, "RIGHT THUMB AIMS,|IF YOU WANT TO CHOOSE.", 6);
     }
+    const bool signs = w_->trio[me_].open && !calm;  // then the words stand at the top, out of the signs' way
     if (hintT_ > 0) {
-        const float a = sat(hintT_ * 2), size = 9 * dp, x = cx - (swap ? -58 : 58) * dp;
+        const float a = sat(hintT_ * 2), size = 9 * dp, x = cx - (swap ? -58 : 58) * dp * (signs ? 0.0f : 1.0f);
         char l1[96], l2[96] = "";
         std::snprintf(l1, sizeof l1, "%s", hint_);
         if (char* br = std::strchr(l1, '|')) *br = 0, std::snprintf(l2, sizeof l2, "%s", br + 1);
-        const float w = maxv(ui_.width(l1, size, kText, 0.10f), ui_.width(l2, size, kText, 0.10f)) + 40 * dp, h = (l2[0] ? 48.0f : 32.0f) * dp, y = H - env_.bottom - 16 * dp - h * 0.5f;
+        const float w = maxv(ui_.width(l1, size, kText, 0.10f), ui_.width(l2, size, kText, 0.10f)) + 40 * dp, h = (l2[0] ? 48.0f : 32.0f) * dp, y = signs ? env_.top + 42 * dp + h * 0.5f : H - env_.bottom - 16 * dp - h * 0.5f;
         ui_.box(x, y, w, h, 16 * dp, paper(0.74f * a), ink(0.45f * a), 1.2f * dp);
         ui_.text(l1, x, l2[0] ? y - 8.5f * dp : y, size, kText, ink(a), {kMid, 0.10f});
         if (l2[0]) ui_.text(l2, x, y + 8.5f * dp, size, kText, ink(a), {kMid, 0.10f});
@@ -477,6 +479,15 @@ void Game::uiPlay() {
 
 // A cut's sleeve: two inks and a print of its own.
 void Game::sleeve(int cut, float cx, float cy, float s, float turn, float alpha) {
+    if (cut >= sim::kMashAt) {  // two sleeves in a frame of gold
+        const sim::MashDef& m = sim::kMash[cut - sim::kMashAt];
+        const float g = 0.5f + 0.5f * std::sin(time_ * 5);
+        ui_.shadow(cx, cy, s * 1.12f, s * 1.12f, 8 * env_.dp, 12 * env_.dp, rgba(0xffc030, (0.45f + 0.35f * g) * alpha));
+        ui_.gradient(cx, cy, s * 1.14f, s * 1.14f, 8 * env_.dp, rgba(0xffe9a0, alpha), rgba(0xe08a10, alpha), false);
+        sleeve(int(m.a), cx - s * 0.17f, cy - s * 0.17f, s * 0.66f, turn, alpha);
+        sleeve(int(m.b), cx + s * 0.17f, cy + s * 0.17f, s * 0.66f, turn, alpha);
+        return;
+    }
     const sim::CutDef& c = sim::kCut[cut];
     const V4 a = rgba(c.colA, alpha), b = rgba(c.colB, alpha);
     V4 mix2 = {(a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f, (a.z + b.z) * 0.5f, alpha};
@@ -510,7 +521,7 @@ int Game::words(const char* t, float x, float y, float size, float wide, float s
             if (t[n] == 0) break;
         }
         std::snprintf(line, sizeof line, "%.*s", minv(best, 63), t);
-        ui_.text(line, x, y + step * float(lines), size, kText, col, o);
+        if (col.w > 0) ui_.text(line, x, y + step * float(lines), size, kText, col, o);  // (only counted, else)
         ++lines;
         t += best;
         while (*t == ' ') ++t;
@@ -529,39 +540,75 @@ void Game::uiTrio() {
         else if (T.open) ui_.text("FLY INTO THE CUT YOU WANT", cx, 58 * dp + env_.top, 15 * dp, kGroove, ink(1), {kMid, 0.03f, 0, 2.4f * dp, paper(0.7f)});
     }
     if (!T.open || mine().down || rewind_ > 0) return;
-    const float in = easeOutBack(sat(float(w_->beat - T.from) * 1.5f), 1.4f);
+    const float in = easeOutBack(sat(float(w_->beat - T.from) * 1.5f), 1.4f), wide = (calm ? 168.0f : 132.0f) * dp, size = (calm ? 7.4f : 6.8f) * dp, step = size * 1.5f;
+    const V4 gold = glass_ ? rgba(0x9a5a00) : rgba(0xffd050);
+    struct Sign { int c = -1; bool mash = false; const char* title = ""; char t[128], with[64]; float x = 0, top = 0, s = 0, name = 0, tall = 0; } sign[3];
     for (int k = 0; k < 3; ++k) {
+        Sign& g = sign[k];
         const int c = w_->offer[me_][k];
-        if (c < 0) continue;
         V2 px;
-        if (!onScreen(ground(T.at[k], 0), px)) continue;
-        const sim::CutDef& C = sim::kCut[c];
-        const int lv = mine().cut[c];
-        const float held = sat(T.hold[k] / sim::kOrbHold), s = (calm ? 50.0f : 38.0f) * dp * in * (1 + 0.25f * held);
-        char t[128];
-        if (calm && lv > 0) std::snprintf(t, sizeof t, "%s: %s", C.brief, C.what[minv(lv, 2)]);
-        else std::snprintf(t, sizeof t, "%s", calm ? C.what[0] : C.brief);
-        const float size = (calm ? 7.4f : 6.8f) * dp, wide = (calm ? 168.0f : 132.0f) * dp, step = size * 1.5f, name = (calm ? 10.5f : 9.0f) * dp;
-        const int lines = words(t, 0, 0, size, wide, step, {0, 0, 0, 0}, {kMid, 0.04f});
-        const float tall = s + name * 1.9f + step * float(lines) + 9 * dp;
-        // The sign stands over its ring; it stays on the glass when the ring has left it.
-        const float x = clampv(px.x, env_.left + wide * 0.5f + 6 * dp, W - env_.right - wide * 0.5f - 6 * dp);
-        const float top = clampv(px.y - 24 * dp - tall, env_.top + (calm ? 76.0f : 40.0f) * dp, H - env_.bottom - tall - 12 * dp), sy = top + s * 0.5f;
+        if (c < 0 || !onScreen(ground(T.at[k], 0), px)) continue;
+        g.c = c, g.mash = c >= sim::kMashAt, g.with[0] = 0;
+        if (g.mash) {
+            const sim::MashDef& M = sim::kMash[c - sim::kMashAt];
+            g.title = M.name;
+            std::snprintf(g.t, sizeof g.t, "%s", M.brief), std::snprintf(g.with, sizeof g.with, "%s + %s", sim::kCut[int(M.a)].name, sim::kCut[int(M.b)].name);
+        } else {
+            const sim::CutDef& C = sim::kCut[c];
+            const int lv = mine().cut[c];
+            g.title = C.name;
+            if (calm && lv > 0) std::snprintf(g.t, sizeof g.t, "%s: %s", C.brief, C.what[minv(lv, 2)]);
+            else std::snprintf(g.t, sizeof g.t, "%s", calm ? C.what[0] : C.brief);
+            for (int m = 0; m < sim::kMashes; ++m) {  // what it goes together with, once the other half is aboard
+                const sim::MashDef& q = sim::kMash[m];
+                if ((int(q.a) != c && int(q.b) != c) || mine().has(sim::Mash(m))) continue;
+                const sim::Cut o = int(q.a) == c ? q.b : q.a;
+                if (mine().lv(o) > 0) std::snprintf(g.with, sizeof g.with, "+ %s = %s", sim::kCut[int(o)].name, q.name);
+            }
+        }
+        g.s = (calm ? 50.0f : 38.0f) * dp * in * (1 + 0.25f * sat(T.hold[k] / sim::kOrbHold)), g.name = (calm ? 10.5f : 9.0f) * (g.mash ? 1.15f : 1.0f) * dp;
+        g.tall = g.s + g.name * 1.9f + step * float(words(g.t, 0, 0, size, wide, step, {0, 0, 0, 0}, {kMid, 0.04f}) + (g.with[0] ? 1 : 0)) + 9 * dp;
+        g.x = px.x, g.top = px.y - 24 * dp - g.tall;  // it stands over its ring
+    }
+    // They stay on the glass when their ring has left it, clear of the two buttons and of each other.
+    const float room = calm ? 6 * dp : 246 * dp, x0 = env_.left + wide * 0.5f + (save_.swap ? room : 6 * dp), x1 = W - env_.right - wide * 0.5f - (save_.swap ? 6 * dp : room);
+    for (Sign& g : sign) g.x = clampv(g.x, x0, x1), g.top = clampv(g.top, env_.top + (calm ? 76.0f : 40.0f) * dp, H - env_.bottom - g.tall - 12 * dp);
+    for (int pass = 0; pass < 6; ++pass)
+        for (int a = 0; a < 3; ++a)
+            for (int b = a + 1; b < 3; ++b) {
+                Sign &p = sign[a], &q = sign[b];
+                if (p.c < 0 || q.c < 0 || p.top > q.top + q.tall || q.top > p.top + p.tall) continue;
+                const float gap = wide * 0.92f - std::fabs(q.x - p.x);
+                if (gap <= 0) continue;
+                const float way = (q.x != p.x ? q.x > p.x : b > a) ? 0.5f : -0.5f;
+                p.x = clampv(p.x - gap * way, x0, x1), q.x = clampv(q.x + gap * way, x0, x1);
+            }
+    for (int k = 0; k < 3; ++k) {
+        const Sign& g = sign[k];
+        if (g.c < 0) continue;
+        const float x = g.x, s = g.s, sy = g.top + s * 0.5f;
         ui_.shadow(x, sy + 2 * dp, s, s, 7 * dp, 10 * dp, rgba(0x000000, 0.45f * in));
-        sleeve(c, x, sy, s, time_ * 1.2f + float(k), in);
-        if (C.side < 2) {  // whose it is
-            const float bx = x - s * 0.5f, by = sy - s * 0.5f + 3 * dp;
-            ui_.box(bx, by, 16 * dp, 16 * dp, 8 * dp, C.side ? rgba(0xf4efe9) : rgba(0x14102a), ink(0.8f), 1.2f * dp);
-            ui_.text(C.side ? "B" : "A", bx, by, 7 * dp, kGroove, C.side ? rgba(0x14162e) : rgba(0xffffff));
+        sleeve(g.c, x, sy, s, time_ * 1.2f + float(k), in);
+        if (!g.mash) {
+            const sim::CutDef& C = sim::kCut[g.c];
+            const int lv = mine().cut[g.c];
+            if (C.side < 2) {  // whose it is
+                const float bx = x - s * 0.5f, by = sy - s * 0.5f + 3 * dp;
+                ui_.box(bx, by, 16 * dp, 16 * dp, 8 * dp, C.side ? rgba(0xf4efe9) : rgba(0x14102a), ink(0.8f), 1.2f * dp);
+                ui_.text(C.side ? "B" : "A", bx, by, 7 * dp, kGroove, C.side ? rgba(0x14162e) : rgba(0xffffff));
+            }
+            for (int m = 0; m < C.max; ++m) {  // how far it goes
+                const float mx = x + s * 0.5f + 9 * dp, my = sy + s * 0.5f - (5.0f + 10.0f * float(m)) * dp;
+                ui_.box(mx, my, 7 * dp, 7 * dp, 3.5f * dp, m < lv ? ink(1) : (m == lv ? accent(2, 0.55f + 0.45f * std::sin(time_ * 7)) : paper(0.5f)), ink(0.8f), 1.1f * dp);
+            }
         }
-        for (int m = 0; m < C.max; ++m) {  // how far it goes
-            const float mx = x + s * 0.5f + 9 * dp, my = sy + s * 0.5f - (5.0f + 10.0f * float(m)) * dp;
-            ui_.box(mx, my, 7 * dp, 7 * dp, 3.5f * dp, m < lv ? ink(1) : (m == lv ? accent(2, 0.55f + 0.45f * std::sin(time_ * 7)) : paper(0.5f)), ink(0.8f), 1.1f * dp);
-        }
-        const float ny = top + s + name * 1.05f;
-        ui_.text(C.name, x, ny, name * in, kGroove, ink(1), {kMid, 0.02f, 0, 3.0f * dp, paper(0.85f)});
-        words(t, x, ny + name * 0.55f + step * 0.85f, size, wide, step, ink(0.95f), {kMid, 0.04f, 0, 2.6f * dp, paper(0.82f)});
-        if (calm) hot(60 + k, x, top + tall * 0.5f, wide, tall + 40 * dp);  // with the thumbs free, a tap does it too
+        float ny = g.top + s + g.name * 1.05f;
+        ui_.text(g.title, x, ny, g.name * in, kGroove, g.mash ? gold : ink(1), {kMid, 0.02f, 0, 3.0f * dp, paper(0.85f)});
+        ny += g.name * 0.55f + step * 0.85f;
+        const TextOpt edge{kMid, 0.04f, 0, 2.6f * dp, paper(0.82f)};
+        ny += step * float(words(g.t, x, ny, size, wide, step, ink(0.95f), edge));
+        if (g.with[0]) ui_.text(g.with, x, ny, size * 0.92f, kText, gold, edge);
+        if (calm) hot(60 + k, x, g.top + g.tall * 0.5f, wide, g.tall + 40 * dp);  // with the thumbs free, a tap does it too
     }
 }
 
@@ -593,6 +640,7 @@ void Game::uiPause() {
     // What the ship carries.
     int n = 0;
     for (int c = 0; c < sim::kCuts; ++c) n += mine().cut[c] > 0;
+    for (int m = 0; m < sim::kMashes; ++m) n += mine().has(sim::Mash(m));
     int i = 0;
     const float s = 34 * dp, step = minv(s + 8 * dp, (W - 80 * dp) / float(maxv(n, 1)));
     for (int c = 0; c < sim::kCuts; ++c)
@@ -601,6 +649,8 @@ void Game::uiPause() {
             sleeve(c, x, yy, s, 1, 1);
             for (int k = 0; k < mine().cut[c]; ++k) ui_.box(x + (float(k) - float(mine().cut[c] - 1) * 0.5f) * 8 * dp, yy + s * 0.5f + 8 * dp, 5 * dp, 5 * dp, 2.5f * dp, ink(1));
         }
+    for (int m = 0; m < sim::kMashes; ++m)
+        if (mine().has(sim::Mash(m))) sleeve(sim::kMashAt + m, cx + (float(i++) - float(n - 1) * 0.5f) * step, H - env_.bottom - 44 * dp, s * 0.95f, 1, 1);
 }
 
 void Game::uiResult() {

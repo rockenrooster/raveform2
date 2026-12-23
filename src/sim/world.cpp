@@ -39,7 +39,7 @@ float World::thin() const {
 float World::hpScale() const {
     const float r = float(setup.record) + 1.6f * float(setup.stage);
     // They must keep up with a ship that gains a cut every twenty seconds: tougher from record to record, and in its second half.
-    return (1 + 0.36f * r + 0.035f * r * r) * (phase >= Phase::Part2 ? 1.25f : 1.0f) * (setup.level == 0 ? 0.8f : (setup.level == 2 ? 1.2f : 1.0f)) * (players > 1 ? 1.35f : 1.0f);
+    return (1 + 0.50f * r + 0.05f * r * r) * (phase >= Phase::Part2 ? 1.35f : 1.0f) * (setup.level == 0 ? 0.8f : (setup.level == 2 ? 1.2f : 1.0f)) * (players > 1 ? 1.35f : 1.0f);
 }
 V2 World::inside(V2 q, float r) const {
     const float l = len(q);
@@ -106,7 +106,8 @@ Enemy* World::spawn(Foe f, V2 at, int side, float birth) {
     x.on = true;
     x.type = f, x.side = u8(side);
     x.pos = x.home = inside(at);
-    x.hp = x.hpMax = d.hp * hpScale();
+    // The crowd is there to be mown down, on every record; what is left of it, the big ones, keeps up with the ship.
+    x.hp = x.hpMax = d.hp * (d.cost < 1 ? minv(hpScale(), 1 + 0.12f * float(setup.record + setup.stage)) : hpScale());
     if (f == Foe::Stereo) x.hp2 = x.hp = x.hpMax * 0.5f;
     x.birth = birth;
     x.id = nextId++;
@@ -192,7 +193,7 @@ void World::addHype(int i, float v) {
     Player& q = p[i];
     if (dropping || building) return;
     const float was = q.hype;
-    q.hype = sat(q.hype + v * (1 + 0.25f * float(q.lv(Cut::HypeMan))));
+    q.hype = sat(q.hype + v * (1 + 0.5f * float(q.lv(Cut::HypeMan))));
     q.bestHype = maxv(q.bestHype, q.hype);
     if (was < 1 && q.hype >= 1) emit(Ev::HypeFull, q.pos, {}, 0, 0, i);
 }
@@ -229,7 +230,7 @@ void World::kill(int i, int who) {
     if (x.type == Foe::ArpBody)
         for (int k = 0; k < enemies; ++k)
             if (e[k].on && e[k].link == i && e[k].type == Foe::ArpBody) e[k].link = x.link;  // the chain closes up
-    if (const int f = q.lv(Cut::Feedback); f > 0 && !(x.flags & 128)) {
+    if (const int f = q.lv(Cut::Feedback); f > 0 && (!(x.flags & 128) || q.has(Mash::ChainReaction))) {
         V2 from = x.pos;
         int left = f;
         for (int k = 0; k < enemies && left > 0; ++k) {
@@ -237,7 +238,7 @@ void World::kill(int i, int who) {
             if (!y.on || y.birth > 0.3f || !(dropping || y.side == x.side || y.side == 2) || len2(y.pos - from) > 36) continue;
             y.flags |= 128;  // a spark's own kill does not spark
             emit(Ev::Zap, from, y.pos, 0, 0, 0, 0, x.side);
-            hurt(k, 2.0f, from, who);
+            hurt(k, q.has(Mash::ChainReaction) ? 4.0f : 2.0f, from, who);
             y.flags &= 127;
             --left;
         }
@@ -456,6 +457,9 @@ void World::stepLoot() {
                 v.xp -= v.need();
                 ++v.level, ++v.owed;
                 emit(Ev::Level, v.pos, {}, float(v.level), 0, i);
+                area(v.pos, 6.0f, 2.0f * hpScale(), v.side, i, 13);  // and at once some room to breathe
+                for (int k = 0; k < bullets; ++k)
+                    if (b[k].on && (dropping || b[k].side == 2 || b[k].side == v.side) && len2(b[k].pos - v.pos) < 36) b[k].on = false, emit(Ev::Clear, b[k].pos, {}, 0, 0, 0, 0, b[k].side);
             }
         }
         q.pos = inside(q.pos + q.vel * kDt, 25.0f);
@@ -492,6 +496,12 @@ void World::deal(int i) {
         const int t = offer[i][n];
         offer[i][n] = offer[i][m], offer[i][m] = t;
     }
+    // Two that go together, both with two dots: their mashup takes the place ahead.
+    for (int k = 0, m = rng.i(kMashes); k < kMashes; ++k, m = (m + 1) % kMashes)
+        if (!p[i].has(Mash(m)) && p[i].lv(kMash[m].a) >= 2 && p[i].lv(kMash[m].b) >= 2) {
+            offer[i][1] = kMashAt + m;
+            return;
+        }
 }
 
 // What somebody would carry who had come here record by record: `n` cuts, dealt and chosen by the same rules.
@@ -505,9 +515,7 @@ void World::pack(Player& to, int n, u64 seed) {
         deal(0);
         int c = offer[0][rng.i(3)];
         if (c < 0) c = offer[0][0];
-        if (c < 0 || Cut(c) == Cut::Rewind) continue;
-        ++p[0].cut[c];
-        if (Cut(c) == Cut::Headphones) p[0].cellsMax = minv(p[0].cellsMax + 1, 8);
+        if (c >= 0 && Cut(c) != Cut::Rewind) gain(p[0], c);
     }
     p[0].cells = p[0].cellsMax, p[0].level = n;
     to = p[0], p[0] = keep, rng = r;
@@ -571,6 +579,16 @@ void World::stepTrio(int i) {
     if (best >= 0) take(i, best);
 }
 
+void World::gain(Player& q, int c) {
+    if (c >= kMashAt) {
+        q.mash = u16(q.mash | 1 << (c - kMashAt));
+        return;
+    }
+    if (q.cut[c] < kCut[c].max) ++q.cut[c];
+    if (Cut(c) == Cut::Headphones) q.cellsMax = minv(q.cellsMax + 1, 8), q.cells = q.cellsMax;
+    if (Cut(c) == Cut::Rewind) ++q.rewinds;
+}
+
 void World::take(int i, int n) {
     const int c = offer[i][n];
     if (c < 0 || !trio[i].open) return;
@@ -578,9 +596,7 @@ void World::take(int i, int n) {
     trio[i].open = false;
     chosen[i] = true;
     Player& q = p[i];
-    if (q.cut[c] < kCut[c].max) ++q.cut[c];
-    if (Cut(c) == Cut::Headphones) q.cellsMax = minv(q.cellsMax + 1, 8), q.cells = q.cellsMax;
-    if (Cut(c) == Cut::Rewind) ++q.rewinds;
+    gain(q, c);
     q.safe = maxv(q.safe, 1.0f);
     emit(Ev::Taken, at, {}, float(n), 0, i, c);
 }
@@ -592,8 +608,8 @@ void World::doFlip(int i, bool onBeat) {
     q.side ^= 1;
     ++q.flips;
     const int cf = q.lv(Cut::Crossfade);
-    const float r = (onBeat ? kMixR : kFlipR) * (1 + 0.24f * float(cf));
-    const float dmg = (onBeat ? 3.0f : 2.0f) * (1 + 0.7f * float(cf));
+    const float r = (onBeat ? kMixR : kFlipR) * (1 + 0.33f * float(cf));
+    const float dmg = (onBeat ? 3.0f : 2.0f) * (1 + 1.0f * float(cf));
     q.safe = maxv(q.safe, 0.5f);
     q.fresh = onBeat ? 6.0f : 4.0f;
     q.flipWait = onBeat ? 0.45f : 2.0f;
@@ -627,7 +643,7 @@ void World::doFlip(int i, bool onBeat) {
     const int sm = q.lv(Cut::Sampler);
     for (int k = 0; k < bullets; ++k) {
         Bullet& x = b[k];
-        if (!x.on || x.side != q.side || len2(x.pos - q.pos) > r * r) continue;
+        if (!x.on || x.side != q.side || (len2(x.pos - q.pos) > r * r && !q.has(Mash::Turntablism))) continue;
         x.on = false;
         emit(Ev::Clear, x.pos, {}, 0, 0, 0, 0, x.side);
         if (sm) shoot(i, 5, x.pos, norm(x.pos - q.pos) * 22.0f, 1.6f * float(sm), 0.34f, 1.6f, 0);
@@ -635,12 +651,11 @@ void World::doFlip(int i, bool onBeat) {
     if (boss.on && !boss.dead)
         for (int k = 0; k < boss.parts; ++k)
             if (boss.part[k].on && (boss.part[k].side == 2 || boss.part[k].side == q.side) && len(boss.part[k].pos - q.pos) < r + boss.part[k].r) hurtBoss(k, dmg * 2, q.pos, i);
-    if (const int bs = q.lv(Cut::Backspin))
+    if (const int bs = q.lv(Cut::Backspin)) {
+        int left = q.has(Mash::Turntablism) ? 3 : 1;
         for (Whirl& w : whirl)
-            if (!w.on) {
-                w = {true, q.side, q.pos, 0, bs, bs >= 3 ? 2 : 1};
-                break;
-            }
+            if (!w.on && left > 0) --left, w = {true, q.side, left ? inside(q.pos + ddir(q.ang + float(left) * 2.1f) * 7.5f, 22) : q.pos, 0, bs, bs >= 3 ? 2 : 1};
+    }
 }
 
 void World::doDrop(int i) {
@@ -728,8 +743,8 @@ void World::weapons(int i, bool on16, i64 n16) {
     const i64 n8 = i64(std::floor(beat * stepsB + 1e-9)), was8 = i64(std::floor(from * stepsB + 1e-9));
     if (q.firing && useB && n8 != was8) {
         const bool accent = n8 % stepsB == 0;
-        const float wide = 0.80f * (1 + 0.34f * float(q.lv(Cut::WideBrush))) * (accent ? 1.15f : 1.0f);
-        const float dmg = 2.5f * (1 + 0.42f * float(q.lv(Cut::HeavyInk))) * boost * (accent ? 1.4f : 1.0f);
+        const float wide = 0.80f * (1 + 0.60f * float(q.lv(Cut::WideBrush))) * (accent ? 1.15f : 1.0f);
+        const float dmg = 2.5f * (1 + 0.80f * float(q.lv(Cut::HeavyInk))) * boost * (accent ? 1.4f : 1.0f);
         if (Shot* x = shoot(i, 1, q.pos + dirv * 1.2f, dirv * 25.0f, dmg, wide, 0.62f, 3)) x->side = dropping ? u8(2) : u8(1), x->accent = accent;
         emit(Ev::Brush, q.pos + dirv * 1.2f, dirv, wide, accent ? 1.0f : 0.0f, i, int(n8 & 7), 1);
     }
@@ -744,25 +759,32 @@ void World::weapons(int i, bool on16, i64 n16) {
         emit(Ev::Ring, q.pos, {}, 18, 4.6f, 1, 1, 2);
     }
     const u8 mark = dropping ? u8(2) : u8(1);
-    if (plays(RiffRun) && useB && q.target >= 0)  // two quills a note
-        for (int k = 0; k < 2; ++k)
-            if (Shot* x = shoot(i, 2, q.pos, rot(dirv, (k ? 1.0f : -1.0f) * (0.35f + 0.45f * rng.f())) * 13.0f, 1.5f * boost, 0.32f, 2.2f, 0)) x->side = mark;
-    if (plays(RiffStab) && useA && q.firing) {
-        const V2 end = q.pos + dirv * 34.0f;
-        emit(Ev::Laser, q.pos, end, 0.55f, 0, i, 0, 0);
-        for (int k = 0; k < enemies; ++k) {
-            Enemy& x = e[k];
-            if (!x.on || x.birth > 0.4f || !(dropping || x.side == 2 || x.side == 0)) continue;
-            const V2 d = x.pos - q.pos;
-            if (dot(d, dirv) > 0 && ab(cross(dirv, d)) < 0.6f + kFoe[int(x.type)].r) hurt(k, 4.0f * boost, q.pos, i);
+    if (beatNow && useA && q.firing && q.has(Mash::Orchestra))
+        for (int k = 0; k < 14; ++k) {
+            const V2 d = rot(dirv, kTau * (float(k) + 0.5f) / 14);
+            if (Shot* x = shoot(i, 0, q.pos + d * 1.1f, d * 32.0f, 1.3f * boost, 0.32f, 0.55f, 2)) x->side = dropping ? u8(2) : u8(0);
         }
-        if (boss.on && !boss.dead)
-            for (int k = 0; k < boss.parts; ++k) {
-                const BossPart& x = boss.part[k];
+    const bool flock = q.has(Mash::Swarm);
+    if (plays(RiffRun) && useB && q.target >= 0)  // two quills a note
+        for (int k = 0; k < (flock ? 4 : 2); ++k)
+            if (Shot* x = shoot(i, 2, q.pos, rot(dirv, (k & 1 ? 1.0f : -1.0f) * (0.35f + 0.45f * rng.f() + 0.5f * float(k / 2))) * 13.0f, 1.5f * boost, 0.32f, flock ? 3.4f : 2.2f, flock ? 3 : 0)) x->side = mark;
+    if (plays(RiffStab) && useA && q.firing)
+        for (int n = 0; n < (q.has(Mash::LaserShow) ? 3 : 1); ++n) {
+            const V2 way = n ? rot(dirv, n == 1 ? 0.30f : -0.30f) : dirv, end = q.pos + way * 34.0f;
+            emit(Ev::Laser, q.pos, end, 0.55f, 0, i, n, 0);
+            for (int k = 0; k < enemies; ++k) {
+                Enemy& x = e[k];
+                if (!x.on || x.birth > 0.4f || !(dropping || x.side == 2 || x.side == 0)) continue;
                 const V2 d = x.pos - q.pos;
-                if (x.on && (dropping || x.side == 2 || x.side == 0) && dot(d, dirv) > 0 && ab(cross(dirv, d)) < 0.5f + x.r) hurtBoss(k, 4.0f * boost, x.pos, i);
+                if (dot(d, way) > 0 && ab(cross(way, d)) < 0.6f + kFoe[int(x.type)].r) hurt(k, 4.0f * boost, q.pos, i);
             }
-    }
+            if (boss.on && !boss.dead)
+                for (int k = 0; k < boss.parts; ++k) {
+                    const BossPart& x = boss.part[k];
+                    const V2 d = x.pos - q.pos;
+                    if (x.on && (dropping || x.side == 2 || x.side == 0) && dot(d, way) > 0 && ab(cross(way, d)) < 0.5f + x.r) hurtBoss(k, 4.0f * boost, x.pos, i);
+                }
+        }
     if (plays(RiffTom, 4) && useB) {  // it falls for a beat and lands with its drum
         for (int n = 0; n < (q.lv(Cut::Blot) >= 3 ? 2 : 1); ++n) {
             int best = -1, most = 0;  // where they stand thickest
@@ -805,8 +827,11 @@ void World::weapons(int i, bool on16, i64 n16) {
     if (const char c = plays(RiffPump); c && !building) {
         const int sc = q.lv(Cut::Sidechain);
         const float r = (3.2f + 1.3f * float(sc - 1)) * (c == 'o' ? 0.6f : 1.0f);
-        area(q.pos, r, sc == 1 ? 0.0f : 1.0f * float(sc - 1), side, i, 11 + 2.0f * float(sc));
-        emit(Ev::Ring, q.pos, {}, 14, r, 1, 1, side);
+        const bool wall = q.has(Mash::WallOfSound);
+        area(q.pos, r, 0.8f * float(sc) * boost, side, i, 11 + 2.0f * float(sc));
+        for (int k = 0; k < bullets && wall; ++k)
+            if (b[k].on && turn(b[k].side) && len2(b[k].pos - q.pos) < r * r) b[k].on = false, emit(Ev::Clear, b[k].pos, {}, 0, 0, 0, 0, b[k].side);
+        emit(Ev::Ring, q.pos, {}, 14, r, 1, wall ? 3 : 1, side);
     }
 }
 
@@ -814,7 +839,7 @@ void World::weapons(int i, bool on16, i64 n16) {
 void World::glide(Player& q, V2 move) const {
     V2 want = move;
     if (len2(want) > 1) want = norm(want);
-    const float top = 11.6f * (1 + 0.12f * float(q.lv(Cut::Slipmat))) * (dropping ? 1.12f : 1.0f);
+    const float top = 11.6f * (1 + 0.20f * float(q.lv(Cut::Slipmat))) * (dropping ? 1.12f : 1.0f);
     const float k = len2(want) > 0.0004f ? 17.0f : 8.5f;
     q.vel += (want * top - q.vel) * (k * kDt);
     q.pos += q.vel * kDt;
@@ -860,6 +885,7 @@ void World::stepPlayer(int i, const In& in) {
 
     const i64 n16 = i64(std::floor(beat * 4 + 1e-9)), w16 = i64(std::floor((beat - double(dBeat)) * 4 + 1e-9));
     weapons(i, n16 != w16, n16);
+    if (const int sl = q.lv(Cut::Slipmat); sl && n16 != w16 && (n16 & 1) == 0 && len2(q.vel) > 30) area(q.pos - norm(q.vel) * 1.4f, 1.35f, 1.2f * float(sl), dropping ? 2 : q.side, i, 2);
 
     // The needle's gift.
     if (const int nr = q.lv(Cut::NeedleRider)) {
@@ -869,10 +895,11 @@ void World::stepPlayer(int i, const In& in) {
     if (const int hh = q.lv(Cut::HiHats)) {
         const int n = hh == 1 ? 2 : (hh == 2 ? 3 : 5);
         q.hatAng += kTau / 2 * db;
+        const bool wide = q.has(Mash::Planetarium);
         const char c = n16 != w16 ? riffAt(RiffHats, hh, n16) : char(0);  // they cut on the notes the hats play
         const float bite = c == 'X' || c == 'r' ? 2.6f : (c == 'x' ? 2.0f : 1.0f);
-        for (int k2 = 0; k2 < n; ++k2) {
-            const V2 at = q.pos + ddir(q.hatAng + kTau * float(k2) / float(n)) * 2.5f;
+        for (int k2 = 0; k2 < (wide ? n + 6 : n); ++k2) {
+            const V2 at = k2 < n ? q.pos + ddir(q.hatAng + kTau * float(k2) / float(n)) * 2.5f : q.pos + ddir(-0.6f * q.hatAng + kTau * float(k2 - n) / 6) * 5.2f;
             for (int m = 0; m < bullets; ++m)
                 if (b[m].on && b[m].side == q.side && b[m].kind != 2 && len2(b[m].pos - at) < 0.5f) b[m].on = false, emit(Ev::Clear, b[m].pos, {}, 0, 0, 0, 0, q.side);
             if (c) area(at, 0.75f, bite, q.side, i, 0);
@@ -915,8 +942,12 @@ void World::stepShots() {
         if (q.kind == 3) {  // a blot, falling
             if (q.life <= 0) {
                 q.on = false;
-                area(q.pos, q.r, q.dmg, q.side, q.owner, 5);
-                emit(Ev::Blast, q.pos, {}, q.r, 1, 3, 0, q.side == 2 ? 1 : q.side);
+                const Shot was = q;  // (its place may be taken by the rain)
+                area(was.pos, was.r, was.dmg, was.side, was.owner, 5);
+                emit(Ev::Blast, was.pos, {}, was.r, 1, 3, 0, was.side == 2 ? 1 : was.side);
+                if (was.r > 3 && p[was.owner].has(Mash::Downpour))
+                    for (int n = 0; n < 7; ++n)
+                        if (Shot* x = shoot(was.owner, 3, inside(was.pos + ddir(kTau * (float(n) + rng.f(-0.3f, 0.3f)) / 7) * rng.f(3.2f, 7.0f), 25), {}, was.dmg * 0.55f, 2.1f, (0.25f + 0.25f * float(n % 4)) / (dBeat * kTick), 99)) x->side = was.side;
             }
             continue;
         }
@@ -935,7 +966,7 @@ void World::stepShots() {
             continue;
         }
         const int cx = clampv(int((q.pos.x + 28) * 0.25f), 0, G - 1), cy = clampv(int((q.pos.y + 28) * 0.25f), 0, G - 1);
-        const float st = p[q.owner].lv(Cut::Stereo) == 0 ? 0 : 0.12f + 0.24f * float(p[q.owner].lv(Cut::Stereo));
+        const float st = 0.334f * float(p[q.owner].lv(Cut::Stereo));
         for (int y = maxv(cy - 1, 0); y <= minv(cy + 1, G - 1) && q.on; ++y)
             for (int x = maxv(cx - 1, 0); x <= minv(cx + 1, G - 1) && q.on; ++x)
                 for (int k = head[y * G + x]; k >= 0 && q.on; k = next[k]) {
@@ -1123,7 +1154,7 @@ void World::step(const In* in) {
     if (dropping && beat >= dropTo) {
         area(p[dropBy].pos, 16, 8.0f, 2, dropBy, 18);
         dropping = false;
-        p[dropBy].hype = 0;
+        p[dropBy].hype = p[dropBy].has(Mash::StageDive) ? 0.45f : 0.0f;
         for (int i = 0; i < players; ++i) p[i].safe = maxv(p[i].safe, 1.5f);
         emit(Ev::DropEnd, p[dropBy].pos, {}, 0, 0, dropBy);
     }

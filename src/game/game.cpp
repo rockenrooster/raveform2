@@ -83,6 +83,8 @@ void Game::giveCuts(const char* list) {
         for (char& ch : name)
             if (ch == '_') ch = ' ';  // hype_man
         if (!std::strcmp(name, "hype")) q.hype = 1;
+        for (int m = 0; m < sim::kMashes; ++m)
+            if (!SDL_strcasecmp(name, sim::kMash[m].name)) q.mash = u16(q.mash | 1 << m), q.cut[int(sim::kMash[m].a)] = q.cut[int(sim::kMash[m].b)] = 3;
         for (int c = 0; c < sim::kCuts; ++c)
             if (!SDL_strcasecmp(name, sim::kCut[c].name)) q.cut[c] = u8(clampv(lv, 0, int(sim::kCut[c].max)));
         list += used;
@@ -279,6 +281,7 @@ void Game::packBag(int rec) {
     if (have * 3 >= sim::cutsBy(rec) * 2) {
         for (int c = 0; c < sim::kCuts; ++c) q.cut[c] = u8((save_.kit[rec] >> (2 * c)) & 3);
         q.cellsMax = minv(q.cellsMax + q.cut[int(Cut::Headphones)], 8), q.cells = q.cellsMax, q.level = have;
+        q.mash = u16((save_.kit[rec] >> 48) & ((1 << sim::kMashes) - 1));
     } else {
         w_->pack(q, sim::cutsBy(rec), rng_.next());
     }
@@ -367,7 +370,7 @@ void Game::finishRecord(bool won) {
                 i64 k = 0;
                 int now = 0, then = 0;
                 for (int c = 0; c < sim::kCuts; ++c) k |= i64(q.cut[c] & 3) << (2 * c), now += q.cut[c], then += int(save_.kit[rec_ + 1] >> (2 * c)) & 3;
-                if (now >= then) save_.kit[rec_ + 1] = k;
+                if (now >= then) save_.kit[rec_ + 1] = k | i64(q.mash) << 48;
             }
         }
     }
@@ -659,7 +662,8 @@ void Game::event(const sim::Event& e) {
             hintT_ = minv(hintT_, 0.2f);
             break;
         }
-        case Ev::Mix: if (!behind) say("IN THE MIX", nullptr, 0.7f), audio_.shot(S::CheerS, 0.16f, rng_.f(-0.5f, 0.5f), rng_.f(-1, 2)); break;
+        case Ev::Mix: if (!behind && !w_->trio[me_].open) say("IN THE MIX", nullptr, 0.7f);
+            if (!behind) audio_.shot(S::CheerS, 0.16f, rng_.f(-0.5f, 0.5f), rng_.f(-1, 2)); break;
         case Ev::FlipDeny:
             sfx(S::Deny, 0.22f);
             if (flipAhead_) flipAhead_ = false, eye_.turn(e.pos, mine().side), eye_.told = false, audio_.side(mine().side);  // too early after all
@@ -724,7 +728,15 @@ void Game::event(const sim::Event& e) {
             break;
         case Ev::Taken:
             sfx(S::Scratch1, 0.4f), sfx(S::Pickup, 0.4f), sfx(S::NeedleDrop, 0.5f), buzz(1);
-            if (!behind) say(sim::kCut[e.b].name, sim::kCut[e.b].brief, 1.7f);
+            if (behind) break;
+            if (e.b >= sim::kMashAt) {
+                say(sim::kMash[e.b - sim::kMashAt].name, "MASHUP", 2.4f, true);
+                sfx(S::Impact, 0.7f), audio_.shot(S::Roar, 0.45f), audio_.shot(S::Scratch2, 0.4f, 0, 3), buzz(4);
+            } else {
+                say(sim::kCut[e.b].name, sim::kCut[e.b].brief, 1.7f);
+                for (const sim::Cut c : sim::kRiffCut)
+                    if (int(c) == e.b) hint(7, "IT PLAYS IN YOUR BAND NOW.|ITS NOTES ARE ON THE RECORD'S LABEL.", 7);
+            }
             break;
         case Ev::Crowd: if (!behind) audio_.shot(S::CheerS, 0.10f, 0, 3); break;
         case Ev::SideFlood:
@@ -1006,7 +1018,11 @@ void Game::frame(float dt, Picture& p) {
         const bool ours = screen_ == Screen::Play || screen_ == Screen::Pause || screen_ == Screen::Result;
         for (int k = 0; k < kRiffs; ++k) {
             int l = 0;
-            for (int i = 0; i < w_->players; ++i) l = maxv(l, w_->p[i].lv(sim::kRiffCut[k]));
+            for (int i = 0; i < w_->players; ++i) {
+                l = maxv(l, w_->p[i].lv(sim::kRiffCut[k]));
+                for (int m = 0; m < sim::kMashes; ++m)
+                    if (w_->p[i].has(sim::Mash(m)) && (sim::kMash[m].a == sim::kRiffCut[k] || sim::kMash[m].b == sim::kRiffCut[k])) l = 4;  // doubled
+            }
             audio_.band(k, ours ? l : 0);
         }
         if (me.side == 0 || w_->dropping) audio_.gunSound(me.lv(Cut::Harmony), me.lv(Cut::Delay), me.lv(Cut::Sustain), w_->dropping ? me.lv(Cut::HeavyInk) : 0);

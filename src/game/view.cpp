@@ -33,6 +33,7 @@ V3 heartOf(const SidePal& p, int h) { return h == 0 ? rgb(p.body[1]) : rgb(p.acc
 const char* foeName(Foe f) { return sim::kFoe[int(f)].name; }
 
 V3 cutColour(int cut) {
+    if (cut >= sim::kMashAt) return {1.0f, 0.62f, 0.10f};  // gold
     auto light = [](u32 h) {
         const V3 v{float((h >> 16) & 255) / 255, float((h >> 8) & 255) / 255, float(h & 255) / 255};
         return V3{v.x * v.x, v.y * v.y, v.z * v.z};
@@ -219,6 +220,12 @@ void Eye::event(const sim::Event& e, const sim::World& w, DrawList& d, const Sid
             sparks(d, ground(e.pos, 0.6f), 120, 7, c, white, 2, kConfetti, 0.10f, 2.0f, 2);
             ink(d, e.pos, 3.2f, c, 1.2f), push(d, e.pos, 7, 24), thump(d, e.pos, 2.4f, -13);
             punch = maxv(punch, 0.45f), shock[2] = {e.pos.x, e.pos.y, 0.4f, 1.1f};
+            if (e.b >= sim::kMashAt) {  // two records in one
+                flash = maxv(flash, 0.5f), shake = maxv(shake, 1.1f), punch = 1.0f, shock[1] = {e.pos.x, e.pos.y, -4, 1.8f};
+                sparks(d, ground(e.pos, 0.6f), 1100, 26, c, white, 2, kSpark, 0.06f, 1.3f, 3);
+                for (int i = 0; i < 3; ++i) ring(e.pos, 9.0f + 4.0f * float(i), 0.7f + 0.2f * float(i), c * (side.side ? 1.0f : 2.2f), 2, 0.05f);
+                cannons(d, pal, 90);
+            }
             break;
         }
         case Ev::Crowd: cheer = 1; break;
@@ -276,7 +283,11 @@ void Eye::event(const sim::Event& e, const sim::World& w, DrawList& d, const Sid
             break;
         }
         case Ev::Ring:
-            if (e.a == 1) ring(e.pos, e.w, 0.35f, own * (side.side ? 0.8f : 1.1f), e.side, 0.06f), push(d, e.pos, e.w * 1.2f, 9);
+            if (e.a == 1) {
+                const V3 c = e.b == 2 ? rgb(P.acc[1]) : (e.b == 3 ? white : own);
+                ring(e.pos, e.w, e.b == 2 ? 0.6f : 0.35f, c * (side.side ? 0.8f : 1.1f), e.side, e.b == 3 ? 0.12f : 0.06f), push(d, e.pos, e.w * 1.2f, 9);
+                if (e.b == 2) thump(d, e.pos, 2.2f, -6);
+            }
             else thump(d, e.pos, 1.6f, -12), push(d, e.pos, 7, 18);
             break;
         case Ev::Laser: {
@@ -746,9 +757,12 @@ void Eye::draw(const sim::World& w, DrawList& d, FrameU& f, const SideState& s, 
             int lv = 0;
             for (int i = 0; i < w.players; ++i) lv = maxv(lv, w.p[i].lv(sim::kRiffCut[k]));
             if (lv <= 0) continue;
+            bool gold = false;
+            for (int i = 0; i < w.players; ++i)
+                for (int q = 0; q < sim::kMashes; ++q) gold = gold || (w.p[i].has(sim::Mash(q)) && (sim::kMash[q].a == sim::kRiffCut[k] || sim::kMash[q].b == sim::kRiffCut[k]));
             const float rad = 4.76f - 0.41f * float(row++);
             const bool heard = kRiff[k].side == 2 || kRiff[k].side == s.side || w.dropping;
-            const V3 c = lerp(cutColour(int(sim::kRiffCut[k])), rgb(pal[s.side].acc[k % 3]), 0.35f);
+            const V3 c = gold ? cutColour(sim::kMashAt) : lerp(cutColour(int(sim::kRiffCut[k])), rgb(pal[s.side].acc[k % 3]), 0.35f);
             for (int n = 0; n < kRiffSteps; ++n) {
                 const char sign = riffAt(k, lv, n);
                 const V2 at = ddir(w.needleAt(s.side, double(n) / 4)) * rad;
@@ -758,7 +772,7 @@ void Eye::draw(const sim::World& w, DrawList& d, FrameU& f, const SideState& s, 
                 }
                 float since = now - float(n);
                 if (since < 0) since += float(kRiffSteps);
-                const float hit = heard ? std::exp(-since * 0.45f) : 0.0f, r = (sign == 'o' ? 0.15f : (sign == 'X' ? 0.27f : 0.22f)) * (1 + 1.0f * hit);
+                const float hit = heard ? std::exp(-since * 0.45f) : 0.0f, r = (sign == 'o' ? 0.15f : (sign == 'X' ? 0.27f : 0.22f)) * (1 + 1.0f * hit) * (gold ? 1.25f : 1.0f);
                 const V3 col = s.side ? lerp(c * (heard ? 0.80f : 0.60f), rgb(pal[1].danger), 0.8f * hit) : c * ((heard ? 1.5f : 0.35f) + 3.4f * hit) + V3{1, 1, 1} * (1.1f * hit);
                 d.floor.add({v4(ground(at, 0.07f), r), v4(col, heard ? 1.0f : 0.4f), {kFloorDisc, 0, 0, 2}});
             }
@@ -871,6 +885,11 @@ void Eye::draw(const sim::World& w, DrawList& d, FrameU& f, const SideState& s, 
         d.pourDye({{back.x, back.y, 0.62f, 0.62f}, {1, 0, kBlob, 0}, v4(own * (0.055f + 0.012f * speed), 0)});
         d.pourPush({{at.x, at.y, 1.9f, 1.9f}, {1, 0, kBlob, 0}, {q.vel.x * 0.24f, q.vel.y * 0.24f, 0, 0}});
         d.pourRipple({{at.x, at.y, 1.0f, 1.0f}, {1, 0, kBlob, 0}, {0, -0.05f * speed, 0, 0}});
+        if (const int sl = q.lv(sim::Cut::Slipmat); sl && speed > 5.5f) {  // it cuts behind itself
+            const V2 b = at - norm(q.vel) * 1.4f, sdv = perp(norm(q.vel));
+            for (float o : {-1.0f, 1.0f})
+                d.beams.add({v4(ground(b + sdv * (o * 0.35f), 0.35f), 0.10f), v4(ground(b + sdv * (o * (0.8f + 0.15f * float(sl))) - norm(q.vel) * (1.4f + 0.5f * float(sl)), 0.25f), 0.02f), v4(rgb(P.acc[1]) * (on ? 0.9f : 1.8f), 0.9f), {kBolt, 2, 0, 0}});
+        }
         if (q.fresh > 0) d.floor.add({v4(ground(at, 0.07f), 2.5f + 0.2f * std::sin(time * 20)), v4(rgb(P.acc[1]) * (0.5f * sat(q.fresh)), 0.6f), {kFloorRing, 0, 0.05f, 2}});
         if (w.building || w.dropping) {
             d.sprites.add({v4(ground(at, 0.7f), w.dropping ? 2.6f + 0.5f * m.kick : 1.4f + 2.0f * float(sat(1 - (w.dropFrom - w.beat) / 6))), v4(own * 0.75f, 0.22f), {kGlow, 0, 0.6f, 2}});
@@ -879,8 +898,8 @@ void Eye::draw(const sim::World& w, DrawList& d, FrameU& f, const SideState& s, 
         if (const int hh = q.lv(sim::Cut::HiHats)) {
             const int c = hh == 1 ? 2 : (hh == 2 ? 3 : 5);
             const float cut = riffAt(RiffHats, hh, i64(std::floor(m.beats * 4))) ? std::exp(-float(fract(m.beats * 4)) * 3.0f) : 0.0f;  // on the note they cut
-            for (int k = 0; k < c; ++k) {
-                const V2 p2 = at + ddir(q.hatAng + kTau * float(k) / float(c)) * 2.5f;
+            for (int k = 0; k < (q.has(sim::Mash::Planetarium) ? c + 6 : c); ++k) {
+                const V2 p2 = k < c ? at + ddir(q.hatAng + kTau * float(k) / float(c)) * 2.5f : at + ddir(-0.6f * q.hatAng + kTau * float(k - c) / 6) * 5.2f;
                 mesh(Mdl::Hat, ground(p2, 0.7f), quatMul(quatYaw(time * 14), quatAxis({1, 0, 0}, 0.2f)), 0.85f + 0.22f * cut, sd, rgb(P.body[0]), rgb(P.acc[2]), 1.0f + 2.6f * cut, 0.25f * cut, 1, 1, 0);
             }
         }
