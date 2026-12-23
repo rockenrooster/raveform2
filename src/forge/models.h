@@ -14,6 +14,7 @@ enum class Mdl : u8 {
     PropSpeaker, PropArch, PropPalm, PropDune, PropCoral, PropGear, PropColumn, PropTree, PropCandy, PropIce, PropRing, PropObelisk,
     HandPalm, HandFinger, Mask, Cone, WhaleHead, WhaleBody, WhaleTail, PendArm, PendBob, MirrorBall, SpeakerFace, SpeakerLeg, Machine, Reel, HarpFrame,
     ChoirHead, Void,
+    Stylus, ToneArm,
     Dancer,
     Count
 };

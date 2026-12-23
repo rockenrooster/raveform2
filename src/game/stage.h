@@ -31,8 +31,12 @@ public:
     int record() const { return rec_; }
     float calm = 0;         // 1: a break (pads, arms swaying)
     float needleGlow = 1;
+    float needleOther = 0;  // the other side has a needle of its own
+    float armUp = 0;        // 1: the arm is lifted off the record
+    float quality = 1;
 
 private:
+    void arm(FrameU& f, DrawList& d, const MusicState& m, const View& v, const SideState& s, int side, float needle, float dir, float time);
     struct Laser { float on = 0, hue = 0, aim = 0; int from = 0; };
     int rec_ = 0;
     float turn_ = 0, hype_ = 0, drop_ = 0, build_ = 0, energy_ = 0;

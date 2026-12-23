@@ -632,6 +632,43 @@ Hit harpFrame(V3 p) {  // stands in the y z plane, 7 m high
     h = join(h, H(sphere(p - V3{0, 0.3f, -3.2f}, 0.62f), Chrome));
     return h;
 }
+Hit stylus(V3 p) {  // the needle and its cartridge: the diamond's tip at the origin, the arm behind it (-x)
+    const float az = std::fabs(p.z);
+    Hit h = H(coneY({p.x, p.y, p.z}, 0.03f, 0.24f, 0.52f, 0.02f), Heart);                       // the diamond
+    h = join(h, H(capsule(p, {-0.02f, 0.58f, 0}, {-1.7f, 1.30f, 0}, 0.11f, 0.17f), Chrome));     // the cantilever
+    // The body: a wedge, cut away in front so the diamond can be seen.
+    float body = box({p.x + 3.15f, p.y - 1.86f, p.z}, {1.75f, 0.78f, 0.92f}, 0.16f);
+    body = smax(body, dot(p - V3{-1.55f, 1.20f, 0}, norm(V3{0.62f, -0.78f, 0})), 0.08f);
+    body = smax(body, az * 0.94f + (1.2f - p.y) * 0.34f - 0.92f, 0.08f);
+    h = join(h, H(body, Trim));
+    h = carve(h, box({p.x + 3.1f, p.y - 1.78f, az - 0.92f}, {1.35f, 0.07f, 0.10f}, 0.03f), Heart);  // light lines down its flanks
+    h = carve(h, box({p.x + 3.1f, p.y - 1.48f, az - 0.90f}, {0.85f, 0.05f, 0.10f}, 0.02f), Heart);
+    h = carve(h, box({p.x + 1.45f, p.y - 2.05f, p.z}, {0.14f, 0.30f, 0.52f}, 0.04f), Heart);        // a lamp on its brow
+    // The headshell: a plate with slots, screws, and a finger lift.
+    float shell = box({p.x + 3.35f, p.y - 2.84f, p.z}, {2.35f, 0.13f, 1.10f}, 0.10f);
+    shell = maxv(shell, -box({p.x + 2.9f, p.y - 2.84f, az - 0.52f}, {1.15f, 0.40f, 0.13f}, 0.10f));
+    h = join(h, H(shell, Chrome));
+    h = join(h, H(cylY({p.x + 2.2f, p.y - 3.02f, az - 0.52f}, 0.20f, 0.10f, 0.03f), Satin));
+    h = join(h, H(cylY({p.x + 3.7f, p.y - 3.02f, az - 0.52f}, 0.20f, 0.10f, 0.03f), Satin));
+    h = join(h, H(capsule(p, {-1.7f, 2.86f, 1.0f}, {-0.5f, 3.30f, 2.1f}, 0.12f, 0.07f), Chrome));
+    // The collar that takes the arm.
+    h = join(h, H(cylX({p.x + 6.0f, p.y - 2.88f, p.z}, 0.52f, 0.55f, 0.08f), Satin));
+    h = join(h, H(torusY({p.y - 2.88f, p.x + 5.55f, p.z}, 0.53f, 0.09f), Heart));
+    return h;
+}
+Hit toneArm(V3 p) {  // from the collar out over the crowd to its bearing and the counterweight
+    static const V3 k[] = {{-6.0f, 2.88f, 0}, {-9.0f, 3.10f, -0.55f}, {-13.0f, 3.60f, -1.55f}, {-17.5f, 4.30f, -1.50f}, {-22.0f, 5.05f, -0.35f}, {-26.0f, 5.60f, 0.30f}};
+    float d = 1e9f;
+    for (int i = 0; i + 1 < countOf(k); ++i) d = smin(d, capsule(p, k[i], k[i + 1], 0.33f, 0.33f), 0.10f);
+    Hit h = H(d, Chrome);
+    for (int i = 1; i < 5; ++i) h = join(h, H(sphere(p - k[i], 0.47f), i & 1 ? Heart : Satin));
+    const V3 q = p - V3{-27.6f, 5.75f, 0.4f};
+    h = join(h, H(box(q, {1.5f, 1.05f, 1.2f}, 0.25f), Satin));
+    h = carve(h, box({q.x, q.y, std::fabs(q.z) - 1.2f}, {1.0f, 0.10f, 0.10f}, 0.03f), Heart);
+    h = join(h, H(cylX({q.x + 3.2f, q.y - 0.10f, q.z}, 1.55f, 1.15f, 0.12f), Chrome));
+    h = join(h, H(torusY({q.y - 0.10f, q.x + 2.0f, q.z}, 1.30f, 0.12f), Heart));
+    return h;
+}
 Hit choirHead(V3 p) {  // a singing pipe: a bell with an open mouth, facing +x, 4 m
     Hit h = H(coneY(p, 0.95f, 0.48f, 3.0f, 0.08f), Trim);
     h = join(h, H(ellipsoid({p.x, p.y - 3.35f, p.z}, {0.72f, 0.86f, 0.66f}), Chrome));
@@ -712,6 +749,8 @@ const Job kJobs[] = {
     {Mdl::Reel, "reel", reel, {-0.9f, -0.9f, -0.4f}, {0.9f, 0.9f, 0.4f}, 56, 420},
     {Mdl::HarpFrame, "harp", harpFrame, {-0.8f, -0.5f, -4.0f}, {0.8f, 8.1f, 4.3f}, 96, 1500},
     {Mdl::ChoirHead, "choir", choirHead, {-1.1f, -0.1f, -1.1f}, {1.1f, 4.6f, 1.1f}, 80, 1200},
+    {Mdl::Stylus, "stylus", stylus, {-6.8f, -0.1f, -1.3f}, {0.5f, 3.6f, 2.4f}, 120, 2400},
+    {Mdl::ToneArm, "tonearm", toneArm, {-32.3f, 2.2f, -2.4f}, {-5.4f, 7.6f, 2.4f}, 130, 1300},
     {Mdl::Void, "void", voidM, {-2.8f, -2.8f, -2.8f}, {2.8f, 2.8f, 2.8f}, 84, 3000},
 };
 

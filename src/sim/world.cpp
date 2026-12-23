@@ -18,10 +18,10 @@ void World::emit(Ev t, V2 at, V2 d, float v, float w, int a, int b2, int side, d
 }
 
 float World::needleAt(int side, double bt) const {
-    // Two bars a turn. Side B's runs back from the other end.
+    // Two bars a turn, from the far side of the record; side B's runs the other way round.
     const double t = bt / 8;
     const float f = float(t - std::floor(t)) * kTau;
-    return (side ? kPi - f : f) + boss.needleShift[side];
+    return (side ? -f : f) - kPi / 2 + boss.needleShift[side];
 }
 float World::needle(int side) const { return needleAt(side, beat); }
 

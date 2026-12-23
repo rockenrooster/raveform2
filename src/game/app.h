@@ -6,6 +6,7 @@
 
 #include "game/content.h"
 #include "game/render.h"
+#include "game/sound_out.h"
 
 namespace rv {
 
@@ -20,14 +21,13 @@ private:
     void geometry();
     void event(const SDL_Event& e);
     static bool SDLCALL watch(void* self, SDL_Event* e);
-    static void SDLCALL fill(void* self, SDL_AudioStream* s, int more, int total);
-    void openSound();
+    static void fill(void* self, float* stereo, int frames);
     void picture();
     void measure(double t0, double cpu0, float gpuMs);
 
     Args args_;
     SDL_Window* win_ = nullptr;
-    SDL_AudioStream* sound_ = nullptr;
+    SoundOut sound_;
     SDL_Gamepad* pad_ = nullptr;
     ModelPack models_;
     FontPack font_;
@@ -40,7 +40,6 @@ private:
     double last_ = 0, begun_ = 0;
     float winScaleX_ = 1, winScaleY_ = 1;
     std::vector<u8> px_;
-    float buf_[2 * 4096];
     // Measurements.
     std::vector<float> ms_, cpu_;
     std::vector<float> gpu_[16];

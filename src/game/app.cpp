@@ -91,38 +91,15 @@ bool App::start() {
     const bool look = !std::strcmp(args_.scene, "look") || !std::strcmp(args_.scene, "low") || !std::strcmp(args_.scene, "sheet");
     content_ = look ? makeLook() : makeGame();
     if (!content_->init(args_, env_, models_, font_)) return false;
-    if (windowed_ && !args_.noAudio) openSound();
+    if (windowed_ && !args_.noAudio && sound_.open(fill, this)) content_->latency(sound_.latency());
     last_ = nowSeconds();
     return true;
 }
 
-void App::openSound() {
-    if (!SDL_InitSubSystem(SDL_INIT_AUDIO)) return;
-    SDL_AudioSpec spec{SDL_AUDIO_F32, 2, 48000};
-    sound_ = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, fill, this);
-    if (!sound_) {
-        RV_WARN("sound: %s", SDL_GetError());
-        return;
-    }
-    SDL_AudioSpec dev{};
-    int frames = 0;
-    SDL_GetAudioDeviceFormat(SDL_GetAudioStreamDevice(sound_), &dev, &frames);
-    const float buf = dev.freq > 0 ? float(frames) / float(dev.freq) : 0.01f;
-    RV_LOG("sound: %d Hz, %d frames a buffer", dev.freq, frames);
-    content_->latency(buf * 2 + 0.012f);
-    SDL_ResumeAudioStreamDevice(sound_);
-}
-
-void SDLCALL App::fill(void* self, SDL_AudioStream* s, int more, int) {
+void App::fill(void* self, float* o, int frames) {  // the sound thread
     App* a = static_cast<App*>(self);
-    int frames = more / 8;
-    while (frames > 0) {
-        const int n = minv(frames, 4096);
-        a->content_->mix(a->buf_, n);
-        if (a->args_.silent) std::memset(a->buf_, 0, size_t(n) * 8);
-        SDL_PutAudioStreamData(s, a->buf_, n * 8);
-        frames -= n;
-    }
+    a->content_->mix(o, frames);
+    if (a->args_.silent) std::memset(o, 0, size_t(frames) * 8);
 }
 
 void App::geometry() {
@@ -153,7 +130,7 @@ bool SDLCALL App::watch(void* self, SDL_Event* e) {
     if (e->type == SDL_EVENT_WILL_ENTER_BACKGROUND && !a->away_) {
         a->away_ = true;
         if (a->content_) a->content_->background(true);
-        if (a->sound_) SDL_PauseAudioStreamDevice(a->sound_);
+        a->sound_.hold(true);
         gpu::releaseSurface();
         platform::surfaceReleased();
         RV_LOG("life: background");
@@ -161,7 +138,7 @@ bool SDLCALL App::watch(void* self, SDL_Event* e) {
         a->away_ = false;
         platform::surfaceHeld();
         platform::pinToFastCores();  // Android forgets it
-        if (a->sound_) SDL_ResumeAudioStreamDevice(a->sound_);
+        a->sound_.hold(false);
         if (a->content_) a->content_->background(false);
         a->last_ = nowSeconds();
         RV_LOG("life: foreground");
@@ -237,6 +214,7 @@ void App::frame() {
             return;
         }
     }
+    if (windowed_ && !args_.noAudio) sound_.tick(), content_->latency(sound_.latency());
     float dt = args_.fixed ? 1.0f / 60 : float(clampv(t0 - last_, 0.0, 0.1));
     dt *= args_.speed;
     last_ = t0;
@@ -308,7 +286,7 @@ void App::measure(double t0, double cpu0, float) {
 }
 
 void App::finish() {
-    if (sound_) SDL_DestroyAudioStream(sound_);
+    sound_.close();
     if (windowed_) SDL_RemoveEventWatch(watch, this);
     if (!windowed_) {
         const gpu::Timing* t;

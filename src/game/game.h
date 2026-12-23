@@ -45,6 +45,7 @@ private:
     void playMusic(int rec, double fromBeat, int level, int side);
     void applyVolumes();
     void preview(int rec);
+    void packBag(int rec);          // the cuts a set would have by then
     void giveCuts(const char* list);
     void fastForward(double beats, const char* phase);
     void openOn(const char* screen);

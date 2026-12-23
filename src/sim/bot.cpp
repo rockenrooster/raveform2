@@ -111,7 +111,7 @@ In Bot::play(const World& w, int who) {
     const float ph = float(w.beat - std::floor(w.beat));
     const float off = minv(ph, 1 - ph) / w.dBeat * kDt;
     const bool onBeat = off < 0.05f;
-    if (q.flipWait <= 0 && !w.building && !w.dropping) {
+    if (q.flipWait <= 0 && !w.building && !w.dropping && w.phase != Phase::LeadIn) {
         const bool flood = w.dir.floodAt >= 0 && w.dir.floodAt - w.beat < (skill <= 0 ? 2.0 : 1.2) && w.dir.floodSide == q.side;
         const int here = w.alive[q.side], there = w.alive[q.side ^ 1];
         const bool rest = there > here * 1.5f + 6 && q.fresh <= 0;

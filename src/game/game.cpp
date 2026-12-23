@@ -207,12 +207,29 @@ void Game::preview(int rec) {
     eye_.side.side = crateSide_;
 }
 
+// Straight to a later record: with what the player's own set carried there, else a fair choice of two cuts a record.
+void Game::packBag(int rec) {
+    using sim::Cut;
+    sim::Player& q = atStart_[0];
+    static const Cut kBag[18] = {Cut::Harmony, Cut::WideBrush, Cut::Sequencer, Cut::HeavyInk, Cut::Crossfade, Cut::HypeMan, Cut::Harmony, Cut::Splash, Cut::Headphones,
+                                 Cut::Sustain, Cut::Quills, Cut::Sidechain, Cut::Sequencer, Cut::WideBrush, Cut::HiHats, Cut::Encore, Cut::Feedback, Cut::Laser};
+    int have = 0;
+    for (int c = 0; c < sim::kCuts; ++c) have += int(save_.kit[rec] >> (2 * c)) & 3;
+    if (have >= rec) {
+        for (int c = 0; c < sim::kCuts; ++c) q.cut[c] = u8((save_.kit[rec] >> (2 * c)) & 3);
+    } else {
+        for (int i = 0; i < minv(2 * rec, 18); ++i) q.cut[int(kBag[i])] = u8(minv(q.cut[int(kBag[i])] + 1, int(sim::kCut[int(kBag[i])].max)));
+    }
+    q.cellsMax = minv(q.cellsMax + q.cut[int(Cut::Headphones)], 8), q.cells = q.cellsMax;
+}
+
 void Game::startRecord(int rec, sim::Mode mode, bool fresh, int side) {
     rec_ = rec, mode_ = mode;
     if (fresh) {
         for (sim::Player& q : atStart_) q = sim::Player{};
         setScore_ = 0;
         stageN_ = 0;
+        if (rec > 0 && !args_.cuts[0]) packBag(rec);
     }
     save_.last = mode == sim::Mode::After ? save_.last : rec;
     ++save_.plays;
@@ -232,7 +249,7 @@ void Game::startRecord(int rec, sim::Mode mode, bool fresh, int side) {
     audio_.muffle(700, 0.01f);
     audio_.crackle(0.55f);
     audio_.crowd(0.035f);
-    audio_.shot(S::NeedleDrop, 0.95f);
+    stage_.armUp = 1;
     playMusic(rec, 0, 0, side);
     if (mode == sim::Mode::Listen) audio_.level(2, 8);
     camT_ = 0;
@@ -273,6 +290,12 @@ void Game::finishRecord(bool won) {
             save_.best[rec_] = maxv(save_.best[rec_], got);
             save_.cert[rec_] = maxv(save_.cert[rec_], cert_);
             save_.reached = maxv(save_.reached, minv(rec_ + 1, 9));
+            if (mode_ == sim::Mode::Set && rec_ < 9) {
+                i64 k = 0;
+                int now = 0, then = 0;
+                for (int c = 0; c < sim::kCuts; ++c) k |= i64(q.cut[c] & 3) << (2 * c), now += q.cut[c], then += int(save_.kit[rec_ + 1] >> (2 * c)) & 3;
+                if (now >= then) save_.kit[rec_ + 1] = k;
+            }
         }
     }
     if (mode_ == sim::Mode::Set) save_.bestSet = maxv(save_.bestSet, q.score);
@@ -613,7 +636,7 @@ void Game::hear(float dt) {
     const double now = nowSeconds();
     const float bps = m_.bpm / 60;
     if (soundOn_ && !args_.fixed) {
-        const S::Heard h = audio_.heard(now, latency_);
+        const S::Heard h = audio_.heard(now, latency_ + float(save_.delay) * 0.001f);
         clock_ += double(dt * bps * h.speed);
         const double off = h.beat - clock_;
         if (h.playing && rewind_ <= 0) clock_ += std::fabs(off) > 0.6 ? off : off * double(minv(dt * 5, 1.0f));  // the ear is right; the eye follows gently
@@ -655,7 +678,7 @@ void Game::hear(float dt) {
             m_.cues[m_.cueCount++] = {u8(c.role == S::Role::Lead ? 0 : (c.role == S::Role::Chord ? 1 : 3)), c.side, c.pitch, v, c.len};
     }
     float wave[256], spec[64], loud;
-    audio_.look(latency_, wave, spec, loud);
+    audio_.look(latency_ + float(save_.delay) * 0.001f, wave, spec, loud);
     for (int i = 0; i < 256; ++i) m_.wave[i] = damp(m_.wave[i], clampv(wave[i] * 1.6f, -1.0f, 1.0f), 30, dt);
     for (int i = 0; i < 64; ++i) m_.spec[i] = spec[i] > m_.spec[i] ? damp(m_.spec[i], spec[i], 40, dt) : damp(m_.spec[i], spec[i], 7, dt);
     m_.level = damp(m_.level, sat(loud * 3.6f), 8, dt);
@@ -825,7 +848,21 @@ void Game::frame(float dt, Picture& p) {
     camera(dt, p);
     stage_.calm = damp(stage_.calm, screen_ == Screen::Play && (w_->phase == Phase::Pick1 || w_->phase == Phase::Pick2 || w_->phase == Phase::LeadIn) ? 1.0f : 0.0f, 2, dt);
     const float build = w_->building ? float(sat(1 - (w_->dropFrom - w_->beat) / 5)) : 0;
-    stage_.needleGlow = damp(stage_.needleGlow, w_->building ? 0.2f : (w_->phase == Phase::LeadIn ? 0.6f : 1.0f), 4, dt);
+    // The arm comes down as a record starts and goes up when it stops.
+    const bool lifted = screen_ == Screen::Pause || (screen_ == Screen::Settings && back_ == Screen::Pause) || screen_ == Screen::Over || (screen_ == Screen::Play && w_->phase == Phase::LeadIn && w_->beat < 0.8);
+    const float was = stage_.armUp;
+    stage_.armUp = lifted ? minv(1.0f, stage_.armUp + dt * 2.2f) : maxv(0.0f, stage_.armUp - dt * 1.7f);
+    if (was > 0 && stage_.armUp <= 0 && screen_ == Screen::Play) {  // it touches
+        const V2 at = ddir(w_->needle(w_->p[0].side)) * 25.0f;
+        audio_.shot(S::NeedleDrop, 0.95f);
+        if (save_.haptics) platform::haptic(1);
+        p.d.ripple.add({{at.x, at.y, 3.5f, 3.5f}, {1, 0, kBlob, 0}, {0, -16, 0, 0}});
+        p.d.push.add({{at.x, at.y, 9, 9}, {1, 0, kPush, 0}, {20, 0, 0, 0}});
+        eye_.shake = maxv(eye_.shake, 0.6f);
+    }
+    stage_.quality = eye_.quality;
+    stage_.needleOther = w_->needle(eye_.side.side ^ 1);
+    stage_.needleGlow = damp(stage_.needleGlow, stage_.armUp > 0.02f ? 0.0f : (w_->building ? 0.2f : (w_->phase == Phase::LeadIn ? 0.6f : 1.0f)), 4, dt);
     stage_.update(dt, m_, me.hype, w_->dropping ? 1.0f : 0.0f, build);
     const float ahead = float(clampv((clock_ - w_->beat) / double(maxv(w_->dBeat, 1e-6f)), 0.0, 2.0)) * (runs && rewind_ <= 0 ? 1.0f : 0.0f);
     const int nside = eye_.side.side;

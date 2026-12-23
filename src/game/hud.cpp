@@ -127,6 +127,8 @@ void Game::tap(int id) {
             break;
         case 54: save_.level = (save_.level + 1) % 3; break;
         case 55: save_.swap ^= 1; break;
+        case 56: save_.delay = maxv(-200, save_.delay - 10); break;
+        case 57: save_.delay = minv(400, save_.delay + 10); break;
         case 60: case 61: case 62: pick_ = id - 60; break;
         default: break;
     }
@@ -244,32 +246,47 @@ void Game::uiCrate() {
 void Game::uiSettings() {
     const float W = float(env_.w), H = float(env_.h), dp = env_.dp, cx = W * 0.5f;
     ui_.box(cx, H * 0.5f, W, H, 0, paper(0.62f));
-    ui_.text("SETTINGS", cx, 40 * dp, 20 * dp, kGroove, ink(1));
-    const float x0 = cx - 250 * dp, x1 = cx + 250 * dp;
-    float y = 92 * dp;
+    ui_.text("SETTINGS", cx, 40 * dp + env_.top, 20 * dp, kGroove, ink(1));
+    // Two columns: what is heard and felt, what is seen and done.
+    const float gap = 44 * dp, cw = minv((W - env_.left - env_.right - 48 * dp - gap) * 0.5f, 380 * dp);
+    float x0 = cx - gap * 0.5f - cw, y = 112 * dp;
+    const float step = 62 * dp;
     auto label = [&](const char* t) { ui_.text(t, x0, y, 10.5f * dp, kText, ink(1), {kLeft, 0.10f}); };
     auto bar = [&](int id, int v) {
-        const float bx = cx + 85 * dp, bw = 290 * dp;
+        const float bw = cw * 0.56f, bx = x0 + cw - bw * 0.5f;
         ui_.box(bx, y, bw, 8 * dp, 4 * dp, ink(0.22f));
         ui_.gradient(bx - bw * 0.5f * (1 - float(v) / 100), y, maxv(bw * float(v) / 100, 1.0f), 8 * dp, 4 * dp, accent(0), accent(1), true);
         ui_.box(bx - bw * 0.5f + bw * float(v) / 100, y, 24 * dp, 24 * dp, 12 * dp, pressed_ == id ? accent(1) : ink(1), paper(0.8f), 2 * dp);
-        hot(id, bx, y, bw, 40 * dp);
-        y += 46 * dp;
+        hot(id, bx, y, bw, 44 * dp);
+        y += step;
     };
     auto choice = [&](int id, const char* v) {
-        button(id, x1 - 95 * dp, y, 190 * dp, 38 * dp, v, 10 * dp, 0);
-        y += 46 * dp;
+        const float bw = cw * 0.42f;
+        button(id, x0 + cw - bw * 0.5f, y, bw, 40 * dp, v, 10 * dp, 0);
+        y += step;
     };
     static const char* kLv[] = {"CHILL", "CLUB", "WAREHOUSE"};
     static const char* kQ[] = {"AUTO", "LOW", "MEDIUM", "HIGH", "ULTRA"};
     label("MUSIC"), bar(100, save_.music);
     label("EFFECTS"), bar(101, save_.effects);
+    label("SOUND DELAY");
+    {
+        char v[24];
+        std::snprintf(v, sizeof v, save_.delay ? "%+d MS" : "AUTO", save_.delay);
+        const float bw = cw * 0.56f, bx = x0 + cw - bw * 0.5f;
+        button(56, bx - bw * 0.5f + 22 * dp, y, 44 * dp, 40 * dp, "-", 13 * dp, 0);
+        button(57, bx + bw * 0.5f - 22 * dp, y, 44 * dp, 40 * dp, "+", 13 * dp, 0);
+        ui_.text(v, bx, y, 10.5f * dp, kText, ink(1), {kMid, 0.08f});
+        y += step;
+    }
+    label("VIBRATION"), choice(51, save_.haptics ? "ON" : "OFF");
+    x0 = cx + gap * 0.5f, y = 112 * dp;
     label("HOW HARD"), choice(54, kLv[save_.level]);
     label("PICTURE"), choice(53, kQ[save_.quality + 1]);
-    label("CALM FLASHES AND SHAKES"), choice(52, save_.calm ? "ON" : "OFF");
-    label("VIBRATION"), choice(51, save_.haptics ? "ON" : "OFF");
-    if (y < H - 60 * dp) label("STICKS SWAPPED"), choice(55, save_.swap ? "ON" : "OFF");
+    label("FLASHES AND SHAKES"), choice(52, save_.calm ? "CALM" : "FULL");
+    label("STICKS"), choice(55, save_.swap ? "SWAPPED" : "NORMAL");
     button(50, env_.left + 62 * dp, 34 * dp + env_.top, 88 * dp, 36 * dp, "BACK", 10 * dp, 0);
+    ui_.text("A FLASH SHOULD MEET ITS BEAT. IF THE SOUND COMES LATE, ADD DELAY.", cx, H - env_.bottom - 22 * dp, 8 * dp, kText, ink(0.7f), {kMid, 0.12f});
 }
 
 // ---- In play --------------------------------------------------------------------------------------------------------------------------------------

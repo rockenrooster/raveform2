@@ -146,6 +146,8 @@ void Stage::draw(FrameU& f, DrawList& d, const MusicState& m, const View& v, con
         d.mesh.add({Mdl::Spindle, 0, I});
         d.light.add({{0, 0, 5, 5}, {1, 0, kLight, 0}, v4(V3{P.acc[1].x, P.acc[1].y, P.acc[1].z} * (0.5f + m.kick), 0.6f)});
     }
+    for (int k = 0; k < 2; ++k)
+        if (s.wave || s.split || k == s.side) arm(f, d, m, v, s, k, k == s.side ? needle : needleOther, k == s.side ? needleDir : -needleDir, time);
     // The needle's blade of light, standing on the record.
     if (needleGlow > 0.01f) {
         const V2 e = polar(kDiscR, needle);
@@ -162,6 +164,48 @@ void Stage::draw(FrameU& f, DrawList& d, const MusicState& m, const View& v, con
             d.pourPush({{p.x, p.y, 3.2f, 1.6f}, {std::cos(needle), std::sin(needle), kBlob, 0}, {td.x * 1.1f * k, td.y * 1.1f * k, 0, 0}});
             d.pourDye({{p.x, p.y, 4.0f, 0.5f}, {std::cos(needle), std::sin(needle), kBlob, 0}, v4(c * (0.022f * k), 0)});
         }
+    }
+}
+
+// The needle itself: a cartridge as big as a house on the rim, its arm swung in over the crowd.
+void Stage::arm(FrameU& f, DrawList& d, const MusicState& m, const View& v, const SideState& s, int side, float a, float dir, float time) {
+    const SidePal& P = f.side[side];
+    const V2 rim = polar(kDiscR - 0.75f, a), out = polar(1, a);
+    constexpr float kBig = 1.75f;
+    const V3 hub = V3{-27.6f, 5.75f, 0.4f} * kBig;  // its bearing, in the model's own space
+    const float up = 0.20f * smooth(0, 1, armUp) + 0.004f * std::sin(time * 23) * (1 - armUp) * (0.4f + m.bass);
+    const V4 yaw = quatYaw(a + kPi), tilt = quatAxis({0, 0, 1}, up);
+    const V3 at = ground(rim, 0) + quatRot(yaw, hub + quatRot(tilt, hub * -1.0f));
+    // Near the lens it dissolves rather than fill the picture.
+    float near = 1e9f;
+    for (int i = 0; i <= 8; ++i) {
+        const float r = (1 + 30 * float(i) / 8) * kBig;
+        near = minv(near, len(v.eye - (ground(rim + out * r, 2.6f * kBig + 0.13f * r))));
+    }
+    const float presence = smooth(8.0f, 17.0f, near);
+    if (presence < 0.02f) return;
+    const V3 shell = side ? V3{0.90f, 0.90f, 0.94f} : V3{0.42f, 0.42f, 0.50f};
+    const V4 hc = side ? P.acc[0] : P.acc[1];
+    const V3 heart{hc.x, hc.y, hc.z};
+    const bool cut = s.wave || s.split;
+    Inst I;
+    I.pos = v4(at, kBig), I.rot = quatMul(yaw, tilt);
+    I.colA = v4(shell, 0.9f + 1.3f * m.bass + 0.5f * m.kick), I.colB = v4(heart, 0);
+    I.misc = {cut ? float(side) : 2.0f, presence, 1, 0};
+    const u8 pass = cut || presence < 0.999f ? 1 : 0;
+    d.mesh.add({Mdl::Stylus, pass, I});
+    d.mesh.add({Mdl::ToneArm, pass, I});
+    if (side != s.side) return;
+    d.light.add({{rim.x, rim.y, 5.5f, 5.5f}, {1, 0, kLight, 0}, v4(heart * ((side ? 0.25f : 0.9f) * (1 - armUp) * (0.6f + m.bass)), 0.8f)});
+    if (armUp < 0.05f) {  // where the diamond runs, it throws sparks (or ink)
+        const V2 td = V2{-std::sin(a), std::cos(a)} * -dir;
+        Burst b{};
+        b.pos = {rim.x, 0.25f, rim.y, 0.15f}, b.vel = {td.x * 0.8f - out.x * 0.35f, 0.75f, td.y * 0.8f - out.y * 0.35f, 0.45f};
+        b.speed = {2.5f, 8 + 6 * m.level, 0.35f, 0.95f}, b.look = {side ? 0.07f : 0.045f, float(side ? kDrop : kSpark), 0.6f, 2};
+        b.n[1] = u32(maxv(2.0f, (6 + 12 * m.level) * quality * d.rate)), b.n[3] = rng_.next();
+        b.col[0] = packRgba8(heart, 0.5f), b.col[1] = packRgba8({1, 1, 1}, 0.45f);
+        d.bursts.add(b);
+        d.pourRipple({{rim.x, rim.y, 1.1f, 1.1f}, {1, 0, kBlob, 0}, {0, -1.1f - 1.4f * m.bass, 0, 0}});
     }
 }
 
