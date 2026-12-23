@@ -11,7 +11,7 @@ if ($Strip -gt 1) { $argv += @('--strip', "$Strip", '--strip-step', "$Step") }
 if ($Validate) { $argv += '--validate' }
 Push-Location $RV_ROOT
 try { & (Join-Path $RV_ROOT 'build\dev\raveform2.exe') @argv; "exit $LASTEXITCODE" } finally { Pop-Location }
-Get-ChildItem $dir -Filter "$Name*.png" | ForEach-Object {
+Get-ChildItem $dir -Filter "$Name*.png" | Where-Object { $_.BaseName -match "^$([regex]::Escape($Name))(_?\d+)?$" } | ForEach-Object {  # (not another picture whose name begins the same)
     ffmpeg -hide_banner -loglevel error -y -i $_.FullName -vf "scale=${Width}:-2:flags=lanczos" -q:v 3 ($_.FullName -replace '\.png$', '.jpg')
     Remove-Item $_.FullName
 }

@@ -8,9 +8,15 @@ name: Release APK
 on:
   push:
     branches: [main]
-    paths-ignore:
-      - 'docs/**'
-      - '**/*.md'
+    paths:  # what the APK is made of (notes, pictures, the PC's scripts and tools, and this file make no build: gh workflow run does)
+      - 'src/**'
+      - 'shaders/**'
+      - 'assets/**'
+      - 'android/**'
+      - 'CMakeLists.txt'
+      - 'cmake/**'
+      - 'scripts/fetch-deps.sh'
+      - 'docs/licenses/**'
   workflow_dispatch:
 
 # One build at a time per branch; a newer push replaces a waiting or running one (its commit is in the newer build).

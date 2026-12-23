@@ -30,8 +30,10 @@ music, sounds, icon. The engines are this project's own: LACQUER (Vulkan 1.1 ren
 | The shared phone | `scripts\phone.ps1 -Install -A '...' -Wait 25 -Shot x`; several measurements in one turn: `scripts\phone-bench.ps1 -Apk build\apk\raveform2-dev.apk -Runs 'name\|args',...` |
 | Real touches on it | `scripts\hands.ps1 -Install -Clear -Start -Hold -Do 'wait 6; shot a; tap 1200 926; swipe 500 800 700 640 1500; key BACK; home; front; log'`; the last call without `-Hold` |
 | A test build beside the released app (another signature cannot replace it) | `$env:RV_APP_ID_SUFFIX = '.dev'` before building and before the phone scripts |
-| Publish: push to main (`docs/**` and `*.md` alone make no build) | `. scripts\env.ps1; Invoke-RvGit push origin main`: Actions signs it and releases `build-<commits>` in about two minutes; players get it through the title's UPDATE button |
+| Publish: push to main (notes, `scripts\`, `tools\` alone make no build: see the workflow's `paths`) | `. scripts\env.ps1; Invoke-RvGit push origin main`: Actions signs it and releases `build-<commits>` in about two minutes; players get it through the title's UPDATE button |
 | See the UPDATE button without a newer release | `--newest 99` (desktop or a debuggable build) |
+| Android's own dialogs over the game (installer, permission), while `hands.ps1 -Hold` holds the lock | `scripts\phone-ui.ps1 [-Tap 'Update'] [-Shot x]` |
+| The readme's pictures | `scripts\pictures.ps1`, look at `captures\rm_sheet.jpg`, then `-Install` |
 | B2B between it and this PC (same commit on both) | `scripts\two-phone.ps1 -Seconds 75 [-Apk build\apk\game.apk]` |
 
 Arguments (argv; on Android the `args` extra of debuggable builds): `--scene game|play|look|low|sheet`, `--record 1..10`, `--phase

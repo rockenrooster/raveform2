@@ -1,6 +1,21 @@
 # Progress
 
-Started 2026-12-22. Version 0.1.0, nothing published, no release key made (both are the owner's to decide).
+Started 2026-12-22. Version 0.9.0, public since 2026-12-23: https://github.com/rockenrooster/raveform2, every change of the game on main
+is a signed release `build-<commits>` (first: build-25). The release key is in `keys\`, a second copy in `..\_backups\Raveform2\keys\`; the
+owner should keep one more elsewhere. The title's UPDATE button downloads a newer release, checks its sum and signer and hands it to
+Android's installer.
+
+## The owner's first verdict (2026-12-23) and the answer (build-27)
+
+- **"Some of the music is pretty harsh and not melodic and pleasant like raveform 1."** Measured against the first game's ten approved
+  tracks (`tools\pleasant.py`), the melody and chords (250 to 2500 Hz) were 3 to 8 dB too quiet, bass and hats too loud, everything about
+  3 dB too loud and squashed; side A kept its tune for the highest intensity; WARPED and LOCKED GROOVE rubbed in the Phrygian mode; WHITE
+  LABEL's tune was a sixteenth short and drifted against its chords. All ten songs were written again: the tune from the first bars on, a
+  running line of chord notes, held chords; no acid, growl or hoover; new basses, plucks and leads. Now: -12.2 to -13.3 LUFS in full
+  play, about -10 in the drops, melody and chords where the approved tracks have them, roughness 0.023 to 0.040 (theirs 0.028 to 0.048),
+  tunes 78 to 100 % on notes of their chords. In real play guns, hits and needle notes sit 5 to 6 dB under the song.
+- **"The main ship needs to not look like a traditional airplane."** It is a crystal now, cut like a record needle's diamond, floating in a
+  ring that is open in front; the ring is its cells.
 
 ## Done
 
@@ -19,10 +34,7 @@ Started 2026-12-22. Version 0.1.0, nothing published, no release key made (both 
 
 ## Measured
 
-- **Real play, with everything that sounds in it** (`film.ps1`, twelve seconds a record): -10.1 to -12.0 LUFS in ordinary play, -9.6 to
-  -10.1 in every record's drop, peak -0.4 dB; the bass or the sub is the loudest band in eight of the ten drops (within 2 dB in the other two).
-- Music alone: -8.4 to -9.9 LUFS (louder moments), peak -0.4 dB; the kick stands 7 to 13 dB over the bass in the four-to-the-floor songs.
-  Against the first game's medley: 235 partials at once instead of 144, wider, brighter, 4 dB louder at the same crest factor.
+- **Sound**: see the verdict above; peaks at -0.4 dB. `scripts\ears.ps1` (every song, a minute) and `scripts\mix.ps1` (real play) repeat it.
 - **Motorola One 5G Ace** (Adreno 619, 60 Hz, tier 0: 1200x540 filled up to 2400x1080), GPU a frame: 13.3 ms in ordinary play with
   smoothed edges, 14.8 in a drop with both worlds on the screen (it was 30 to 37 at first). Five and a half minutes through every
   screen, a whole record, its headliner and drops: 59.7 FPS, 5 late frames of 19,717, no late sound buffer, memory flat at 185 MB,
@@ -31,8 +43,8 @@ Started 2026-12-22. Version 0.1.0, nothing published, no release key made (both 
 - Its sound: 0.25 to 0.36 of the time in a drop, a worst buffer of 0.9 bursts with three in reserve, none late; 37 ms from filling a
   buffer to hearing it, measured and followed by the picture. First start ever: 1.1 s for all pipelines, 1.3 s to the title.
 - PC (RX 9070 XT, 2400x1080), GPU a frame: tier 0 0.25 ms, tier 1 0.4, tier 2 0.8, tier 3 1.3 (in a drop).
-- Balance, 24 runs a record on CLUB, the clumsy bot (slow, sees little, never aims) finishes: 20, 22, 21, 13, 15, 6, 10, 9, 13, 10
-  of 24 for records 1 to 10. The steady bot finishes every record and whole sets, on WAREHOUSE too.
+- Balance on CLUB with the new tunes (the note enemies stand on them), 72 runs a record: the clumsy bot (slow, sees little, never aims)
+  finishes 81, 86, 92, 56, 72, 42, 68, 65, 53 and 64 % of records 1 to 10. The steady bot finishes every one, WAREHOUSE too.
 - A whole set through every screen by itself (`--flow`): no fault, GOLD or PLATINUM on all ten.
 - B2B on one PC: 3 to 12 ms between the two musics, hands 83 ms ahead; with an uneven link (13 to 76 ms) and an overloaded PC, a
   whole record and 92 comparisons without a difference. Between the Moto and the PC over Wi-Fi: 110 seconds, 55
@@ -72,4 +84,4 @@ Started 2026-12-22. Version 0.1.0, nothing published, no release key made (both 
 - The owner's ears and thumbs.
 - Fast phones (HIGH and ULTRA, 120 Hz) are estimated from the Moto's numbers, not measured: the OnePlus 12R only when the owner says so.
 - B2B between two real phones (tried: phone and PC, emulator and PC, two PCs).
-- Publishing, and the release key (without it the release APK is signed with the debug key: do not hand that one out).
+- GitHub Pages, Netlify, a store: not asked for.
