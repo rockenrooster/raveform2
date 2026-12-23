@@ -11,8 +11,9 @@ using namespace gpu;
 
 namespace {
 
-constexpr int kRip = 256, kRad = 384, kEnv = 128, kEnvMips = 6, kBars = 192;
-constexpr int kRings = 74, kSegs = 176;
+constexpr int kEnv = 128, kEnvMips = 6, kBars = 192;
+constexpr int kRings = 74, kSegs = 256;
+enum Skip : u32 { kNoDisc = 1, kNoSky = 2, kNoCrowd = 4, kNoBars = 8, kNoMesh = 16, kNoParts = 32, kNoBeams = 64, kNoSprites = 128, kNoLiquid = 256, kNoBloom = 512 };
 
 struct Dancer { V4 p; };
 
@@ -34,7 +35,33 @@ float fbm(float u, float v, int per, int oct, u32 seed, float gain) {
     return s / t;
 }
 
+// The ten labels as masks (the same drawings disc.frag makes): 1 where the second colour goes.
+float labelMask(int st, V2 p) {
+    const float x = len(p) / kLabelR, a = std::atan2(p.y, p.x);
+    if (std::fabs(x - 0.90f) < 0.013f || std::fabs(x - 0.30f) < 0.012f) return 1;
+    auto fr = [](float v) { return v - std::floor(v); };
+    switch (st) {
+        case 0: return std::sin(x * 40) * 0.02f + (x > 0.34f && x < 0.86f ? 0.025f * std::sin(a * 6 + x * 5) : 0.0f) > 0;
+        case 1: return smooth(-0.1f, 0.1f, std::sin(a * 3 + std::sin(x * 14) * 1.6f));
+        case 2: return smooth(-0.15f, 0.15f, std::sin(x * 26 + std::sin(a * 4) * 1.2f));
+        case 3: return smooth(-0.05f, 0.05f, std::sin(a * 12) * (x > 0.5f ? 1.0f : -1.0f));
+        case 4: return fr(std::floor(a / kTau * 24) * 0.5f + std::floor(x * 8) * 0.5f) >= 0.5f;
+        case 5: return smooth(-0.1f, 0.1f, std::sin(p.x * 3.4f + std::sin(p.y * 2.2f) * 1.4f));
+        case 6: return fr((std::floor(p.x * 1.4f) + std::floor(p.y * 1.4f)) * 0.5f) >= 0.5f;
+        case 7: return 1 - smooth(0, 0.02f, std::fabs(std::fabs(fr(a / kTau * 12) - 0.5f) * 2 - x) - 0.05f);
+        case 8: return smooth(-0.08f, 0.08f, std::sin(a * 8) + x * 1.5f - 1.2f);
+        default: return x > 0.55f;
+    }
+}
+
 }  // namespace
+
+void Renderer::without(const char* s) {
+    static const char* k[] = {"disc", "sky", "crowd", "bars", "mesh", "parts", "beams", "sprites", "liquid", "bloom"};
+    skip_ = 0;
+    for (int i = 0; i < countOf(k); ++i)
+        if (std::strstr(s, k[i])) skip_ |= 1u << i;
+}
 
 bool Renderer::init(const Tier& tier, const ModelPack& m, const u8* fontPx, int fw, int fh) {
     tier_ = tier;
@@ -100,6 +127,20 @@ bool Renderer::init(const Tier& tier, const ModelPack& m, const u8* fontPx, int 
         }
     noise_ = makeImage(256, 256, VK_FORMAT_R8G8B8A8_UNORM, kSampled | kUpload, 8);
     uploadImage(noise_, nz.data(), nz.size());
+    {  // five by two labels, each drawn twice as fine and halved
+        constexpr int N = 256;
+        std::vector<u8> lb(size_t(N * 5 * N * 2));
+        for (int st = 0; st < 10; ++st)
+            for (int y = 0; y < N; ++y)
+                for (int x = 0; x < N; ++x) {
+                    float m = 0;
+                    for (int k = 0; k < 4; ++k)
+                        m += 0.25f * labelMask(st, V2{(float(x) + 0.25f + 0.5f * float(k & 1)) / N * 2 - 1, (float(y) + 0.25f + 0.5f * float(k >> 1)) / N * 2 - 1} * kLabelR);
+                    lb[size_t(((st / 5) * N + y) * N * 5 + (st % 5) * N + x)] = u8(sat(m) * 255 + 0.5f);
+                }
+        labels_ = makeImage(N * 5, N * 2, VK_FORMAT_R8_UNORM, kSampled | kUpload);
+        uploadImage(labels_, lb.data(), lb.size());
+    }
     font_ = makeImage(u32(fw), u32(fh), VK_FORMAT_R8_UNORM, kSampled | kUpload);
     uploadImage(font_, fontPx, size_t(fw) * size_t(fh));
 
@@ -125,21 +166,21 @@ bool Renderer::init(const Tier& tier, const ModelPack& m, const u8* fontPx, int 
 
 void Renderer::makeGround() {
     const u32 use = kSampled | kStorage | kColor;
-    for (Image& i : ripple_) i = makeImage(kRip, kRip, VK_FORMAT_R16G16_SFLOAT, use);
+    for (Image& i : ripple_) i = makeImage(u32(tier_.rip), u32(tier_.rip), VK_FORMAT_R16G16_SFLOAT, use);
     const u32 n = u32(tier_.flow), dn = u32(tier_.dye);
     for (Image& i : vel_) i = makeImage(n, n, VK_FORMAT_R16G16_SFLOAT, use);
     curl_ = makeImage(n, n, VK_FORMAT_R16_SFLOAT, kSampled | kStorage);
     div_ = makeImage(n, n, VK_FORMAT_R16_SFLOAT, kSampled | kStorage);
     for (Image& i : press_) i = makeImage(n, n, VK_FORMAT_R16_SFLOAT, kSampled | kStorage);
     for (Image& i : dye_) i = makeImage(dn, dn, VK_FORMAT_R16G16B16A16_SFLOAT, use);
-    rad_ = makeImage(kRad, kRad, VK_FORMAT_R16G16B16A16_SFLOAT, kSampled | kColor);
+    rad_ = makeImage(u32(tier_.rad), u32(tier_.rad), VK_FORMAT_R16G16B16A16_SFLOAT, kSampled | kColor);
     env_ = makeImage(kEnv, kEnv, VK_FORMAT_R16G16B16A16_SFLOAT, use, kEnvMips);
     for (int i = 0; i < 2; ++i) {
-        fRip_[i] = makeFb(pVel_, &ripple_[i].view, 1, kRip, kRip);
+        fRip_[i] = makeFb(pVel_, &ripple_[i].view, 1, u32(tier_.rip), u32(tier_.rip));
         fVel_[i] = makeFb(pVel_, &vel_[i].view, 1, n, n);
         fDye_[i] = makeFb(pDye_, &dye_[i].view, 1, dn, dn);
     }
-    fRad_ = makeFb(pRad_, &rad_.view, 1, kRad, kRad);
+    fRad_ = makeFb(pRad_, &rad_.view, 1, u32(tier_.rad), u32(tier_.rad));
     fEnv_ = makeFb(pEnv_, &env_.mip[0], 1, kEnv, kEnv);
     parts_ = makeBuffer(VkDeviceSize(tier_.particles) * 48, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, false);
     head_ = 0;
@@ -195,11 +236,16 @@ void Renderer::makeSized() {
             fUp_[i] = makeFb(pBloom_, &up_[i].view, 1, w, h);
         }
     }
+    if (tier_.skyDiv > 1) {
+        const u32 sw = maxv(64u, sceneW_ / u32(tier_.skyDiv)), sh = maxv(32u, sceneH_ / u32(tier_.skyDiv));
+        sky_ = makeImage(sw, sh, hdr_, kSampled | kColor);
+        fSky_ = makeFb(pBloom_, &sky_.view, 1, sw, sh);
+    }
     RV_LOG("lacquer: display %ux%u, scene %ux%u x%u, mirror %ux%u, hdr format %d, tier %d", width(), height(), sceneW_, sceneH_, ms, rw, rh, int(hdr_), tier_.level);
 }
 
 void Renderer::dropSized() {
-    destroy(fScene_), destroy(fRefl_);
+    destroy(fScene_), destroy(fRefl_), destroy(fSky_), destroy(sky_);
     for (Fb& f : fDown_) destroy(f);
     for (Fb& f : fUp_) destroy(f);
     destroy(pScene_), destroy(pRefl_), destroy(pBloom_);
@@ -219,44 +265,59 @@ void Renderer::makePipes() {
     auto comp = [&](Pipe& p, const char* cs) { jobs.push_back({&p, cs, {}}); };
     auto gfx = [&](Pipe& p, const GfxDesc& d) { jobs.push_back({&p, nullptr, d}); };
     GfxDesc f;
-    f.vs = "full.vert", f.pass = &presentPass(), f.fs = "composite.frag", f.spec[0] = 1;
+    f.vs = "full.vert", f.pass = &presentPass(), f.fs = "composite.frag", f.spec[0] = 1, f.spec[1] = tier_.lite;
     gComp_ = makeGfx(f);
     GfxDesc u;
     u.vs = "ui.vert", u.fs = "ui.frag", u.pass = &presentPass(), u.blend = Blend::Premul;
     gUi_ = makeGfx(u);
 
-    GfxDesc d;
-    d.pass = &pScene_, d.vs = "disc.vert", d.fs = "disc.frag", d.depthTest = d.depthWrite = true, d.mesh = true;
-    d.spec[0] = u32(tier_.lamps), d.spec[1] = u32(tier_.taps);
-    d.attrs = 1 | 4;
-    gfx(gDisc_, d);  // the longest ones first
-    for (int m = 0; m < (tier_.reflect > 0 ? 2 : 1); ++m) {
-        const Pass* p = m ? &pRefl_ : &pScene_;
-        d = GfxDesc{};
-        d.pass = p, d.depthTest = d.depthWrite = true, d.mesh = true, d.cull = m ? 2 : 1;
-        d.vs = "mesh.vert", d.fs = "mesh.frag";
-        gfx(gMesh_[m], d);
-        d.spec[0] = 1;
-        gfx(gMeshCut_[m], d);
-        GfxDesc g = d;
-        g.spec[0] = 2, g.depthWrite = false, g.blend = Blend::Premul;
-        gfx(m ? gGhostR_ : gGhost_, g);
-        d.spec[0] = 0;
-        d.vs = "crowd.vert", d.fs = "crowd.frag";
-        gfx(gCrowd_[m], d);
-        d.mesh = false, d.vs = "bars.vert", d.fs = "bars.frag", d.cull = 0;
-        gfx(gBars_[m], d);
+    const u32 lite = tier_.lite;
+    for (int wv = 2; wv >= 0; --wv) {
+        GfxDesc d;
+        d.world = u32(wv);
+        d.pass = &pScene_, d.depthTest = d.depthWrite = true, d.mesh = true, d.attrs = 1 | 4;
+        d.vs = lite ? "disc_lite.vert" : "disc.vert", d.fs = lite ? "disc_lite.frag" : "disc.frag";
+        d.spec[0] = u32(tier_.lamps), d.spec[1] = lite ? u32(tier_.reflect > 0) : u32(tier_.taps);
+        gfx(gDisc_[wv], d);  // the longest ones first
+        for (int m = 0; m < (tier_.reflect > 0 ? 2 : 1); ++m) {
+            const Pass* p = m ? &pRefl_ : &pScene_;
+            d = GfxDesc{};
+            d.world = u32(wv);
+            d.pass = p, d.depthTest = d.depthWrite = true, d.mesh = true, d.cull = m ? 2 : 1;
+            d.vs = "mesh.vert", d.fs = "mesh.frag", d.spec[1] = lite;
+            gfx(gMesh_[m][wv], d);
+            d.spec[0] = 1;
+            gfx(gMeshCut_[m][wv], d);
+            if (!m) {
+                GfxDesc g = d;
+                g.spec[0] = 2, g.depthWrite = false, g.blend = Blend::Premul;
+                gfx(gGhost_[wv], g);
+            }
+            d.spec[0] = d.spec[1] = 0;
+            d.vs = "crowd.vert", d.fs = "crowd.frag";
+            gfx(gCrowd_[m][wv], d);
+            d.mesh = false, d.vs = "bars.vert", d.fs = "bars.frag", d.cull = 0;
+            gfx(gBars_[m][wv], d);
+            GfxDesc b;
+            b.world = u32(wv);
+            b.pass = p, b.depthTest = true, b.blend = Blend::Premul;
+            b.vs = "beam.vert", b.fs = "beam.frag";
+            gfx(gBeam_[m][wv], b);
+            b.vs = "sprite.vert", b.fs = "sprite.frag";
+            gfx(gSprite_[m][wv], b);
+            b.vs = "part.vert", b.fs = "part.frag";
+            gfx(gPart_[m][wv], b);
+            GfxDesc k;
+            k.world = u32(wv);
+            k.pass = p, k.vs = "full.vert", k.fs = "sky.frag", k.depthTest = true;
+            if (!lite) gfx(gSky_[m][wv], k);
+            k.fs = "skycopy.frag", k.world = 2;
+            if (lite && wv == 2) gfx(gSkyCopy_[m], k);
+        }
         GfxDesc k;
-        k.pass = p, k.vs = "full.vert", k.fs = "sky.frag", k.depthTest = true;
-        gfx(gSky_[m], k);
-        GfxDesc b;
-        b.pass = p, b.depthTest = true, b.blend = Blend::Premul;
-        b.vs = "beam.vert", b.fs = "beam.frag";
-        gfx(gBeam_[m], b);
-        b.vs = "sprite.vert", b.fs = "sprite.frag";
-        gfx(gSprite_[m], b);
-        b.vs = "part.vert", b.fs = "part.frag";
-        gfx(gPart_[m], b);
+        k.world = u32(wv);
+        k.pass = &pBloom_, k.vs = "full.vert", k.fs = "sky.frag";
+        if (lite) gfx(gSkyLow_[wv], k);
     }
     GfxDesc e;
     e.vs = "full.vert", e.fs = "env.frag", e.pass = &pEnv_;
@@ -319,10 +380,14 @@ bool Renderer::splash(DrawList& d, float time) {
 }
 
 void Renderer::dropPipes() {
-    for (Pipe* p : {&cRipple_, &cCurl_, &cVort_, &cDiv_, &cPress_, &cFlow_, &cDye_, &cEmit_, &cParts_, &cEnvMip_, &gSplatV_, &gSplatD_, &gSplatR_, &gSplatL_, &gEnv_,
-                    &gMesh_[0], &gMesh_[1], &gMeshCut_[0], &gMeshCut_[1], &gGhost_, &gGhostR_, &gCrowd_[0], &gCrowd_[1], &gBars_[0], &gBars_[1], &gDisc_, &gSky_[0],
-                    &gSky_[1], &gBeam_[0], &gBeam_[1], &gSprite_[0], &gSprite_[1], &gPart_[0], &gPart_[1], &gDown_, &gUp_, &gComp_, &gUi_})
+    for (Pipe* p : {&cRipple_, &cCurl_, &cVort_, &cDiv_, &cPress_, &cFlow_, &cDye_, &cEmit_, &cParts_, &cEnvMip_, &gSplatV_, &gSplatD_, &gSplatR_, &gSplatL_, &gEnv_, &gSkyCopy_[0],
+                    &gSkyCopy_[1], &gDown_, &gUp_, &gComp_, &gUi_})
         destroy(*p);
+    for (int w = 0; w < 3; ++w) {
+        destroy(gDisc_[w]), destroy(gGhost_[w]), destroy(gSkyLow_[w]);
+        for (int m = 0; m < 2; ++m)
+            for (Pipe* p : {&gMesh_[m][w], &gMeshCut_[m][w], &gCrowd_[m][w], &gBars_[m][w], &gSky_[m][w], &gBeam_[m][w], &gSprite_[m][w], &gPart_[m][w]}) destroy(*p);
+    }
 }
 
 void Renderer::close() {
@@ -332,7 +397,7 @@ void Renderer::close() {
     dropSized();
     dropGround();
     destroy(pVel_), destroy(pDye_), destroy(pRad_), destroy(pEnv_);
-    destroy(noise_), destroy(font_);
+    destroy(noise_), destroy(font_), destroy(labels_);
     for (Buffer* b : {&vb_, &ib_, &discV_, &discI_, &crowdB_}) destroy(*b);
     ready_ = false;
 }
@@ -381,24 +446,26 @@ void Renderer::world(FrameU&, DrawList& d, bool mirror) {
     mb.tex[0] = {&env_, Samp::Clamp}, mb.tex[1] = {&dye_[di_], Samp::Clamp}, mb.tex[2] = {&rad_, Samp::Clamp}, mb.tex[3] = {&noise_, Samp::Repeat};
     const u32 recs = meshR_[3][0].off;
     bindMesh(vb_, ib_);
-    bind(gMesh_[k], mb, recs, &pc, 4);
-    meshes(d, 0, mirror);
-    bind(gMeshCut_[k], mb, recs, &pc, 4);
-    meshes(d, 1, mirror);
-    if (d.crowd) {
+    if (!(skip_ & kNoMesh)) {
+        bind(gMesh_[k][wv_], mb, recs, &pc, 4);
+        meshes(d, 0, mirror);
+        bind(gMeshCut_[k][wv_], mb, recs, &pc, 4);
+        meshes(d, 1, mirror);
+    }
+    if (d.crowd && !(skip_ & kNoCrowd)) {
         Binds cb;
         cb.tex[0] = {&env_, Samp::Clamp};
         cb.buf[0] = &crowdB_;
         const float c[4] = {pc, d.excite, d.sway, d.crowdY};
-        bind(gCrowd_[k], cb, 0, c, 16);
+        bind(gCrowd_[k][wv_], cb, 0, c, 16);
         const ModelInfo& i = info_[int(Mdl::Dancer)];
         const int n = mirror ? tier_.crowd / 2 : tier_.crowd;
         drawIndexed(i.indices, u32(n), i.firstIndex, i.baseVertex);
         triangles_ += int(i.indices / 3) * n;
     }
-    if (d.bars) {
+    if (d.bars && !(skip_ & kNoBars)) {
         const float c[4] = {pc, float(kBars), kDiscR + 0.95f, d.barsTall};
-        bind(gBars_[k], Binds{}, 0, c, 16);
+        bind(gBars_[k][wv_], Binds{}, 0, c, 16);
         draw(18, u32(kBars));
     }
 }
@@ -409,7 +476,12 @@ bool Renderer::render(FrameU& f, DrawList& d, const Post& post, const Ground& g)
     if (takeResized()) resize();  // (the swapchain was rebuilt inside beginFrame)
     triangles_ = 0;
     born_ = 0;
-    f.screen = {float(sceneW_), float(sceneH_), 1.0f / float(sceneW_), 1.0f / float(sceneH_)};
+    wv_ = f.sides.z > 0 || f.sides.x != f.sides.y ? 2 : (f.sides.x > 0.5f ? 1 : 0);
+    // Everything of the scene's size is drawn into the same share of its images.
+    auto part = [&](u32 n) { return maxv(2u, minv(n, u32(float(n) * breath_ + 0.5f))); };
+    const u32 vw = part(sceneW_), vh = part(sceneH_);
+    f.screen = {float(vw), float(vh), 1.0f / float(vw), 1.0f / float(vh)};
+    f.tier.w = breath_;
     f.disc.w = 1.0f / kDomain;
     f.tier.x = float(tier_.level);
     f.tier.y = tier_.reflect > 0 ? 1.0f : 0.0f;
@@ -460,13 +532,13 @@ bool Renderer::render(FrameU& f, DrawList& d, const Post& post, const Ground& g)
     splats(gSplatV_, pVel_, fVel_[vi_], d.push.v, d.push.n);
     splats(gSplatD_, pDye_, fDye_[di_], d.dye.v, d.dye.n);
     const float edge = kDiscR / kDomain;
-    if (!g.still) {
-        const int gr = (kRip + 7) / 8;
+    if (!g.still && !(skip_ & kNoLiquid)) {
+        const int gr = (tier_.rip + 7) / 8;
         // Steps small enough for the wave equation (it needs c dt / dx < 0.7), however slow the frame.
         const int steps = clampv(int(std::ceil(dt / 0.0092f)), 1, 4);
         for (int s = 0; s < steps; ++s) {
-            const float cells = kRip / kDomain, c = 13.0f;
-            const float pc[5] = {dt / float(steps), c * c * cells * cells, 0.55f, float(kRip), edge};
+            const float cells = tier_.rip / kDomain, c = 13.0f;
+            const float pc[5] = {dt / float(steps), c * c * cells * cells, 0.55f, float(tier_.rip), edge};
             Binds b;
             b.img[0] = &ripple_[rip_], b.img[1] = &ripple_[rip_ ^ 1];
             bind(cRipple_, b, 0, pc, sizeof pc);
@@ -583,55 +655,80 @@ bool Renderer::render(FrameU& f, DrawList& d, const Post& post, const Ground& g)
     Binds pb;
     pb.buf[0] = &parts_;
     if (tier_.reflect > 0) {
-        beginPass(pRefl_, fRefl_, &black);
+        beginPass(pRefl_, fRefl_, &black, part(refl_.w), part(refl_.hgt));
         world(f, d, true);
-        const float sp[6] = {1, 0, 0, 1, 0, 1};
-        bind(gSky_[1], sky, 0, sp, sizeof sp);
+        if (tier_.lite) {
+            Binds e;
+            e.tex[0] = {&env_, Samp::Clamp};
+            const float sp[8] = {1, 0, 0, 1, 0, 1, 1, 1};
+            bind(gSkyCopy_[1], e, 0, sp, sizeof sp);
+        } else {
+            const float sp[6] = {1, 0, 0, 1, 0, 1};
+            bind(gSky_[1][wv_], sky, 0, sp, sizeof sp);
+        }
         draw(3);
         const float one = 1;
-        if (d.beams.n) bind(gBeam_[1], nz, beamOff_, &one, 4), draw(72, u32(d.beams.n));
-        if (d.sprites.n) bind(gSprite_[1], Binds{}, spriteOff_, &one, 4), draw(6, u32(d.sprites.n));
-        if (tier_.level >= 2) bind(gPart_[1], pb, 0, &one, 4), draw(6 * tier_.particles);
+        if (d.beams.n) bind(gBeam_[1][wv_], nz, beamOff_, &one, 4), draw(72, u32(d.beams.n));
+        if (d.sprites.n) bind(gSprite_[1][wv_], Binds{}, spriteOff_, &one, 4), draw(6, u32(d.sprites.n));
+        if (tier_.level >= 2) bind(gPart_[1][wv_], pb, 0, &one, 4), draw(6 * tier_.particles);
         endPass();
         mark("mirror");
     }
-    beginPass(pScene_, fScene_, &black);
+    auto shareOf = [&](const Image& i) { return V2{float(part(i.w)) / float(i.w), float(part(i.hgt)) / float(i.hgt)}; };
+    if (tier_.skyDiv > 1 && !(skip_ & kNoSky)) {
+        beginPass(pBloom_, fSky_, nullptr, part(sky_.w), part(sky_.hgt));
+        const float sp[6] = {1, 0, 0, 1, 0, 0};
+        bind(gSkyLow_[wv_], sky, 0, sp, sizeof sp);
+        draw(3);
+        endPass();
+        mark("sky");
+    }
+    beginPass(pScene_, fScene_, &black, vw, vh);
     world(f, d, false);
-    if (d.disc) {
+    if (d.disc && !(skip_ & kNoDisc)) {
         Binds b;
         b.tex[0] = {tier_.reflect > 0 ? &refl_ : &env_, Samp::Clamp}, b.tex[1] = {&dye_[di_], Samp::Clamp}, b.tex[2] = {&ripple_[rip_], Samp::Clamp}, b.tex[3] = {&rad_, Samp::Clamp};
-        b.tex[4] = {&noise_, Samp::Repeat}, b.tex[5] = {&env_, Samp::Clamp};
+        b.tex[4] = {&noise_, Samp::Repeat}, b.tex[5] = {&env_, Samp::Clamp}, b.tex[6] = {&labels_, Samp::Clamp};
         bindMesh(discV_, discI_);
-        bind(gDisc_, b);
+        bind(gDisc_[wv_], b);
         drawIndexed(discIdx_, 1, 0, 0);
         triangles_ += int(discIdx_ / 3);
     }
-    const float sp[6] = {1, 0, 0, 1, 0, 0};
-    bind(gSky_[0], sky, 0, sp, sizeof sp);
-    draw(3);
+    if (tier_.skyDiv > 1) {
+        const V2 k = shareOf(sky_);
+        const float sp[8] = {1, 0, 0, 1, 0, 0, k.x - 0.5f / float(sky_.w), k.y - 0.5f / float(sky_.hgt)};
+        Binds b;
+        b.tex[0] = {&sky_, Samp::Clamp};
+        if (!(skip_ & kNoSky)) bind(gSkyCopy_[0], b, 0, sp, sizeof sp), draw(3);
+    } else if (!(skip_ & kNoSky)) {
+        const float sp[6] = {1, 0, 0, 1, 0, 0};
+        bind(gSky_[0][wv_], sky, 0, sp, sizeof sp);
+        draw(3);
+    }
     const float zero = 0;
-    if (d.floor.n) bind(gSprite_[0], Binds{}, floorOff_, &zero, 4), draw(6, u32(d.floor.n));
-    {
+    if (d.floor.n && !(skip_ & kNoSprites)) bind(gSprite_[0][wv_], Binds{}, floorOff_, &zero, 4), draw(6, u32(d.floor.n));
+    if (!(skip_ & kNoMesh)) {
         Binds mb;
         mb.tex[0] = {&env_, Samp::Clamp}, mb.tex[1] = {&dye_[di_], Samp::Clamp}, mb.tex[2] = {&rad_, Samp::Clamp}, mb.tex[3] = {&noise_, Samp::Repeat};
         bindMesh(vb_, ib_);
-        bind(gGhost_, mb, meshR_[3][0].off, &zero, 4);
+        bind(gGhost_[wv_], mb, meshR_[3][0].off, &zero, 4);
         meshes(d, 2, false);
     }
-    bind(gPart_[0], pb, 0, &zero, 4);
-    draw(6 * tier_.particles);
-    if (d.beams.n) bind(gBeam_[0], nz, beamOff_, &zero, 4), draw(72, u32(d.beams.n));
-    if (d.sprites.n) bind(gSprite_[0], Binds{}, spriteOff_, &zero, 4), draw(6, u32(d.sprites.n));
+    if (!(skip_ & kNoParts)) bind(gPart_[0][wv_], pb, 0, &zero, 4), draw(6 * tier_.particles);
+    if (d.beams.n && !(skip_ & kNoBeams)) bind(gBeam_[0][wv_], nz, beamOff_, &zero, 4), draw(72, u32(d.beams.n));
+    if (d.sprites.n && !(skip_ & kNoSprites)) bind(gSprite_[0][wv_], Binds{}, spriteOff_, &zero, 4), draw(6, u32(d.sprites.n));
     endPass();
     mark("scene");
 
     // ---- Bloom ----------------------------------------------------------------------------------------------------------------
+    auto share = [&](const Image& i) { return V2{float(part(i.w)) / float(i.w), float(part(i.hgt)) / float(i.hgt)}; };
     for (int i = 0; i < 6; ++i) {
         const Image& src = i ? down_[i - 1] : scene_;
-        const float pc[9] = {1, 0, 0, 1, 0, i ? 0.0f : 1.0f, 1.0f / float(src.w), 1.0f / float(src.hgt), 0.55f};
+        const V2 k = share(src);
+        const float pc[12] = {1, 0, 0, 1, 0, i ? 0.0f : 1.0f, 1.0f / float(src.w), 1.0f / float(src.hgt), 0.55f, 0, k.x, k.y};
         Binds b;
         b.tex[0] = {&src, Samp::Clamp};
-        beginPass(pBloom_, fDown_[i]);
+        beginPass(pBloom_, fDown_[i], nullptr, part(down_[i].w), part(down_[i].hgt));
         bind(gDown_, b, 0, pc, sizeof pc);
         draw(3);
         endPass();
@@ -639,10 +736,11 @@ bool Renderer::render(FrameU& f, DrawList& d, const Post& post, const Ground& g)
     static const float kW[6] = {0.42f, 0.36f, 0.32f, 0.30f, 0.26f, 0.24f};
     for (int i = 4; i >= 0; --i) {
         const Image& c = i == 4 ? down_[5] : up_[i + 1];
-        const float pc[9] = {1, 0, 0, 1, 0, i == 4 ? kW[5] : 1.0f, 1.0f / float(c.w), 1.0f / float(c.hgt), kW[i]};
+        const V2 k = share(c), q = share(down_[i]);
+        const float pc[16] = {1, 0, 0, 1, 0, i == 4 ? kW[5] : 1.0f, 1.0f / float(c.w), 1.0f / float(c.hgt), kW[i], 0, 0, 0, k.x, k.y, q.x, q.y};
         Binds b;
         b.tex[0] = {&c, Samp::Clamp}, b.tex[1] = {&down_[i], Samp::Clamp};
-        beginPass(pBloom_, fUp_[i]);
+        beginPass(pBloom_, fUp_[i], nullptr, part(up_[i].w), part(up_[i].hgt));
         bind(gUp_, b, 0, pc, sizeof pc);
         draw(3);
         endPass();
@@ -653,13 +751,16 @@ bool Renderer::render(FrameU& f, DrawList& d, const Post& post, const Ground& g)
     struct {
         float rot[4];
         float z, bloom, split, vignette;
-        V4 tone, tint, shock[3];
+        V4 tone, tint, shock[3], k;
     } cp;
     rotation(cp.rot);
     cp.z = 0, cp.bloom = post.bloom, cp.split = post.split, cp.vignette = post.vignette;
     cp.tone = {post.exposure, post.saturation, post.contrast, post.fade};
     cp.tint = v4(post.tint, f.eye.w);
     for (int i = 0; i < 3; ++i) cp.shock[i] = post.shock[i];
+    const V2 ks = share(scene_), kb = share(up_[0]);
+    cp.k = {ks.x, ks.y, kb.x, kb.y};
+    static_assert(sizeof cp <= 128);
     beginPresent();
     Binds c;
     c.tex[0] = {&scene_, Samp::Clamp}, c.tex[1] = {&up_[0], Samp::Clamp};

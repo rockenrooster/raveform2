@@ -323,7 +323,7 @@ void Game::uiSettings() {
     x0 = cx + gap * 0.5f, y = 112 * dp;
     label("HOW HARD"), choice(54, kLv[save_.level]);
     label("PICTURE"), choice(53, kQ[save_.quality + 1]);
-    label("FLASHES AND SHAKES"), choice(52, save_.calm ? "CALM" : "FULL");
+    label("LIGHT SHOW"), choice(52, save_.calm ? "CALM" : "FULL");
     label("STICKS"), choice(55, save_.swap ? "SWAPPED" : "NORMAL");
     button(50, env_.left + 62 * dp, 34 * dp + env_.top, 88 * dp, 36 * dp, "BACK", 10 * dp, 0);
     ui_.text("A FLASH SHOULD MEET ITS BEAT. IF THE SOUND COMES LATE, ADD DELAY.", cx, H - env_.bottom - 22 * dp, 8 * dp, kText, ink(0.7f), {kMid, 0.12f});

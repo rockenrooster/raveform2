@@ -5,7 +5,7 @@ vec3 envLod(vec3 d, float lod) { return textureLod(uEnv, octEncode(d), lod).rgb;
 // What a mirror direction meets: the sky's probe upward, the real floor under the thing downward.
 vec3 mirrorAt(vec3 p, vec3 R, float rough, float b) {
     vec3 c = envLod(R, rough * 5.0);
-    if (R.y < -0.02) {
+    if (kLite == 0 && R.y < -0.02) {
         vec2 q = p.xz + R.xz * (abs(p.y) + 0.15) / max(-R.y, 0.12);
         vec2 uv = domainUv(q);
         vec3 d = textureLod(uDye, uv, 0.0).rgb, l = textureLod(uRad, uv, 0.0).rgb;

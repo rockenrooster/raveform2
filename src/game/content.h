@@ -43,6 +43,7 @@ public:
     virtual void latency(float seconds) = 0;          // from mix() to the ear
     virtual bool done() const = 0;                    // it wants to close
     virtual int wantTier() = 0;                       // a tier to change to, or -1
+    virtual void tooSlow() = 0;                       // even the smallest picture comes late
     virtual bool wantCalm() = 0;                      // the ground should be cleared
 };
 Content* makeLook();

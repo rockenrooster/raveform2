@@ -16,6 +16,7 @@ layout(set = 0, binding = 4) uniform sampler2D uRad;
 layout(set = 0, binding = 5) uniform sampler2D uNoise;
 layout(push_constant) uniform PC { float uMirror; };
 layout(constant_id = 0) const int kMode = 0;  // 0 solid, 1 solid but cut by the border or by dissolving, 2 the ghost of it
+layout(constant_id = 1) const int kLite = 0;  // smaller GPUs: chrome mirrors the probe only
 #include "surface.glsl"
 void main() {
     float b = sideB(vPos.xz);

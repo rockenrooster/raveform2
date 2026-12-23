@@ -19,6 +19,10 @@ struct Args {
     char phase[16] = "";          // play on, unseen, to: part1 pick1 part2 pick2 bossin boss drop runout
     char screen[16] = "";         // open on: title crate settings pause result over
     char net[40] = "";            // two players: host | join:a.b.c.d
+    float breath = 1;             // the share of the scene's size drawn, held (pictures, measurements)
+    char without[80] = "";        // measurements: parts of the picture left out
+    int msaa = 0, full = 0;       // measurements: samples a pixel; the full shaders on a small tier (or -1 the light ones on a big one)
+    float mirror = -1;            // measurements: the mirror's size
     int netLag = 0;               // tests: this side looks at the network only every so many milliseconds, unevenly
     bool flow = false;            // the bot goes through every screen of a whole set, then the game closes
     char cuts[200] = "";          // a build to start with: "harmony:3,splash:2" or "random:8"

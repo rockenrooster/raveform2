@@ -174,6 +174,13 @@ void Game::applyVolumes() {
     audio_.volumes(1, m * m, x * x * 1.05f);
 }
 
+// Even a small picture comes late: a step lighter, and remembered. (On a fast panel sixty clean frames beat a poorer picture.)
+void Game::tooSlow() {
+    if (save_.quality >= 0) return;
+    if (env_.hz > 75 && env_.tier <= 1) platform::requestRefreshRate(60);
+    else if (env_.tier > 0) wantTier_ = save_.autoTier = env_.tier - 1, save_.store();
+}
+
 int Game::wantTier() {
     const int t = wantTier_;
     wantTier_ = -1;
@@ -666,6 +673,7 @@ void Game::event(const sim::Event& e) {
             break;
         case Ev::BuildStart:
             if (behind) break;
+            hintT_ = minv(hintT_, 0.2f);
             audio_.build(w_->beat, e.beat);
             audio_.crowd(0.12f);
             buzz(1);
@@ -911,19 +919,6 @@ void Game::frame(float dt, Picture& p) {
     time_ += dt, screenT_ += dt;
     ui_.begin(&p.d);
     p.d.rate = clampv(dt * 60, 0.2f, 2.0f);
-    const float seen = dt;
-    // Too slow for this machine? A step lighter, and remembered. (On a fast panel sixty clean frames beat a poorer picture.)
-    if (!args_.fixed && args_.tier < 0 && save_.quality < 0 && time_ > 5 && screen_ != Screen::Pause) {
-        ++frames_;
-        slowFrames_ += seen > 1.5f / env_.hz ? 1.0f : 0.0f;
-        if (frames_ >= int(env_.hz * 4)) {
-            if (slowFrames_ > float(frames_) * 0.30f) {
-                if (env_.hz > 75 && env_.tier <= 1) platform::requestRefreshRate(60);
-                else if (env_.tier > 0) wantTier_ = save_.autoTier = env_.tier - 1, save_.store();
-            }
-            frames_ = 0, slowFrames_ = 0;
-        }
-    }
     boothPump(dt);
     hear(dt);
     killsNow_ = 0;

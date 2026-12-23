@@ -40,6 +40,12 @@ bool parseArgs(int argc, char** argv, Args& a) {
         else if (is("--stage")) a.stage = std::atoi(v), ++i;
         else if (is("--at")) a.at = float(std::atof(v)), ++i;
         else if (is("--net")) str(a.net, sizeof a.net, v), ++i;
+        else if (is("--without")) str(a.without, sizeof a.without, v), ++i;
+        else if (is("--msaa")) a.msaa = std::atoi(v), ++i;
+        else if (is("--mirror")) a.mirror = float(std::atof(v)), ++i;
+        else if (is("--full")) a.full = 1;
+        else if (is("--lite")) a.full = -1;
+        else if (is("--breath")) a.breath = float(std::atof(v)), ++i;
         else if (is("--net-lag")) a.netLag = std::atoi(v), ++i;
         else if (is("--phase")) str(a.phase, sizeof a.phase, v), ++i;
         else if (is("--screen")) str(a.screen, sizeof a.screen, v), ++i;

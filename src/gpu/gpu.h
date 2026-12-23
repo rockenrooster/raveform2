@@ -67,7 +67,8 @@ struct GfxDesc {
     bool mesh = false;       // MeshVertex input at binding 0
     u32 attrs = 7;           // which of its attributes the shader reads: 1 position, 2 normal, 4 material
     bool a2c = false;        // alpha to coverage (needs a multisampled pass)
-    u32 spec[4] = {};        // specialization constants 0..3
+    u32 spec[3] = {};        // specialization constants 0..2
+    u32 world = 2;           // constant 3: which sides it draws (0 A, 1 B, 2 both)
 };
 
 struct Tex {
@@ -137,7 +138,7 @@ bool beginFrame();        // false: nothing to draw into now
 VkCommandBuffer cmd();
 Slice ring(size_t bytes);  // this frame's memory, for uniforms and records; valid until the frame ends
 void setFrameUniforms(const void* data, size_t bytes);
-void beginPass(const Pass& p, const Fb& f, const VkClearColorValue* clear = nullptr);
+void beginPass(const Pass& p, const Fb& f, const VkClearColorValue* clear = nullptr, u32 w = 0, u32 h = 0);  // w, h: only this corner of it
 void beginPresent();      // the swapchain's pass (or the headless image's)
 const Pass& presentPass();
 void endPass();

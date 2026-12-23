@@ -2,6 +2,8 @@
 // src/game/frame.h mirrors FrameU field for field.
 #ifndef COMMON_GLSL
 #define COMMON_GLSL
+precision highp float;  // places, times and angles; colours say mediump where a phone gains by it
+precision highp int;
 
 const float PI = 3.14159265359;
 const float TAU = 6.28318530718;
@@ -35,13 +37,16 @@ layout(set = 0, binding = 0, std140) uniform FrameU {
     vec4 uSplit;        // xy normal of the split, z its offset, w the waveform's height in metres
     vec4 uNeedle;       // x angle, y direction (+1 / -1), z brightness, w length of its trail (1 / radians)
     vec4 uDisc;         // x radius, y label radius, z the backdrop's turn, w 1 / (2 x domain half)
-    vec4 uTier;         // x 0..3, y reflections, z reduce flashing, w 1 in the mirrored pass
+    vec4 uTier;         // x 0..3, y reflections, z reduce flashing, w the share of the scene's size drawn
     vec4 uLabel;        // x the label's design, y..w its seed
     SideP uSide[2];
     vec4 uLamp[16];     // eight lamps: xyz, w reach (1 / metres); rgb, w cone's aim is implied by the light map
     vec4 uSpec[16];     // 64 bands of the spectrum
     vec4 uWave[64];     // 256 samples of the sound
 };
+
+// Which worlds this version of a shader knows: 0 only side A, 1 only side B, 2 both (a flip is rolling, a drop splits them).
+layout(constant_id = 3) const int kWorld = 2;
 
 float sat(float x) { return clamp(x, 0.0, 1.0); }
 vec3 sat(vec3 x) { return clamp(x, 0.0, 1.0); }
@@ -73,6 +78,7 @@ float splitField(vec2 p) {
 }
 // How much of side B a point of the ground belongs to.
 float sideB(vec2 p) {
+    if (kWorld < 2) return float(kWorld);
     float inside = smoothstep(-uFlip.w, uFlip.w, uFlip.z - length(p - uFlip.xy));
     float b = mix(uSides.y, uSides.x, inside);
     if (uSides.z > 0.0) b = mix(b, 1.0 - b, smoothstep(-0.05, 0.05, splitField(p)));
@@ -80,6 +86,7 @@ float sideB(vec2 p) {
 }
 // The border itself: 1 on it, falling away over `w` metres.
 float border(vec2 p, float w) {
+    if (kWorld < 2) return 0.0;
     float g = 0.0;
     if (uSides.w > 0.0 && uSides.x != uSides.y) g = exp(-abs(uFlip.z - length(p - uFlip.xy)) / w) * uSides.w;
     if (uSides.z > 0.0) g = max(g, exp(-abs(splitField(p)) / w));

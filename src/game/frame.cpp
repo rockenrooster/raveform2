@@ -13,8 +13,8 @@ Tier Tier::of(int level) {
     Tier t;
     t.level = clampv(level, 0, 3);
     switch (t.level) {
-        case 0: t.scale = 0.50f, t.msaa = 1, t.reflect = 0, t.flow = 96, t.dye = 256, t.press = 8, t.particles = 8192, t.crowd = 420, t.lamps = 4, t.taps = 1, t.half = false; break;
-        case 1: t.scale = 0.66f, t.msaa = 2, t.reflect = 0.40f, t.flow = 128, t.dye = 384, t.press = 10, t.particles = 24576, t.crowd = 900, t.lamps = 5, t.taps = 3, t.half = false; break;
+        case 0: t.scale = 0.50f, t.msaa = 1, t.reflect = 0, t.flow = 96, t.dye = 256, t.press = 8, t.particles = 8192, t.crowd = 420, t.lamps = 5, t.taps = 1, t.half = false, t.lite = true, t.rip = 128, t.rad = 256, t.skyDiv = 3; break;
+        case 1: t.scale = 0.66f, t.msaa = 2, t.reflect = 0.40f, t.flow = 128, t.dye = 384, t.press = 10, t.particles = 24576, t.crowd = 900, t.lamps = 8, t.taps = 3, t.half = false, t.lite = true, t.rip = 192, t.rad = 320, t.skyDiv = 2; break;
         case 2: t.scale = 0.85f, t.msaa = 4, t.reflect = 0.5f, t.flow = 192, t.dye = 512, t.press = 14, t.particles = 65536, t.crowd = 1800; break;
         default: t.scale = 1.0f, t.msaa = 4, t.reflect = 0.6f, t.flow = 256, t.dye = 1024, t.press = 24, t.particles = 131072, t.crowd = 3200, t.taps = 7; break;
     }

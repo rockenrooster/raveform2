@@ -832,7 +832,7 @@ Fb makeFb(const Pass& p, const VkImageView* views, int n, u32 w, u32 h) {
 }
 
 Pipe makeGfx(const GfxDesc& d) {
-    const u32 vals[4] = {d.spec[0], d.spec[1], d.spec[2], d.spec[3]};
+    const u32 vals[4] = {d.spec[0], d.spec[1], d.spec[2], d.world};
     const VkSpecializationMapEntry ent[4] = {{0, 0, 4}, {1, 4, 4}, {2, 8, 4}, {3, 12, 4}};
     const VkSpecializationInfo si{4, ent, sizeof vals, vals};
     VkPipelineShaderStageCreateInfo st[2]{};
@@ -986,7 +986,8 @@ void setFrameUniforms(const void* data, size_t bytes) {
     g_uniformOff = s.off;
 }
 
-static void beginPassImpl(const Pass& p, const Fb& f, const VkClearColorValue* clear) {
+static void beginPassImpl(const Pass& p, const Fb& f, const VkClearColorValue* clear, u32 w = 0, u32 h = 0) {
+    if (!w) w = f.w, h = f.hgt;
     VkClearValue cv[3]{};
     int n = 0;
     if (p.colors) {
@@ -997,16 +998,16 @@ static void beginPassImpl(const Pass& p, const Fb& f, const VkClearColorValue* c
     VkRenderPassBeginInfo b{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
     b.renderPass = p.rp;
     b.framebuffer = f.h;
-    b.renderArea.extent = {f.w, f.hgt};
+    b.renderArea.extent = {w, h};
     b.clearValueCount = u32(n);
     b.pClearValues = cv;
     vkCmdBeginRenderPass(cmd(), &b, VK_SUBPASS_CONTENTS_INLINE);
-    const VkViewport v{0, 0, float(f.w), float(f.hgt), 0, 1};
-    const VkRect2D s{{0, 0}, {f.w, f.hgt}};
+    const VkViewport v{0, 0, float(w), float(h), 0, 1};
+    const VkRect2D s{{0, 0}, {w, h}};
     vkCmdSetViewport(cmd(), 0, 1, &v);
     vkCmdSetScissor(cmd(), 0, 1, &s);
 }
-void beginPass(const Pass& p, const Fb& f, const VkClearColorValue* clear) { beginPassImpl(p, f, clear); }
+void beginPass(const Pass& p, const Fb& f, const VkClearColorValue* clear, u32 w, u32 h) { beginPassImpl(p, f, clear, w, h); }
 void beginPresent() { beginPassImpl(g_present, g_init.window ? (*g_swapFbs)[g_imageIndex] : g_headlessFb, nullptr); }
 const Pass& presentPass() { return g_present; }
 void endPass() { vkCmdEndRenderPass(cmd()); }

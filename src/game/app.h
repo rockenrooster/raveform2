@@ -22,6 +22,7 @@ private:
     void event(const SDL_Event& e);
     static bool SDLCALL watch(void* self, SDL_Event* e);
     static void fill(void* self, float* stereo, int frames);
+    void breathe(double now, float interval);
     void picture();
     void measure(double t0, double cpu0, float gpuMs);
 
@@ -46,6 +47,10 @@ private:
     const char* gpuName_[16] = {};
     int gpuN_ = 0;
     double measureFrom_ = 0;
+    // The load: late frames in the last window, when it last grew, where it could not hold.
+    int seen_ = 0, late_ = 0, lost_ = 0;
+    double calmFrom_ = 0, grewAt_ = 0, ceilingTo_ = 0;
+    float ceiling_ = 1;
 };
 
 }  // namespace rv

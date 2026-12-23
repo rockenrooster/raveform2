@@ -26,6 +26,7 @@ public:
     void latency(float s) override { latency_ = s, soundOn_ = true; }
     bool done() const override { return quit_; }
     int wantTier() override;
+    void tooSlow() override;
     bool wantCalm() override { const bool c = calm_; calm_ = false; return c; }
 
 private:
@@ -199,9 +200,6 @@ private:
     int hapticBeat_ = -1;
     int killsNow_ = 0;
     float dropGlow_ = 0;
-    // Frame times: when a machine cannot keep up the picture gets lighter.
-    float slowFrames_ = 0;
-    int frames_ = 0;
     float skyLift_ = 0.4f, dust_ = 0;
     bool kicked_ = false;
     int flowAt_ = 0, flowFails_ = 0, partyBeat_ = -1;

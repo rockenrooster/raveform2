@@ -3,9 +3,9 @@
 layout(location = 0) in vec2 vUV;
 layout(location = 0) out vec4 oCol;
 layout(set = 0, binding = 2) uniform sampler2D uSrc;
-layout(push_constant) uniform PC { vec4 uRot; float uZ; float uFirst; vec2 uTexel; float uKnee; };
+layout(push_constant) uniform PC { vec4 uRot; float uZ; float uFirst; vec2 uTexel; float uKnee; float uPad; vec2 uK; };  // uK: the share of the source that is drawn
 vec3 tap(vec2 o) {
-    vec3 c = textureLod(uSrc, vUV + o * uTexel, 0.0).rgb;
+    vec3 c = textureLod(uSrc, min(vUV * uK + o * uTexel, uK - 0.5 * uTexel), 0.0).rgb;
     if (uFirst > 0.5) {
         c = min(c, vec3(30.0));
         float m = max(c.r, max(c.g, c.b));

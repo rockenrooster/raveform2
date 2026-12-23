@@ -56,10 +56,11 @@ void main() {
     vec3 V = toEye / dist;
 
     // The surface: ripples from the wave simulation, grooves cut round it.
-    const vec2 px = vec2(1.0 / 256.0, 0.0);
+    float rn = float(textureSize(uRipple, 0).x);
+    vec2 px = vec2(1.0 / rn, 0.0);
     float hx = textureLod(uRipple, uv + px.xy, 0.0).r - textureLod(uRipple, uv - px.xy, 0.0).r;
     float hz = textureLod(uRipple, uv + px.yx, 0.0).r - textureLod(uRipple, uv - px.yx, 0.0).r;
-    vec3 N = normalize(vec3(-hx, 0.47, -hz));
+    vec3 N = normalize(vec3(-hx, 2.0 / (uDisc.w * rn), -hz));
     float grooves = smoothstep(uDisc.y + 1.5, uDisc.y + 2.0, r) * smoothstep(uDisc.x - 0.9, uDisc.x - 1.2, r);
     float lane = r * 8.0, fw = fwidth(lane), vis = 1.0 - smoothstep(0.22, 0.75, fw);
     float li = floor(lane), lf = lane - li;
@@ -92,7 +93,7 @@ void main() {
     }
 
     // The mirror: a few taps along the radius, the way grooves smear a reflection, pushed about by the ripples.
-    vec2 suv = gl_FragCoord.xy * uScreen.zw;
+    vec2 suv = gl_FragCoord.xy * uScreen.zw * uTier.w;  // the mirror is drawn into the same share of its image
     vec2 off = N.xz * vec2(0.10, -0.10);
     vec3 refl = vec3(0.0);
     if (uTier.y > 0.5) {
@@ -101,7 +102,7 @@ void main() {
         for (int i = 0; i < kTaps; ++i) {
             float k = (float(i) + 0.5 + jit) / float(kTaps) * 2.0 - 1.0;
             float w = 1.0 - 0.6 * k * k;
-            refl += textureLod(uRefl, suv + off + vRadial * k * (0.35 + 0.5 * grooves), 0.0).rgb * w;
+            refl += textureLod(uRefl, min(suv + (off + vRadial * k * (0.35 + 0.5 * grooves)) * uTier.w, vec2(uTier.w - 0.002)), 0.0).rgb * w;
             wsum += w;
         }
         refl /= wsum;

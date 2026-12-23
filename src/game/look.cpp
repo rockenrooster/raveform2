@@ -28,6 +28,7 @@ public:
     void latency(float) override {}
     bool done() const override { return false; }
     int wantTier() override { return -1; }
+    void tooSlow() override {}
     bool wantCalm() override { return false; }
 
     void frame(float dt, Picture& pic) override {

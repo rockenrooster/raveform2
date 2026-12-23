@@ -111,8 +111,14 @@ bool App::start() {
             if (!render_.splash(pic_.d, t)) SDL_Delay(8);
         });
     }
-    if (!render_.init(Tier::of(tier), models_, font_.px.data(), FontPack::kSize, FontPack::kSize)) return false;
+    Tier how = Tier::of(tier);
+    if (args_.msaa) how.msaa = args_.msaa;
+    if (args_.mirror >= 0) how.reflect = args_.mirror;
+    if (args_.full) how.lite = args_.full < 0, how.skyDiv = how.lite ? maxv(how.skyDiv, 2) : 1;
+    render_.without(args_.without);
+    if (!render_.init(how, models_, font_.px.data(), FontPack::kSize, FontPack::kSize)) return false;
     render_.whileLoading(nullptr);
+    render_.breathe(args_.breath);
     gpu::savePipelineCache();
     RV_LOG("lacquer: ready in %.0f ms", (nowSeconds() - t0) * 1000);
     const bool look = !std::strcmp(args_.scene, "look") || !std::strcmp(args_.scene, "low") || !std::strcmp(args_.scene, "sheet");
@@ -231,6 +237,31 @@ void App::event(const SDL_Event& e) {
     }
 }
 
+// The scene's size follows the load. Not the GPU's own times (they stretch when the phone lowers its clock), but whether frames
+// come in time: late ones make it smaller at once, quiet seconds let it grow a little; where it fails to hold it stays below for a while.
+void App::breathe(double now, float interval) {
+    if (!windowed_ || args_.tier >= 0 || args_.fixed || now - begun_ < 4) return;
+    constexpr float kLeast = 0.64f;
+    ++seen_, late_ += interval > 1.45f / env_.hz;
+    if (seen_ < 40) return;
+    const bool bad = late_ >= 5;
+    seen_ = late_ = 0;
+    const float k = render_.breath();
+    if (bad) {
+        if (now - grewAt_ < 5) ceiling_ = k - 0.02f, ceilingTo_ = now + 45;
+        if (k <= kLeast + 0.001f) {
+            if (++lost_ >= 6) lost_ = 0, content_->tooSlow(), render_.breathe(0.85f);
+        } else {
+            render_.breathe(maxv(kLeast, k * 0.90f));
+        }
+        calmFrom_ = now;
+        return;
+    }
+    lost_ = 0;
+    if (now > ceilingTo_) ceiling_ = 1;
+    if (now - calmFrom_ > 5 && k + 0.045f <= ceiling_ + 0.04f && k < 1) render_.breathe(minv(1.0f, k + 0.045f)), grewAt_ = calmFrom_ = now;
+}
+
 void App::frame() {
     const double t0 = nowSeconds(), cpu0 = threadCpuSeconds();
     if (windowed_) {
@@ -244,6 +275,7 @@ void App::frame() {
     if (!windowed_ && !args_.fixed) SDL_Delay(6);
     if (windowed_ && !args_.noAudio) sound_.tick(), content_->latency(sound_.latency());
     float dt = args_.fixed ? 1.0f / 60 : float(clampv(t0 - last_, 0.0, 0.1));
+    breathe(t0, float(t0 - last_));
     dt *= args_.speed;
     last_ = t0;
     if (const int t = content_->wantTier(); t >= 0 && t != render_.tier().level) render_.setTier(Tier::of(t)), env_.tier = t, content_->resize(env_);

@@ -113,6 +113,8 @@ struct Tier {
     int crowd = 1800;
     int lamps = 8, taps = 5;
     bool half = true;       // 16-bit float scene (else 11-11-10)
+    bool lite = false;      // the light shaders: the record lit at its vertices, the sky drawn small, chrome from the probe
+    int rip = 256, rad = 384, skyDiv = 1;  // the waves' and the light map's size, how much smaller the sky is drawn
     static Tier of(int level);
 };
 
