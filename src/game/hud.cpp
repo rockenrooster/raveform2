@@ -356,7 +356,6 @@ void Game::uiSettings() {
 void Game::uiPlay() {
     const float W = float(env_.w), H = float(env_.h), dp = env_.dp, cx = W * 0.5f;
     const sim::Player& q = mine();
-    const bool picking = (w_->phase == Phase::Pick1 || w_->phase == Phase::Pick2);
     const float left = env_.left + 20 * dp, right = W - env_.right - 20 * dp;
     // Score and what a kill is worth now.
     glass(true);
@@ -373,6 +372,13 @@ void Game::uiPlay() {
             const float x = left + 48 * dp + float(i) * 24 * dp;
             ui_.text("<<", x, 50 * dp + env_.top, 9 * dp, kText, ink(0.9f), {kLeft, -0.35f});
         }
+        // Notes gathered toward the next cut.
+        const float full = q.owed > 0 || w_->trio[me_].open ? 1.0f : sat(q.xp / q.need()), bw = 104 * dp, by = 71 * dp + env_.top;
+        xpShown_ = full < xpShown_ - 0.3f ? full : xpShown_ + (full - xpShown_) * 0.2f;
+        ui_.box(left + bw * 0.5f, by, bw, 5 * dp, 2.5f * dp, ink(0.22f));
+        if (xpShown_ > 0.02f) ui_.box(left + bw * xpShown_ * 0.5f, by, maxv(bw * xpShown_, 5 * dp), 5 * dp, 2.5f * dp, full >= 1 ? accent(2, 0.65f + 0.35f * m_.kick) : accent(glass_ ? 1 : 3));
+        std::snprintf(n, sizeof n, "CUT %d", q.level + 1);
+        ui_.text(n, left + bw + 8 * dp, by, 7 * dp, kText, ink(0.75f), {kLeft, 0.12f});
     }
     // The groove along the top: how far the record has played, or how much is left of the headliner.
     const float gw = W * 0.30f, gy = 22 * dp + env_.top;
@@ -395,13 +401,7 @@ void Game::uiPlay() {
     glass(false);
     if (w_->players > 1) uiPartner();
     if (stall_ > 0.35f) ui_.text("WAITING FOR THE OTHER DJ", cx, H * 0.5f, 13 * dp, kText, ink(1), {kMid, 0.2f, 0, 2.4f * dp, paper(0.8f)});
-    if (picking && w_->chosen[me_] && w_->players > 1 && other().here && !w_->chosen[me_ ^ 1]) ui_.text("THE OTHER DJ IS CHOOSING", cx, H * 0.30f, 11 * dp, kText, ink(0.9f), {kMid, 0.2f, 0, 2 * dp, paper(0.7f)});
-    if (picking && !w_->chosen[me_]) {
-        pickIn_ += 0.05f;
-        uiPick();
-        return;
-    }
-    pickIn_ = 0;
+    uiTrio();
     // The sticks, where the thumbs are.
     const float R = 15.0f * dp * 1.9f;
     for (const Stick* s : {&move_, &aim_}) {
@@ -459,6 +459,7 @@ void Game::uiPlay() {
         if (w_->phase == Phase::LeadIn && in > 5) hint(0, "LEFT THUMB FLIES.|YOUR SHIP FIRES BY ITSELF.", 7);
         if (w_->phase == Phase::Part1 && in > 17) hint(1, "THE NEEDLE PLAYS THE RECORD.|WHAT IT TOUCHES FIRES.", 6);
         if (w_->phase == Phase::Part1 && in > 33 && q.flips == 0) hint(2, "FLIP THE RECORD TO THE OTHER SIDE.|ON THE BEAT IS BEST.", 14);
+        if (w_->phase == Phase::Part1 && q.xp > 6 && q.level == 0) hint(6, "THEY DROP NOTES. GATHER THEM:|ENOUGH OF THEM MAKE A CUT.", 6);
         if (q.hype >= 1 && q.drops == 0) hint(3, "THE CROWD IS READY. PRESS DROP.", 12);
         if (w_->phase == Phase::Part2 && in > 8) hint(4, "RIGHT THUMB AIMS,|IF YOU WANT TO CHOOSE.", 6);
     }
@@ -495,64 +496,72 @@ void Game::sleeve(int cut, float cx, float cy, float s, float turn, float alpha)
     }
 }
 
-void Game::uiPick() {
+int Game::words(const char* t, float x, float y, float size, float wide, float step, V4 col, const TextOpt& o) {
+    char line[64];
+    int lines = 0;
+    while (*t) {
+        int best = 0;
+        for (int n = 0;; ++n) {
+            if (t[n] == ' ' || t[n] == 0) {
+                std::snprintf(line, sizeof line, "%.*s", minv(n, 63), t);
+                if (ui_.width(line, size, kText, o.track) > wide && best) break;
+                best = n;
+            }
+            if (t[n] == 0) break;
+        }
+        std::snprintf(line, sizeof line, "%.*s", minv(best, 63), t);
+        ui_.text(line, x, y + step * float(lines), size, kText, col, o);
+        ++lines;
+        t += best;
+        while (*t == ' ') ++t;
+    }
+    return lines;
+}
+
+// The three cuts on the record round the ship: what they are, written over their rings.
+void Game::uiTrio() {
     const float W = float(env_.w), H = float(env_.h), dp = env_.dp, cx = W * 0.5f;
-    const float in = easeOutCubic(sat(pickIn_));
-    ui_.box(cx, H * 0.5f, W, H, 0, paper(0.42f * in));
-    ui_.text("CHOOSE A CUT", cx, 58 * dp + env_.top, 17 * dp, kGroove, ink(in), {kMid, 0.03f});
-    const float cw = minv(238 * dp, W * 0.27f), ch = minv(H - 118 * dp, 300 * dp), gap = 18 * dp, cy = H * 0.5f + 34 * dp;
-    int shownN = 0;
-    for (int i = 0; i < 3; ++i) shownN += w_->offer[me_][i] >= 0;
-    int at = 0;
-    for (int i = 0; i < 3; ++i) {
-        const int c = w_->offer[me_][i];
+    const bool calm = w_->phase == Phase::Pick1 || w_->phase == Phase::Pick2;
+    const sim::Trio& T = w_->trio[me_];
+    if (calm) {
+        const bool wait = w_->chosen[me_] && w_->players > 1 && other().here && !w_->chosen[me_ ^ 1];
+        if (wait) ui_.text("THE OTHER DJ IS CHOOSING", cx, 58 * dp + env_.top, 12 * dp, kText, ink(0.9f), {kMid, 0.2f, 0, 2 * dp, paper(0.7f)});
+        else if (T.open) ui_.text("FLY INTO THE CUT YOU WANT", cx, 58 * dp + env_.top, 15 * dp, kGroove, ink(1), {kMid, 0.03f, 0, 2.4f * dp, paper(0.7f)});
+    }
+    if (!T.open || mine().down || rewind_ > 0) return;
+    const float in = easeOutBack(sat(float(w_->beat - T.from) * 1.5f), 1.4f);
+    for (int k = 0; k < 3; ++k) {
+        const int c = w_->offer[me_][k];
         if (c < 0) continue;
-        const float u = easeOutBack(sat(pickIn_ * 1.1f - 0.14f * float(at)), 1.1f);
-        const float x = cx + (float(at) - float(shownN - 1) * 0.5f) * (cw + gap), y = cy + (1 - u) * H * 0.7f;
-        ++at;
+        V2 px;
+        if (!onScreen(ground(T.at[k], 0), px)) continue;
         const sim::CutDef& C = sim::kCut[c];
         const int lv = mine().cut[c];
-        const bool down = pressed_ == 60 + i;
-        const float k = down ? 0.965f : 1.0f;
-        ui_.shadow(x, y + 5 * dp, cw * k, ch * k, 14 * dp, 18 * dp, rgba(0x000000, 0.40f));
-        ui_.box(x, y, cw * k, ch * k, 14 * dp, down ? ink(0.96f) : paper(0.90f), down ? accent(1) : ink(0.45f), 1.6f * dp);
-        const float s = minv(cw * 0.60f, ch * 0.47f);
-        sleeve(c, x, y - ch * 0.5f + s * 0.5f + 14 * dp, s * k, time_ * 1.2f + float(i), 1);
-        const V4 tx = down ? paper(1) : ink(1);
-        const float ny = y - ch * 0.5f + s + 34 * dp;
-        float ns = 13 * dp;
-        const float nw = ui_.width(C.name, ns, kGroove);
-        if (nw > cw - 24 * dp) ns *= (cw - 24 * dp) / nw;
-        ui_.text(C.name, x, ny, ns, kGroove, tx);
-        // Whose it is, and how far it goes.
-        static const char* kSide[] = {"SIDE A", "SIDE B", "BOTH SIDES"};
-        ui_.text(kSide[C.side], x, ny + 20 * dp, 7.5f * dp, kText, down ? paper(0.8f) : accent(glass_ ? 0 : 1), {kMid, 0.2f});
-        // The words, broken where they fit.
-        const char* t = C.what[minv(lv, 2)];
-        char line[64];
-        float ly = ny + 42 * dp;
-        while (*t) {
-            int best = 0, n = 0;
-            for (;; ++n) {
-                if (t[n] == ' ' || t[n] == 0) {
-                    std::snprintf(line, sizeof line, "%.*s", minv(n, 63), t);
-                    if (ui_.width(line, 8.6f * dp, kText, 0.05f) > cw - 26 * dp && best) break;
-                    best = n;
-                }
-                if (t[n] == 0) break;
-            }
-            std::snprintf(line, sizeof line, "%.*s", minv(best, 63), t);
-            ui_.text(line, x, ly, 8.6f * dp, kText, down ? paper(0.95f) : ink(0.92f), {kMid, 0.05f});
-            ly += 15 * dp;
-            t += best;
-            while (*t == ' ') ++t;
+        const float held = sat(T.hold[k] / sim::kOrbHold), s = (calm ? 50.0f : 38.0f) * dp * in * (1 + 0.25f * held);
+        char t[128];
+        if (calm && lv > 0) std::snprintf(t, sizeof t, "%s: %s", C.brief, C.what[minv(lv, 2)]);
+        else std::snprintf(t, sizeof t, "%s", calm ? C.what[0] : C.brief);
+        const float size = (calm ? 7.4f : 6.8f) * dp, wide = (calm ? 168.0f : 132.0f) * dp, step = size * 1.5f, name = (calm ? 10.5f : 9.0f) * dp;
+        const int lines = words(t, 0, 0, size, wide, step, {0, 0, 0, 0}, {kMid, 0.04f});
+        const float tall = s + name * 1.9f + step * float(lines) + 9 * dp;
+        // The sign stands over its ring; it stays on the glass when the ring has left it.
+        const float x = clampv(px.x, env_.left + wide * 0.5f + 6 * dp, W - env_.right - wide * 0.5f - 6 * dp);
+        const float top = clampv(px.y - 24 * dp - tall, env_.top + (calm ? 76.0f : 40.0f) * dp, H - env_.bottom - tall - 12 * dp), sy = top + s * 0.5f;
+        ui_.shadow(x, sy + 2 * dp, s, s, 7 * dp, 10 * dp, rgba(0x000000, 0.45f * in));
+        sleeve(c, x, sy, s, time_ * 1.2f + float(k), in);
+        if (C.side < 2) {  // whose it is
+            const float bx = x - s * 0.5f, by = sy - s * 0.5f + 3 * dp;
+            ui_.box(bx, by, 16 * dp, 16 * dp, 8 * dp, C.side ? rgba(0xf4efe9) : rgba(0x14102a), ink(0.8f), 1.2f * dp);
+            ui_.text(C.side ? "B" : "A", bx, by, 7 * dp, kGroove, C.side ? rgba(0x14162e) : rgba(0xffffff));
         }
-        for (int m = 0; m < C.max; ++m) {
-            const float px = x + (float(m) - float(C.max - 1) * 0.5f) * 15 * dp, py = y + ch * 0.5f - 15 * dp;
-            const bool have = m < lv, next = m == lv;
-            ui_.box(px, py, 9 * dp, 9 * dp, 4.5f * dp, have ? tx : (next ? accent(1, 0.55f + 0.45f * std::sin(time_ * 6)) : ink(0.10f)), down ? paper(0.7f) : ink(0.7f), 1.1f * dp);
+        for (int m = 0; m < C.max; ++m) {  // how far it goes
+            const float mx = x + s * 0.5f + 9 * dp, my = sy + s * 0.5f - (5.0f + 10.0f * float(m)) * dp;
+            ui_.box(mx, my, 7 * dp, 7 * dp, 3.5f * dp, m < lv ? ink(1) : (m == lv ? accent(2, 0.55f + 0.45f * std::sin(time_ * 7)) : paper(0.5f)), ink(0.8f), 1.1f * dp);
         }
-        if (pickIn_ > 0.6f) hot(60 + i, x, y, cw, ch);
+        const float ny = top + s + name * 1.05f;
+        ui_.text(C.name, x, ny, name * in, kGroove, ink(1), {kMid, 0.02f, 0, 3.0f * dp, paper(0.85f)});
+        words(t, x, ny + name * 0.55f + step * 0.85f, size, wide, step, ink(0.95f), {kMid, 0.04f, 0, 2.6f * dp, paper(0.82f)});
+        if (calm) hot(60 + k, x, top + tall * 0.5f, wide, tall + 40 * dp);  // with the thumbs free, a tap does it too
     }
 }
 

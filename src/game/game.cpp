@@ -80,6 +80,8 @@ void Game::giveCuts(const char* list) {
         char name[32];
         int lv = 1, used = 0;
         if (std::sscanf(list, "%31[^:,]:%d%n", name, &lv, &used) < 2 && std::sscanf(list, "%31[^:,]%n", name, &used) < 1) return;
+        for (char& ch : name)
+            if (ch == '_') ch = ' ';  // hype_man
         if (!std::strcmp(name, "hype")) q.hype = 1;
         for (int c = 0; c < sim::kCuts; ++c)
             if (!SDL_strcasecmp(name, sim::kCut[c].name)) q.cut[c] = u8(clampv(lv, 0, int(sim::kCut[c].max)));
@@ -268,20 +270,18 @@ void Game::preview(int rec) {
     eye_.side.side = crateSide_;
 }
 
-// Straight to a later record: with what the player's own set carried there, else a fair choice of two cuts a record.
+// Straight to a later record: with what the player's own set carried there, else what a set would have brought.
 void Game::packBag(int rec) {
     using sim::Cut;
     sim::Player& q = atStart_[0];
-    static const Cut kBag[18] = {Cut::Harmony, Cut::WideBrush, Cut::Sequencer, Cut::HeavyInk, Cut::Crossfade, Cut::HypeMan, Cut::Harmony, Cut::Splash, Cut::Headphones,
-                                 Cut::Sustain, Cut::Quills, Cut::Sidechain, Cut::Sequencer, Cut::WideBrush, Cut::HiHats, Cut::Encore, Cut::Feedback, Cut::Laser};
     int have = 0;
     for (int c = 0; c < sim::kCuts; ++c) have += int(save_.kit[rec] >> (2 * c)) & 3;
-    if (have >= rec) {
+    if (have * 3 >= sim::cutsBy(rec) * 2) {
         for (int c = 0; c < sim::kCuts; ++c) q.cut[c] = u8((save_.kit[rec] >> (2 * c)) & 3);
+        q.cellsMax = minv(q.cellsMax + q.cut[int(Cut::Headphones)], 8), q.cells = q.cellsMax, q.level = have;
     } else {
-        for (int i = 0; i < minv(2 * rec, 18); ++i) q.cut[int(kBag[i])] = u8(minv(q.cut[int(kBag[i])] + 1, int(sim::kCut[int(kBag[i])].max)));
+        w_->pack(q, sim::cutsBy(rec), rng_.next());
     }
-    q.cellsMax = minv(q.cellsMax + q.cut[int(Cut::Headphones)], 8), q.cells = q.cellsMax;
 }
 
 void Game::startRecord(int rec, sim::Mode mode, bool fresh, int side) {
@@ -339,7 +339,7 @@ void Game::levelFor(Phase ph) {
             audio_.muffle(20000, 0.9f), audio_.crackle(0.04f);
             break;
         case Phase::Pick1:
-        case Phase::Pick2: audio_.level(0, w_->beat), audio_.muffle(2600, 0.8f), audio_.shot(S::CheerS, 0.35f); break;
+        case Phase::Pick2: audio_.level(0, w_->beat), audio_.muffle(9000, 0.8f), audio_.shot(S::CheerS, 0.35f); break;  // the chords, and the player's own band over them
         case Phase::Part2: audio_.level(2, w_->beat), audio_.muffle(20000, 0.5f); break;
         case Phase::BossIn: audio_.level(1, w_->beat), audio_.muffle(1400, 0.4f), audio_.shot(S::SubDrop, 0.9f), audio_.shot(S::RevCym, 0.7f, 0, -5, w_->beat + 5); break;
         case Phase::Boss: audio_.level(3, w_->beat), audio_.muffle(20000, 0.2f), audio_.shot(S::Impact, 0.9f), audio_.shot(S::Roar, 0.35f); break;
@@ -415,7 +415,6 @@ sim::In Game::hands() {
 
 void Game::input(const Input& i) {
     const bool playing = screen_ == Screen::Play;
-    const bool picking = playing && (w_->phase == Phase::Pick1 || w_->phase == Phase::Pick2) && !w_->chosen[me_];
     switch (i.type) {
         case Input::Down: {
             mouse_ = {i.x, i.y};
@@ -447,7 +446,7 @@ void Game::input(const Input& i) {
                 if (save_.haptics) platform::haptic(0);
                 return;
             }
-            if (playing && !picking) {
+            if (playing) {
                 if (i.id < 0) {
                     if (i.id == -1) mouseFire_ = true;
                     return;
@@ -536,7 +535,7 @@ void Game::input(const Input& i) {
                 else if (screen_ == Screen::Pause) tap(20);
                 else if (screen_ == Screen::Result) tap(30);
                 else if (screen_ == Screen::Over) tap(40);
-            } else if (picking && i.key >= int(SDLK_1) && i.key <= int(SDLK_3)) {
+            } else if (playing && i.key >= int(SDLK_1) && i.key <= int(SDLK_3)) {
                 pick_ = i.key - int(SDLK_1);
             }
             return;
@@ -548,13 +547,9 @@ void Game::input(const Input& i) {
             return;
         }
         case Input::PadDown:
-            if (playing && !picking) {
+            if (playing) {
                 if (i.key == SDL_GAMEPAD_BUTTON_SOUTH || i.key == SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER) flip_ = true;
                 if (i.key == SDL_GAMEPAD_BUTTON_NORTH || i.key == SDL_GAMEPAD_BUTTON_LEFT_SHOULDER) drop_ = true;
-            } else if (picking) {
-                if (i.key == SDL_GAMEPAD_BUTTON_WEST) pick_ = 0;
-                if (i.key == SDL_GAMEPAD_BUTTON_SOUTH) pick_ = 1;
-                if (i.key == SDL_GAMEPAD_BUTTON_EAST) pick_ = 2;
             } else {
                 Input k;
                 k.type = Input::Key;
@@ -700,14 +695,38 @@ void Game::event(const sim::Event& e) {
             buzz(4);
             break;
         case Ev::DropEnd: sfx(S::Boom, 0.75f), audio_.crowd(0.035f), buzz(2); break;
-        case Ev::Blast: sfx(e.w > 0.5f ? (e.v > 3 ? S::Boom : S::PopBig) : S::PopBig, minv(0.20f + 0.10f * e.v, 0.7f), 3 - e.v); break;
+        case Ev::Blast: sfx(e.w > 0.5f ? (e.v > 3 ? S::Boom : S::PopBig) : S::PopBig, minv(0.20f + 0.10f * e.v, 0.7f) * (e.w > 0.5f && (e.a == 2 || e.a == 3) ? 0.45f : 1.0f), 3 - e.v); break;  // (a splash and a blot have their instruments)
         case Ev::Beam: sfx(S::Zap, 0.34f, -5); break;
-        case Ev::Laser: sfx(S::Zap, 0.30f, 0); break;
-        case Ev::Zap: if (rng_.chance(0.6f)) sfx(S::Zap, 0.13f, 7); break;
+        case Ev::Laser: sfx(S::Zap, 0.13f, 0); break;
+        case Ev::Zap: if (rng_.chance(0.5f)) sfx(S::Zap, 0.08f, 7); break;
         case Ev::Slam: sfx(e.a >= 200 ? S::Boom : S::Thud, minv(0.16f + 0.14f * e.v, 0.75f), e.a >= 200 ? -2.0f : 0.0f); if (e.a >= 200 && e.v > 3) buzz(1); break;
         case Ev::Dash: if (e.v > 0.5f && here) sfx(S::Whoosh, 0.26f, 5); break;
         case Ev::Teleport: sfx(S::Zap, 0.13f, 12); break;
-        case Ev::Taken: sfx(S::Scratch1, 0.4f), sfx(S::Pickup, 0.4f), sfx(S::NeedleDrop, 0.5f), buzz(1), picked_ = pick_; break;
+        case Ev::Loot: {  // softly, up the song's own scale
+            if (behind) break;
+            static const float kUp[2][5] = {{0, 3, 5, 7, 10}, {0, 2, 4, 7, 9}};
+            lootRun_ = w_->beat - lootBeat_ < 1.5 && w_->beat >= lootBeat_ ? lootRun_ + 1 : 0;
+            if (w_->beat - lootBeat_ < 0.12 && w_->beat >= lootBeat_) break;
+            lootBeat_ = w_->beat;
+            const int at = lootRun_ % 28 < 15 ? lootRun_ % 28 : 28 - lootRun_ % 28;
+            audio_.shot(S::Pickup, 0.085f, pan, kUp[S::song(rec_ + 1).scale[2] == 4][at % 5] + 12.0f * float(at / 5));
+            break;
+        }
+        case Ev::Level:
+            if (behind) break;
+            for (int k = 0; k < 4; ++k) audio_.shot(S::Glass, 0.20f, 0, float(k == 0 ? 0 : (k == 1 ? 7 : (k == 2 ? 12 : 19))), (std::floor(w_->beat * 4) + 1 + double(k)) / 4);
+            buzz(1);
+            break;
+        case Ev::Choice:
+            if (behind) break;
+            sfx(S::Whoosh, 0.30f, 5), sfx(S::Shield, 0.30f, 7);
+            hint(5, "FLY INTO A RING AND STAY TWO BEATS:|THE CUT IS YOURS. IT IS SAFE IN THERE.", 9);
+            break;
+        case Ev::Taken:
+            sfx(S::Scratch1, 0.4f), sfx(S::Pickup, 0.4f), sfx(S::NeedleDrop, 0.5f), buzz(1);
+            if (!behind) say(sim::kCut[e.b].name, sim::kCut[e.b].brief, 1.7f);
+            break;
+        case Ev::Crowd: if (!behind) audio_.shot(S::CheerS, 0.10f, 0, 3); break;
         case Ev::SideFlood:
             if (behind) break;
             if (e.a == 0) say(e.side ? "SIDE B ENDS" : "SIDE A ENDS", "BE ON THE OTHER ONE", 2.6f), sfx(S::Charge, 0.4f, -12);
@@ -982,6 +1001,17 @@ void Game::frame(float dt, Picture& p) {
     const sim::Player& me = mine();
     audio_.gun(screen_ == Screen::Play && me.firing && !me.down && rewind_ <= 0);
     audio_.gunSteps(me.steps);
+    {   // every cut is heard: the ship's own instrument grows, and the band behind it
+        using sim::Cut;
+        const bool ours = screen_ == Screen::Play || screen_ == Screen::Pause || screen_ == Screen::Result;
+        for (int k = 0; k < kRiffs; ++k) {
+            int l = 0;
+            for (int i = 0; i < w_->players; ++i) l = maxv(l, w_->p[i].lv(sim::kRiffCut[k]));
+            audio_.band(k, ours ? l : 0);
+        }
+        if (me.side == 0 || w_->dropping) audio_.gunSound(me.lv(Cut::Harmony), me.lv(Cut::Delay), me.lv(Cut::Sustain), w_->dropping ? me.lv(Cut::HeavyInk) : 0);
+        else audio_.gunSound(me.lv(Cut::WideBrush), 0, 0, me.lv(Cut::HeavyInk));
+    }
 
     const sim::Player truly = mine();
     if (two_ && screen_ == Screen::Play && !truly.down) ahead(mine());
@@ -1035,7 +1065,7 @@ void Game::frame(float dt, Picture& p) {
         b.col[0] = packRgba8({c.x, c.y, c.z}, 0.28f), b.col[1] = packRgba8(lerp({c.x, c.y, c.z}, {1, 1, 1}, 0.5f), 0.20f);
         p.d.bursts.add(b);
     }
-    p.d.excite = clampv(0.25f + 0.45f * me.hype + 0.35f * m_.level + (w_->dropping ? 0.5f : 0.0f) - 0.35f * stage_.calm, 0.0f, 1.2f);
+    p.d.excite = clampv(0.25f + 0.45f * me.hype + 0.35f * m_.level + (w_->dropping ? 0.5f : 0.0f) - 0.35f * stage_.calm + 0.55f * eye_.cheer, 0.0f, 1.2f);
     p.d.sway = stage_.calm;
     p.d.barsTall = 2.0f + 1.4f * me.hype + (w_->dropping ? 1.6f : 0.0f);
     p.ground.dt = dt * (screen_ == Screen::Pause ? 0.06f : (rewind_ > 0 ? 0.5f : 1.0f));

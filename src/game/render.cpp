@@ -806,6 +806,8 @@ bool Renderer::render(FrameU& f, DrawList& d, const Post& post, const Ground& g)
 
     // ---- The two worlds, mirrored and plain ---------------------------------------------------------------------------------
     const VkClearColorValue black{};
+    Binds waves;  // what lies on the record rides its waves
+    waves.tex[2] = {&ripple_[rip_], Samp::Clamp};
     Binds sky;
     sky.tex[0] = {&noise_, Samp::Repeat};
     Binds nz;
@@ -827,7 +829,7 @@ bool Renderer::render(FrameU& f, DrawList& d, const Post& post, const Ground& g)
         draw(3);
         const float one = 1;
         if (d.beams.n) bind(gBeam_[1][wv_], nz, beamOff_, &one, 4), draw(72, u32(d.beams.n));
-        if (d.sprites.n) bind(gSprite_[1][wv_], Binds{}, spriteOff_, &one, 4), draw(6, u32(d.sprites.n));
+        if (d.sprites.n) bind(gSprite_[1][wv_], waves, spriteOff_, &one, 4), draw(6, u32(d.sprites.n));
         if (tier_.level >= 2) bind(gPart_[1][wv_], pb, 0, &one, 4), draw(6 * tier_.particles);
         endPass();
         mark("mirror");
@@ -867,7 +869,7 @@ bool Renderer::render(FrameU& f, DrawList& d, const Post& post, const Ground& g)
             if (tileN_[w]) bind(gSky_[0][w], sky, tileOff_[w], sp, sizeof sp), draw(6, tileN_[w]);
     }
     const float zero = 0;
-    if (d.floor.n && !(skip_ & kNoSprites)) bind(gSprite_[0][wv_], Binds{}, floorOff_, &zero, 4), draw(6, u32(d.floor.n));
+    if (d.floor.n && !(skip_ & kNoSprites)) bind(gSprite_[0][wv_], waves, floorOff_, &zero, 4), draw(6, u32(d.floor.n));
     if (!(skip_ & kNoMesh)) {
         Binds mb;
         mb.tex[0] = {&env_, Samp::Clamp}, mb.tex[1] = {&dye_[di_], Samp::Clamp}, mb.tex[2] = {&rad_, Samp::Clamp}, mb.tex[3] = {&noise_, Samp::Repeat};
@@ -880,7 +882,7 @@ bool Renderer::render(FrameU& f, DrawList& d, const Post& post, const Ground& g)
     }
     if (!(skip_ & kNoParts)) bind(gPart_[0][wv_], pb, 0, &zero, 4), draw(6 * tier_.particles);
     if (d.beams.n && !(skip_ & kNoBeams)) bind(gBeam_[0][wv_], nz, beamOff_, &zero, 4), draw(72, u32(d.beams.n));
-    if (d.sprites.n && !(skip_ & kNoSprites)) bind(gSprite_[0][wv_], Binds{}, spriteOff_, &zero, 4), draw(6, u32(d.sprites.n));
+    if (d.sprites.n && !(skip_ & kNoSprites)) bind(gSprite_[0][wv_], waves, spriteOff_, &zero, 4), draw(6, u32(d.sprites.n));
     endPass();
     mark("scene");
 

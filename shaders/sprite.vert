@@ -8,6 +8,7 @@ struct Sprite {
     vec4 misc;  // x kind, y turn, z its own number, w side (0, 1, 2 both)
 };
 layout(set = 0, binding = 1, std430) readonly buffer Recs { Sprite spr[]; };
+layout(set = 0, binding = 4) uniform sampler2D uRipple;
 layout(location = 0) out vec2 vQ;
 layout(location = 1) flat out vec4 vCol;
 layout(location = 2) flat out vec4 vMisc;
@@ -27,7 +28,11 @@ void main() {
     if (S.misc.x >= 10.0) {       // kinds from 10 lie on the floor
         p += vec3(o.x, 0.0, o.y);
         vPos = p;
+        p.y += textureLod(uRipple, domainUv(p.xz), 0.0).r + border(p.xz, 0.55) * 0.75;  // it rides the record's waves (disc.vert)
         w = bend(p);
+        // A wide one is a flat sheet on a round record, which would cover its middle: nearer to the eye along the line of sight, so that
+        // it stays where it is on the screen.
+        w += normalize(uEye.xyz - w) * min(S.pos.w * S.pos.w * 0.012, 3.0);
     } else {
         vPos = p;
         w = bend(p);

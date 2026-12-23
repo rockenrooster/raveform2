@@ -35,7 +35,7 @@ struct Burst { V4 pos, vel, speed, look; u32 n[4]; u32 col[4]; };
 struct UiRec { V4 box, uv, a, b, p, q; };
 
 enum BeamKind { kCone = 0, kLaser = 1, kLethal = 2, kBolt = 3 };
-enum SpriteKind { kGlow = 0, kRing = 1, kFlare = 2, kBullet = 3, kDiamond = 4, kFloorRing = 10, kWarn = 11, kFloorDisc = 12, kArc = 13 };
+enum SpriteKind { kGlow = 0, kRing = 1, kFlare = 2, kBullet = 3, kDiamond = 4, kQuaver = 5, kFloorRing = 10, kWarn = 11, kFloorDisc = 12, kArc = 13 };
 enum SplatKind { kBlob = 0, kPush = 1, kSwirl = 2, kLight = 3, kRingS = 4, kPool = 5, kLine = 6 };
 enum PartKind { kSpark = 0, kDust = 1, kConfetti = 2, kDrop = 3, kEmber = 4 };
 

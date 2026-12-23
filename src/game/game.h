@@ -90,7 +90,8 @@ private:
     void uiCrate();
     void uiSettings();
     void uiPlay();
-    void uiPick();
+    void uiTrio();
+    int words(const char* t, float x, float y, float size, float wide, float step, V4 col, const TextOpt& o);  // broken where they fit; how many lines
     void uiPause();
     void uiResult();
     void uiOver();
@@ -204,8 +205,9 @@ private:
     V3 camAt_, camEye_;
     float camZoom_ = 1, camLow_ = 0;
     float fade_ = 1;               // from black
-    float pickIn_ = 0;
-    int picked_ = -1;
+    double lootBeat_ = -99;           // notes gathered in a row climb the scale
+    int lootRun_ = 0;
+    float xpShown_ = 0;
     float scoreShown_ = 0;
     int hapticBeat_ = -1;
     int killsNow_ = 0, killRun_ = 0;  // this frame; one after the other without a pause

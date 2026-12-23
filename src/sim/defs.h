@@ -1,5 +1,6 @@
 #pragma once
 // Who and what there is: enemies, cuts, the shape of a record. The rules are in docs/DESIGN.md; numbers live here.
+#include "core/band.h"
 #include "core/math.h"
 
 namespace rv::sim {
@@ -35,6 +36,7 @@ enum class Cut : u8 {
 constexpr int kCuts = int(Cut::Count);
 struct CutDef {
     const char* name;
+    const char* brief;    // for reading in a fight
     const char* what[3];  // what each level gives
     u8 side;              // 0 A, 1 B, 2 both
     u8 max;
@@ -42,6 +44,7 @@ struct CutDef {
     u32 colA, colB;       // its sleeve
 };
 extern const CutDef kCut[kCuts];
+extern const Cut kRiffCut[kRiffs];  // which cut each instrument of the band is
 
 enum class Phase : u8 { LeadIn, Part1, Pick1, Part2, Pick2, BossIn, Boss, RunOut, Over };
 enum class Mode : u8 { Set, Single, After, Listen };

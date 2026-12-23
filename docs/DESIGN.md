@@ -65,16 +65,16 @@ Lead-in (4 bars, the needle drops) → Part 1 (20 bars) → a cut → Part 2 (24
 
 | # | Record | BPM, key | Side A (dark) | Side B (bright) | Headliner |
 |---|---|---|---|---|---|
-| 1 | FIRST PRESS | 122, A min | midnight: violet, cyan; melodic techno | sunrise: peach, cream, cobalt; piano house | SCRATCH: two great hands that scratch the needle |
-| 2 | WARPED | 126, F min | molten: crimson, amber; slow-burning melodic house | desert noon: sand, turquoise; desert house | SUBWOOFER: a beast of speaker cones |
+| 1 | FIRST PRESS | 110, A min | midnight: violet, cyan; melodic techno | sunrise: peach, cream, cobalt; piano house | SCRATCH: two great hands that scratch the needle |
+| 2 | WARPED | 114, F min | molten: crimson, amber; slow-burning melodic house | desert noon: sand, turquoise; desert house | SUBWOOFER: a beast of speaker cones |
 | 3 | DEEP CUT | 118, D dor | abyss: teal, green glow; dub techno | lagoon: aqua, coral; balearic steel | LEVIATHAN: a whale made of a wave |
-| 4 | LOCKED GROOVE | 132, E min | factory: red, white strobes; rolling techno | blueprint: white, cyan lines; glitch minimal | METRONOME: a colossal pendulum |
-| 5 | WHITE LABEL | 124, G min | ballroom: magenta, gold; disco noir | daylight disco: pink, lemon; French house | MIRRORBALL: it rolls, and throws your shots back |
-| 6 | DUBPLATE | 140, C min | jungle night: green, ultraviolet; half-time bass | rainforest mist: lime, white; liquid | KING SOUND: a walking wall of speakers |
-| 7 | PICTURE DISC | 128, F maj | arcade: blue, hot pink; electro | candy: pastel; future pop | JACKPOT: an arcade machine that plays you |
-| 8 | ACETATE | 172, B min | aurora: ice blue on black; drum and bass | whiteout: glass, pale gold; harp and breaks | LASER HARP: strings of light, plucked |
-| 9 | GOLDEN RECORD | 134, C# min | deep space: gold on black; trance | sun: white gold; choir and brass | THE CHOIR: eight voices round the record |
-| 10 | RUN-OUT | 138, A min | the void: one colour at a time | the blank: white, almost nothing | SILENCE: it eats the music, layer by layer |
+| 4 | LOCKED GROOVE | 122, E min | factory: red, white strobes; rolling techno | blueprint: white, cyan lines; glitch minimal | METRONOME: a colossal pendulum |
+| 5 | WHITE LABEL | 126, G min | ballroom: magenta, gold; disco noir | daylight disco: pink, lemon; French house | MIRRORBALL: it rolls, and throws your shots back |
+| 6 | DUBPLATE | 132, C min | jungle night: green, ultraviolet; half-time bass | rainforest mist: lime, white; liquid | KING SOUND: a walking wall of speakers |
+| 7 | PICTURE DISC | 134, F maj | arcade: blue, hot pink; electro | candy: pastel; future pop | JACKPOT: an arcade machine that plays you |
+| 8 | ACETATE | 160, B min | aurora: ice blue on black; drum and bass | whiteout: glass, pale gold; harp and breaks | LASER HARP: strings of light, plucked |
+| 9 | GOLDEN RECORD | 140, C# min | deep space: gold on black; trance | sun: white gold; choir and brass | THE CHOIR: eight voices round the record |
+| 10 | RUN-OUT | 148, A min | the void: one colour at a time | the blank: white, almost nothing | SILENCE: it eats the music, layer by layer |
 
 ## 7. Enemies are instruments
 

@@ -31,6 +31,7 @@ public:
     float shake = 0, punch = 0, split = 0, flash = 0, hurt = 0;
     V4 shock[3];               // world x, z, radius (m), strength: turned into screen waves by the camera
     float splitIn = 0, splitOut = 0;  // the drop's border sliding in; out again
+    float cheer = 0;           // the crowd has just shouted with the band
     int me = 0;
     bool told = false;       // the next flip of mine has been shown already
     float quality = 1;         // fewer sparks on small machines
@@ -51,5 +52,6 @@ private:
 };
 
 const char* foeName(sim::Foe f);
+V3 cutColour(int cut);  // the stronger of its sleeve's two inks, as light
 
 }  // namespace rv

@@ -51,6 +51,20 @@ struct Writer {
         play("drop lead", Role::Lead, AB, 4, 4, Read::Scale, bigLead(2300), octLead, s.hook, 1.0f + leadDb, {0.30f, 0, 0.24f, 0.25f, 0.2f, 0});
         drum("drop ride", Role::Hat, AB, 4, 4, Ride, "x...x...x...x...", -1, {0, 0.1f, 0, 0.2f, 0, 0.25f});
         drum("drop clap", Role::Snare, AB, 4, 4, Clap, kTwoFour, 0, {0.14f, 0.2f});
+        band();
+    }
+    // The player's own band: soft voices with a place each in the picture, so that all of them together still make one song.
+    void band() {
+        auto add = [&](int id, Part& p) { p.riff = id, p.lo = 1, p.hi = 4, p.side = kRiff[id].side; };
+        add(RiffHats, drum("riff hats", Role::Hat, AB, 1, 4, Shaker, kRiff[RiffHats].pat[0], 3, {0, 0.05f, 0, 0, 0, 0.45f}));
+        add(RiffStab, play("riff stab", Role::Chord, A, 1, 4, Read::Stab, silk(1500), 1, kRiff[RiffStab].pat[0], 0, {0.30f, 0, 0.35f, 0.15f, 0.3f}));
+        add(RiffRun, play("riff run", Role::Arp, B, 1, 4, Read::ChordTone, harp(1.0f, 0.5f), 1, kRiff[RiffRun].pat[0], 0, {0.30f, 0, 0.25f, 0.1f, 0, -0.35f}));
+        add(RiffTom, drum("riff tom", Role::Perc, B, 1, 4, TomL, kRiff[RiffTom].pat[0], 12, {0.30f, 0.15f, 0, 0, 0, 0}));
+        add(RiffPump, drum("riff pump", Role::Perc, AB, 1, 4, TomM, kRiff[RiffPump].pat[0], 7, {0.05f, 0.15f, 0, 0, 0, 0.12f}));
+        add(RiffSplash, drum("riff splash", Role::Hat, B, 1, 4, Ride, kRiff[RiffSplash].pat[0], 5, {0.20f, 0.10f, 0, 0, 0, -0.4f}));
+        add(RiffSub, play("riff sub", Role::Bass, AB, 1, 4, Read::Root, roundBass(170), -1, kRiff[RiffSub].pat[0], -4, {0, 0, 0, 0.55f}));
+        add(RiffZap, play("riff zap", Role::Arp, AB, 1, 4, Read::ChordTone, bell(3, 0.9f, 0.4f), 2, kRiff[RiffZap].pat[0], -3, {0.35f, 0, 0.40f, 0, 0, 0.35f}));
+        add(RiffCrowd, drum("riff crowd", Role::Perc, AB, 1, 4, Hey, kRiff[RiffCrowd].pat[0], 4, {0.25f, 0.2f, 0, 0, 0, 0}));
     }
 };
 
@@ -60,7 +74,7 @@ struct Writer {
 
 Song firstPress() {
     const char* hook = "5..5..4...3.4...|5..4..2.....2.3.|7..7..5...4.5...|3..1..1---..2.3.|5..5..4...3.4...|5..7..^1---..7.5.|^1..7..5...3.4...|5-------....4.3.";
-    Writer w("FIRST PRESS", 122, 57, {0, 2, 3, 5, 7, 8, 10}, 0.04f, {"Fmaj7", "G6", "Em7", "Am7", "Fmaj7", "G6", "Am7", "Cadd9"}, hook);
+    Writer w("FIRST PRESS", 110, 57, {0, 2, 3, 5, 7, 8, 10}, 0.04f, {"Fmaj7", "G6", "Em7", "Am7", "Fmaj7", "G6", "Am7", "Cadd9"}, hook);
     // A: melodic techno, after midnight.
     w.drum("a kick", Role::Kick, A, 1, 3, KickDeep, kFour);
     w.drum("a clap", Role::Snare, A, 2, 3, Clap, kTwoFour, -1, {0.12f, 0.25f}).drop = false;
@@ -92,7 +106,7 @@ Song firstPress() {
 
 Song warped() {
     const char* hook = "5--.3.4.5---..3.|3--.1.3.6---..5.|5--.3.5.7---..5.|4--.2.4.7---..4.|^1--.7.5.3---..4.|6--.5.3.1---..3.|4--.6.^1.6---..5.|7-----4-2---..4.";
-    Writer w("WARPED", 126, 53, {0, 2, 3, 5, 7, 8, 10}, 0.06f, {"Fm7", "Dbmaj7", "Ab", "Eb", "Fm7", "Dbmaj7", "Bbm7", "Eb"}, hook);
+    Writer w("WARPED", 114, 53, {0, 2, 3, 5, 7, 8, 10}, 0.06f, {"Fm7", "Dbmaj7", "Ab", "Eb", "Fm7", "Dbmaj7", "Bbm7", "Eb"}, hook);
     // A: molten gold: slow heat, a running line that keeps turning.
     w.drum("a kick", Role::Kick, A, 1, 3, KickDeep, kFour);
     w.drum("a clap", Role::Snare, A, 2, 3, Clap, kTwoFour, -1, {0.10f, 0.2f}).drop = false;
@@ -157,7 +171,7 @@ Song deepCut() {
 
 Song lockedGroove() {
     const char* hook = "1..3..5.3..5..3.|1..3..6.3..6..5.|3..5..7.5..7..5.|2..4..7.4..7..6.|5..7..^1.7..5..3.|6..5..3.5..6..5.|4..6..^1.6..4..3.|5---4---2---....";
-    Writer w("LOCKED GROOVE", 132, 52, {0, 2, 3, 5, 7, 8, 10}, 0, {"Em7", "Cmaj7", "G", "D", "Em7", "Cmaj7", "Am7", "Bm7"}, hook);
+    Writer w("LOCKED GROOVE", 122, 52, {0, 2, 3, 5, 7, 8, 10}, 0, {"Em7", "Cmaj7", "G", "D", "Em7", "Cmaj7", "Am7", "Bm7"}, hook);
     // A: the night shift: everything turns, nothing shouts.
     w.drum("a kick", Role::Kick, A, 1, 3, KickDeep, kFour);
     w.drum("a clap", Role::Snare, A, 2, 3, Clap, kTwoFour, -1, {0.08f, 0.25f}).drop = false;
@@ -189,7 +203,7 @@ Song lockedGroove() {
 
 Song whiteLabel() {
     const char* hook = "5--.5.7.5--.3.4.|5--.5.4.3--.1.3.|4--.4.5.4--.2.3.|4--.3.2.1--.3.5.|^1--.^1.7.5--.3.5.|6--.6.5.4--.3.4.|5--.5.6.5--.4.2.|2--.4--.5-.#7----";
-    Writer w("WHITE LABEL", 124, 55, {0, 2, 3, 5, 7, 8, 10}, 0.08f, {"Gm7", "C7", "Fmaj7", "Bbmaj7", "Ebmaj7", "Cm7", "D7sus4", "D7"}, hook);
+    Writer w("WHITE LABEL", 126, 55, {0, 2, 3, 5, 7, 8, 10}, 0.08f, {"Gm7", "C7", "Fmaj7", "Bbmaj7", "Ebmaj7", "Cm7", "D7sus4", "D7"}, hook);
     // A: the ballroom, lights low.
     w.drum("a kick", Role::Kick, A, 1, 3, KickHouse, kFour);
     w.drum("a snare", Role::Snare, A, 1, 3, SnareFat, kTwoFour, -3, {0.06f, 0.25f}).drop = false;
@@ -221,7 +235,7 @@ Song whiteLabel() {
 
 Song dubplate() {
     const char* hook = "5---..3-5---..3-|3---..1-3---....|5---..3-5---..7-|4-------2-------|^1---..7-5---..3-|4---..6-^1---..6-|5---..3-1---..3-|2-------4---2---";
-    Writer w("DUBPLATE", 140, 48, {0, 2, 3, 5, 7, 8, 10}, 0.10f, {"Cm7", "Abmaj7", "Eb", "Bb", "Cm7", "Fm7", "Abmaj7", "Bb"}, hook);
+    Writer w("DUBPLATE", 132, 48, {0, 2, 3, 5, 7, 8, 10}, 0.10f, {"Cm7", "Abmaj7", "Eb", "Bb", "Cm7", "Fm7", "Abmaj7", "Bb"}, hook);
     // A: half time, warm air, a voice across the water.
     w.drum("a kick", Role::Kick, A, 1, 3, KickDeep, "x.........x.....|x..x......x.....", 0);
     w.drum("a snare", Role::Snare, A, 1, 3, SnareFat, "........X.......", -1, {0.16f, 0.3f});
@@ -251,7 +265,7 @@ Song dubplate() {
 
 Song pictureDisc() {
     const char* hook = "6.6.6.5.6.^1.6.5.|5--.5.3.5.6.5.3.|3.3.3.2.3.5.3.2.|1---..1.2.3.5-..|6.6.6.5.6.^1.6.5.|^2--.^1.6.5.6.^1.^2.|^1---..6.5---..3.|5---3---2---1---";
-    Writer w("PICTURE DISC", 128, 53, {0, 2, 4, 5, 7, 9, 11}, 0.02f, {"Bbmaj7", "C", "Am7", "Dm7", "Bbmaj7", "C", "F", "C7sus4"}, hook);
+    Writer w("PICTURE DISC", 134, 53, {0, 2, 4, 5, 7, 9, 11}, 0.02f, {"Bbmaj7", "C", "Am7", "Dm7", "Bbmaj7", "C", "F", "C7sus4"}, hook);
     // A: the arcade after closing time.
     w.drum("a kick", Role::Kick, A, 1, 3, KickHouse, "x...x...x...x...|x...x...x...x.x.");
     w.drum("a snare", Role::Snare, A, 1, 3, SnareTight, kTwoFour, -2, {0.05f, 0.3f});
@@ -281,7 +295,7 @@ Song pictureDisc() {
 
 Song acetate() {
     const char* hook = "5-------....4-5-|7-----5-....3-4-|5-------....6-5-|3-------........|5-------....7-^1-|7-----5-....3-5-|4---5---4---2---|2---4---2---_7---";
-    Writer w("ACETATE", 172, 59, {0, 2, 3, 5, 7, 8, 10}, 0.05f, {"Bm7", "Bm7", "Gmaj7", "Gmaj7", "Dadd9", "Dadd9", "A", "F#m7"}, hook);
+    Writer w("ACETATE", 160, 59, {0, 2, 3, 5, 7, 8, 10}, 0.05f, {"Bm7", "Bm7", "Gmaj7", "Gmaj7", "Dadd9", "Dadd9", "A", "F#m7"}, hook);
     // A: under the aurora.
     w.drum("a kick", Role::Kick, A, 1, 3, KickDnb, "x.........x.....|x.........x..x..", 0);
     w.drum("a snare", Role::Snare, A, 1, 3, SnareDnb, "....X.......X...|....X..o.o..X..o", -2, {0.06f, 0.22f});
@@ -311,7 +325,7 @@ Song acetate() {
 
 Song goldenRecord() {
     const char* hook = "5--5--5-4-3-4-..|3--3--3-2-1-2-..|5--5--7-5-4-3-..|4--4--2-----.1.2|5--5--5-7-^1-7-..|6--6--5-4-3-4-..|6--6--^1-7-6-5-..|5-------4---2---";
-    Writer w("GOLDEN RECORD", 134, 49, {0, 2, 3, 5, 7, 8, 10}, 0, {"C#m", "A", "E", "B", "C#m", "Amaj7", "F#m7", "G#7sus4"}, hook);
+    Writer w("GOLDEN RECORD", 140, 49, {0, 2, 3, 5, 7, 8, 10}, 0, {"C#m", "A", "E", "B", "C#m", "Amaj7", "F#m7", "G#7sus4"}, hook);
     // A: trance between the stars.
     w.drum("a kick", Role::Kick, A, 1, 3, KickDeep, kFour);
     w.drum("a clap", Role::Snare, A, 2, 3, Clap, kTwoFour, 0, {0.14f, 0.2f}).drop = false;
@@ -341,7 +355,7 @@ Song goldenRecord() {
 
 Song runOut() {
     const char* hook = "5..5..4...3.4...|5..4..3.....2.3.|7..7..5...4.5...|2..2..2---..3.4.|5..5..4...3.4...|^1..7..6---..5.6.|7..^1..^2...^1.7...|#7-------....5.7.";
-    Writer w("RUN-OUT", 138, 57, {0, 2, 3, 5, 7, 8, 10}, 0.02f, {"Am", "Fmaj7", "C", "G", "Am", "Fmaj7", "G", "E7"}, hook);
+    Writer w("RUN-OUT", 148, 57, {0, 2, 3, 5, 7, 8, 10}, 0.02f, {"Am", "Fmaj7", "C", "G", "Am", "Fmaj7", "G", "E7"}, hook);
     // A: the void. The first record's tune, from very far away.
     w.drum("a kick", Role::Kick, A, 1, 3, KickDeep, kFour);
     w.drum("a clap", Role::Snare, A, 2, 3, Clap, kTwoFour, 0, {0.3f, 0.2f}).drop = false;

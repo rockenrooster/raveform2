@@ -112,11 +112,11 @@ static int simulate(int argc, char** argv) {
     }
     static sim::World w;
     static const char* kPh[] = {"lead-in", "part 1", "pick", "part 2", "pick", "boss in", "boss", "run-out", "over"};
-    std::printf("record          runs won   minutes  hits  boss s  kills  drops  flips  score      most alive  worst step us\n");
+    std::printf("record          runs won   minutes  hits  boss s  kills   cuts  drops  flips  score      most alive  worst step us\n");
     std::vector<sim::Player> kept(size_t(seeds), sim::Player{});
     std::vector<char> gone(size_t(seeds), 0);
     for (int r = from; r <= to; ++r) {
-        double mins = 0, hits = 0, boss = 0, kills = 0, drops = 0, flips = 0, score = 0;
+        double mins = 0, cuts = 0, hits = 0, boss = 0, kills = 0, drops = 0, flips = 0, score = 0;
         int won = 0, runs = 0, most = 0, bosses = 0, mostB = 0;
         int why[2][int(sim::Why::Count)] = {};
         double worst = 0;
@@ -124,17 +124,7 @@ static int simulate(int argc, char** argv) {
             if (carry && gone[size_t(sd)]) continue;
             ++runs;
             sim::Player start = carry ? kept[size_t(sd)] : sim::Player{};
-            if (!carry)  // about what a run brings here: two cuts a record
-                for (int k = 0; k < (r - 1) * 2; ++k) {
-                    Rng g(u64(sd * 100 + k), 3);
-                    for (int tries = 0; tries < 20; ++tries) {
-                        const int c = g.i(sim::kCuts);
-                        if (sim::Cut(c) == sim::Cut::Rewind || start.cut[c] >= sim::kCut[c].max) continue;
-                        ++start.cut[c];
-                        if (sim::Cut(c) == sim::Cut::Headphones) ++start.cellsMax, ++start.cells;
-                        break;
-                    }
-                }
+            if (!carry) w.pack(start, sim::cutsBy(r - 1), u64(sd * 100 + r));  // about what a run brings here
             sim::Player pair[2] = {start, two > 1 ? start : sim::Player{}};
             const int hits0 = start.hits, kills0 = start.kills, drops0 = start.drops, flips0 = start.flips;
             w.begin(setupFor(r - 1, u64(sd) + 1, level), pair, two, 0);
@@ -167,12 +157,13 @@ static int simulate(int argc, char** argv) {
             }
             won += w.won;
             mins += double(n) / 7200, hits += w.p[0].hits - hits0, kills += w.p[0].kills - kills0, drops += w.p[0].drops - drops0, flips += w.p[0].flips - flips0, score += double(w.p[0].score);
+            for (int c = 0; c < sim::kCuts; ++c) cuts += w.p[0].cut[c] - start.cut[c];
             kept[size_t(sd)] = w.p[0];
             gone[size_t(sd)] = !w.won;
         }
         if (!runs) break;
         const double k = 1.0 / runs;
-        std::printf("%-15s %4d %3d  %7.2f %5.1f %7.1f %6.0f %6.1f %6.1f %10.0f  %3d + %3d b   %6.0f\n", song(r).title, runs, won, mins * k, hits * k, bosses ? boss / bosses : 0, kills * k, drops * k, flips * k, score * k, most, mostB,
+        std::printf("%-15s %4d %3d  %7.2f %5.1f %7.1f %6.0f %6.1f %6.1f %6.1f %10.0f  %3d + %3d b   %6.0f\n", song(r).title, runs, won, mins * k, hits * k, bosses ? boss / bosses : 0, kills * k, cuts * k, drops * k, flips * k, score * k, most, mostB,
                     worst * 1e6);
         if (causes)
             for (int b = 0; b < 2; ++b)
@@ -217,6 +208,13 @@ int main(int argc, char** argv) {
     e.init(true);
     std::printf("one-shots drawn in %.2f s\n", nowSeconds() - t0);
     if (argc >= 3 && !std::strcmp(argv[argc - 2], "ask")) g_ask = std::atoi(argv[argc - 1]), argc -= 2;
+    if (argc >= 3 && !std::strcmp(argv[argc - 2], "band")) {  // with the player's own band at this level, all of it
+        const int l = std::atoi(argv[argc - 1]);
+        for (int k = 0; k < kRiffs; ++k) e.band(k, l);
+        e.gunSound(l, l, l, l), e.gun(true), argc -= 2;
+    }
+    if (!std::strcmp(op, "levels") || !std::strcmp(op, "parts"))
+        for (int k = 0; k < kRiffs; ++k) e.band(k, 3);
     if (!std::strcmp(op, "asks")) {  // whatever number of samples a phone asks for at a time, it must be the same sound
         std::vector<float> was;
         int bad = 0;

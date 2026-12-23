@@ -58,6 +58,9 @@ public:
     void build(double fromBeat, double dropBeat);   // the roll and the riser; the drop lands on dropBeat
     void dropEnds(double atBeat, int lv);
     void gun(bool on) { gun_.store(on, std::memory_order_relaxed); }
+    void band(int riff, int level) { riff_[riff].store(level, std::memory_order_relaxed); }  // the player's own instruments
+    // What the cuts make of the ship's own instrument: more voices, a longer echo, longer notes, an octave below.
+    void gunSound(int voices, int echo, int hold, int deep) { gunVoices_ = voices, gunEcho_ = echo, gunLong_ = hold, gunDeep_ = deep; }
     void gunSteps(int aBeat) { gunSteps_.store(aBeat, std::memory_order_relaxed); }  // shots a beat: 1, 2, 4, 6, 8, 12, 16
     void needle(double beat, float height, float pan, float vel);  // an enemy's note as the needle crosses it; height 0..1
     void shot(int id, float gain, float pan = 0, float semis = 0, double beat = -1, bool dry = false);
@@ -98,8 +101,8 @@ private:
     struct Hit { const Sample* s = nullptr; float pos = 0, inc = 1, gl = 0, gr = 0, send = 0; int wait = 0; int part = -1; bool dry = false, music = false; float cutHz = 0; Pole lp; };
     struct Track {                     // a part being played
         const Part* p = nullptr;
-        std::vector<Step> steps, steps4;
-        std::vector<i16> at, at4;      // sixteenth -> step
+        std::vector<Step> steps, steps4, up[2];   // (up: a riff's second and third level)
+        std::vector<i16> at, at4, upAt[2];      // sixteenth -> step
         float gain = 1;
         float last = -1;               // the last note, for glides
         double heldFrom = 0, heldTo = -1;  // the long note sounding (or that would sound, on the other side)
@@ -108,7 +111,7 @@ private:
         Chorus cho;
         bool used = false;
     };
-    struct Due { double beat; int track, step; bool four; float vel = 1; };
+    struct Due { double beat; int track, step; u8 from; float vel = 1; i8 up = 0, oct = 0; };  // from: 0 the pattern, 1 the drop's, 2 and 3 a riff's
 
     static constexpr int kBuilders = 4;
     void block(St& out);
@@ -132,6 +135,10 @@ private:
     Queue<Cue, 1024> cues_;
     std::atomic<bool> gun_{false};
     std::atomic<int> gunSteps_{4};
+    std::atomic<int> riff_[kRiffs] = {};                 // the levels of the player's band
+    std::atomic<int> gunVoices_{0}, gunEcho_{0}, gunLong_{0}, gunDeep_{0};
+    int riffHad_[kRiffs];                                // as the sound thread last knew them, and the beat each last grew
+    double riffFrom_[kRiffs] = {};
     std::atomic<const Song*> shown_{nullptr};
     std::atomic<float> worst_{0}, load_{0};
 

@@ -119,7 +119,7 @@ void World::phrase(bool second) {
     Director& D = dir;
     const int n = D.phrase++;
     const double t = std::floor(beat + 0.5);
-    float budget = R.budget * (0.62f + 0.13f * float(n)) * (second ? 1.30f : 1.0f) * (setup.level == 0 ? 0.75f : (setup.level == 2 ? 1.25f : 1.0f));
+    float budget = R.budget * (1 + 0.05f * float(setup.record)) * (0.62f + 0.13f * float(n)) * (second ? 1.30f : 1.0f) * (setup.level == 0 ? 0.75f : (setup.level == 2 ? 1.25f : 1.0f));
     budget *= 1 + 0.18f * float(setup.stage);
     if (players > 1) budget *= 1.5f;
     const int here = p[0].side, there = here ^ 1;
@@ -127,10 +127,10 @@ void World::phrase(bool second) {
 
     if (setup.record == 0 && !second && setup.mode != Mode::After && setup.stage == 0) {  // the first minutes: one new thing at a time
         switch (n) {
-            case 0: later(t, Foe::Tick, 7, 0), later(t + 8, Foe::Tick, 9, 0); return;
-            case 1: melody(0, 0, 8, t + 2), later(t + 8, Foe::Tick, 8, 0); return;
-            case 2: later(t, Foe::Tick, 14, 1), later(t + 4, Foe::Hat, 3, 1), later(t + 4, Foe::Tick, 6, 0); return;
-            case 3: melody(1, 1, 8, t + 2), later(t + 2, Foe::Kick, 2, 0), later(t + 8, Foe::Tick, 10, 0); return;
+            case 0: later(t, Foe::Tick, 9, here), later(t + 4, Foe::Tick, 9, here), later(t + 8, Foe::Tick, 12, here); return;
+            case 1: melody(here, 0, 8, t + 2), later(t + 4, Foe::Tick, 10, here), later(t + 8, Foe::Tick, 10, here); return;
+            case 2: later(t, Foe::Tick, 16, there), later(t + 4, Foe::Hat, 3, there), later(t + 4, Foe::Tick, 10, here); return;
+            case 3: melody(there, 1, 8, t + 2), later(t + 2, Foe::Kick, 2, here), later(t + 8, Foe::Tick, 12, here); return;
             default: break;
         }
     }
@@ -243,11 +243,13 @@ void World::stepDirector() {
             break;
         }
         case Phase::Pick1:
-            if (beat >= phaseEnd) phaseTo(Phase::Part2);
+        case Phase::Pick2: {  // the calm: until everybody has their cut, then on with it at a bar line, not at once
+            bool all = beat - start >= 8;
+            for (int i = 0; i < players; ++i) all = all && (chosen[i] || !p[i].here || p[i].down);
+            if (all && phaseEnd > 1e11) phaseEnd = std::floor(beat / 4 + 1e-9) * 4 + (beat - std::floor(beat / 4) * 4 > 2.5 ? 8 : 4);
+            if (beat >= phaseEnd) phaseTo(phase == Phase::Pick1 ? Phase::Part2 : Phase::BossIn);
             break;
-        case Phase::Pick2:
-            if (beat >= phaseEnd) phaseTo(Phase::BossIn);
-            break;
+        }
         case Phase::BossIn:
             if (beat >= phaseEnd) phaseTo(Phase::Boss);
             break;

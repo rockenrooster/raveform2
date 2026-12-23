@@ -7,6 +7,19 @@ layout(location = 2) flat in vec4 vMisc;
 layout(location = 3) in vec3 vPos;
 layout(location = 4) in float vB;
 layout(location = 0) out vec4 oCol;
+float slab(vec2 p, vec2 h) { vec2 d = abs(p) - h; return max(d.x, d.y); }
+// A quaver, or two under one bar: how far outside its shape.
+float quaver(vec2 q, float two) {
+    vec2 a = q - vec2(mix(-0.12, -0.46, two), -0.50);
+    float d = (length(vec2(a.x * 0.94 + a.y * 0.34, a.y * 0.94 - a.x * 0.34) * vec2(3.0, 4.2)) - 1.0) * 0.25;
+    float sx = mix(0.15, -0.19, two);
+    d = min(d, slab(q - vec2(sx, 0.10), vec2(0.060, 0.60)));
+    vec2 f = q - vec2(sx, 0.70);
+    float flag = slab(vec2(f.x - 0.18, f.y + 0.95 * f.x + 0.10), vec2(0.20, 0.13)), bar = slab(vec2(f.x - 0.36, f.y - 0.10 * f.x + 0.10), vec2(0.42, 0.12));
+    vec2 g = a - vec2(0.72, 0.07);
+    float second = min((length(vec2(g.x * 0.94 + g.y * 0.34, g.y * 0.94 - g.x * 0.34) * vec2(3.0, 4.2)) - 1.0) * 0.25, slab(q - vec2(0.53, 0.17), vec2(0.060, 0.60)));
+    return min(d, mix(flag, min(bar, second), two));
+}
 void main() {
     float b = vMisc.x < 9.5 ? vB : sideB(vPos.xz);  // only what lies on the floor can straddle the border
     float here = vMisc.w > 1.5 ? 1.0 : (vMisc.w > 0.5 ? b : 1.0 - b);
@@ -33,6 +46,11 @@ void main() {
         float d = abs(vQ.x) + abs(vQ.y);
         a = smoothstep(0.62, 0.52, d) + exp(-d * 4.0) * 0.35;
         hot = smoothstep(0.34, 0.20, d);
+    } else if (k == 5) {          // a note to gather; z: 1 for two under a bar
+        float d = quaver(vQ * 1.12, step(0.5, z));
+        a = smoothstep(0.03, -0.03, d) + exp(-max(d, 0.0) * 7.0) * 0.30 * sat(1.0 - r);
+        hot = smoothstep(-0.01, -0.09, d) * 0.7;
+        dark = smoothstep(0.13, 0.05, d) * (1.0 - smoothstep(0.03, -0.03, d)) * 0.8;
     } else if (k == 10) {         // on the floor: a ring that spreads, z its thickness
         a = smoothstep(z, 0.0, abs(r - (1.0 - z))) + smoothstep(1.0 - z, 0.2, r) * 0.0;
         a += smoothstep(1.0, 0.0, abs(r - (1.0 - z)) * 4.0) * 0.18 * step(r, 1.0);

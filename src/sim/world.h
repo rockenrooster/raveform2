@@ -82,6 +82,22 @@ struct Pickup {
     V2 pos;
     float t = 0;
 };
+struct Loot {                // a note the fallen leave: worth `v` toward the next cut
+    bool on = false;
+    u8 v = 1;
+    V2 pos, vel;
+    float t = 0;
+};
+struct Trio {                // three cuts on the record round a player, wherever the fight is: stay in one for two beats to take it
+    bool open = false;
+    double from = 0, to = 0;
+    V2 at[3];
+    float hold[3] = {};
+};
+constexpr float kOrbR = 1.75f, kOrbHold = 2.0f;
+// How many cuts a set carries when it comes to a record (0..9): measured with the bots.
+constexpr int cutsBy(int record) { return record <= 0 ? 0 : (record < 3 ? 1 + 7 * record : 8 + 4 * record); }
+
 struct Whirl { bool on = false; u8 side = 0; V2 pos; float t = 0; int lv = 1; int bursts = 1; };
 
 struct Player {
@@ -114,13 +130,16 @@ struct Player {
     int pastAt = 0;
     int lv(Cut c) const { return cut[int(c)]; }
     int steps = 2;           // shots a beat just now (the band plays the same ones)
+    float xp = 0;            // notes gathered toward the next cut
+    int level = 0, owed = 0; // cuts earned; those still to be offered
+    float need() const { return 34.0f + 7.0f * float(level); }
     int mult() const { return 1 + int(hype * 9.0001f); }
 };
 
 enum class Ev : u8 {
     Shoot, Brush, Hit, Kill, Pop, Bullet, Play, Ahead, Spawn, Flip, Mix, FlipDeny, Hurt, Shielded, Down, RewindUse, Cell, HypeFull, BuildStart, DropStart, DropEnd, Blast,
     BlastWarn, Beam, BeamWarn, Ring, Laser, Zap, Toss, Dash, Teleport, Phase, Cue, Pickup, BossIn, BossPart, BossPhase, BossHurt, BossDead, Clear, Choice, Taken, Slam, Mute, SideFlood, Shard,
-    Over, Revive, Together, Land, Count
+    Over, Revive, Together, Land, Loot, Level, Crowd, Count
 };
 enum class Why : u8 { Body, Bullet, Beam, Blast, Ring, Boss, Flood, Count };  // what hurt a player
 struct Event {
@@ -192,7 +211,7 @@ struct Setup {
 // first game: the owner's rule). All on the song's grid: sixteenths, triplets, thirty-seconds.
 constexpr int kThumbSteps[4] = {4, 6, 8, 12}, kAutoSteps[4] = {2, 4, 6, 8};
 
-constexpr int kMaxEnemies = 360, kMaxShots = 512, kMaxBullets = 720, kMaxBeams = 40, kMaxBlasts = 48, kMaxRings = 24;
+constexpr int kMaxEnemies = 360, kMaxShots = 512, kMaxBullets = 720, kMaxBeams = 40, kMaxBlasts = 48, kMaxRings = 24, kMaxLoot = 224;
 
 struct World {
     // ---- state (copied whole for a rewind) ----
@@ -218,6 +237,8 @@ struct World {
     Ring ring[kMaxRings];
     Pickup pick[8];
     Whirl whirl[4];
+    Loot loot[kMaxLoot];
+    Trio trio[kPlayers];
     Boss boss;
     Director dir;
     int offer[kPlayers][3];        // cuts on the table
@@ -277,7 +298,12 @@ struct World {
     void stepHazards();
     void stepDirector();
     void phaseTo(Phase ph);
-    void offerCuts();
+    void deal(int i);                          // three cuts onto a player's table
+    void openTrio(int i, float beats);
+    void pack(Player& to, int cuts, u64 seed);  // as somebody who came here record by record
+    void stepTrio(int i);
+    void spill(V2 at, int value);
+    void stepLoot();
     void take(int i, int cut);
     void clearAll(bool reward);
     void addHype(int i, float v);
@@ -302,6 +328,8 @@ struct Bot {                       // plays by itself: tests, the title's demons
     Rng rng{77};
     V2 way;
     float think = 0, react = 0;
+    double trioSeen = -1;          // the three cuts it is thinking about, and the one it wants
+    int pref = 0;
     In play(const World& w, int who);
 };
 

@@ -10,6 +10,7 @@
 
 #include "audio/shots.h"
 #include "audio/voice.h"
+#include "core/band.h"
 
 namespace rv::snd {
 
@@ -34,6 +35,7 @@ struct Part {
     int notes = 4;              // of a chord
     const char* pat = "";
     const char* pat4 = nullptr; // another pattern for the drop
+    int riff = -1;              // one of the player's own band (kRiffs): it plays while the ship carries its cut
 };
 
 struct Step {
@@ -58,6 +60,7 @@ struct Song {
     const char* hook = "";      // the melody, for the swarm's melody waves
     float hallSec = 2.6f;
 };
+
 constexpr int kSongs = 11;      // 0 the title's, 1..10 the records'
 const Song& song(int i);
 

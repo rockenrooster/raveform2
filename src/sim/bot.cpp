@@ -7,9 +7,14 @@ In Bot::play(const World& w, int who) {
     In in;
     const Player& q = w.p[who];
     if (!q.here || q.down) return in;
+    const Trio& T = w.trio[who];
+    if (T.open && T.from != trioSeen) {  // which one? (any of them, the weapon's a little rather)
+        trioSeen = T.from, pref = rng.i(3);
+        while (w.offer[who][pref] < 0) pref = (pref + 1) % 3;
+    }
     if (w.phase == Phase::Pick1 || w.phase == Phase::Pick2) {
-        if (!w.chosen[who] && w.beat - w.start > 3) in.pick = i8(rng.i(3));
-        in.move = norm(V2{0, 6} - q.pos) * (len(V2{0, 6} - q.pos) > 1 ? 0.6f : 0.0f);
+        const V2 to = (T.open ? T.at[pref] : V2{0, 6}) - q.pos;
+        in.move = len(to) > 0.5f ? norm(to) * minv(1.0f, len(to) * 0.6f) : V2{};
         return in;
     }
     think -= kDt;
@@ -97,6 +102,15 @@ In Bot::play(const World& w, int who) {
             }
             for (const Pickup& c : w.pick)
                 if (c.on) cost += len(c.pos - at) * 0.10f;
+            if (T.open && w.beat > T.from + 0.5) {
+                const float now = len(T.at[pref] - q.pos), then = len(T.at[pref] - (q.pos + d * 1.6f));
+                cost += now < kOrbR * 0.8f ? (k == 16 ? -2.5f : then * 1.2f) : (then - now) * 0.75f;
+            } else {
+                float n2 = 90;  // notes lying near
+                for (const Loot& c : w.loot)
+                    if (c.on) n2 = minv(n2, len2(c.pos - at));
+                cost += std::sqrt(n2) * 0.05f;
+            }
             if (w.players > 1 && w.p[who ^ 1].here && w.p[who ^ 1].down) cost += minv(len(w.p[who ^ 1].pos - at), 12.0f) * 0.45f;
             if (k < 16) cost -= dot(d, way) * 0.12f;
             else cost += 0.15f, stay = cost;

@@ -163,6 +163,7 @@ void Engine::load(int n) {
         };
         make(t.p->pat, t.steps, t.at);
         make(t.p->pat4 ? t.p->pat4 : t.p->pat, t.steps4, t.at4);
+        for (int k = 0; k < 2 && t.p->riff >= 0; ++k) make(kRiff[t.p->riff].pat[k + 1], t.up[k], t.upAt[k]);
         t.gain = dbGain(kRoleDb[int(t.p->role)] + t.p->db + partTrim(n, int(i)));
         t.cho.init();
     }
@@ -232,7 +233,7 @@ void Engine::playStep(int ti, const Step& s, double beat, bool four, float rest)
     Track& t = parts_[size_t(ti)];
     const Part& p = *t.p;
     const float spb = 60 / song_->bpm;
-    const float held = rest > 0 ? rest * spb : (s.len > 1 ? float(s.len) : p.gate) * spb * 0.25f;
+    const float held = rest > 0 ? rest * spb : (s.len > 1 ? float(s.len) : p.gate * (p.role == Role::Gun ? 1 + 0.8f * float(gunLong_.load(std::memory_order_relaxed)) : 1.0f)) * spb * 0.25f;
     const int off = int(maxv(beat - beat_, 0.0) / perBlock_ * kBlock);
     const float acc = s.vel;
     (void)four;
@@ -346,8 +347,20 @@ void Engine::sixteenth(i64 n) {
             for (i64 k2 = i64(std::ceil(b * shots - 1e-6)); double(k2) < (b + 0.25) * shots - 1e-6; ++k2) {
                 const int next = gunStep_++ % m;
                 const float loud = k2 % shots == 0 ? 1.25f : (shots > 4 ? 0.62f : 0.80f);
-                if (dues_ < 256) due_[dues_++] = {double(k2) / shots + (shots == 4 ? double(sw) : 0.0), i, next, four, loud};
+                const double when = double(k2) / shots + (shots == 4 ? double(sw) : 0.0);
+                for (int h = 0; h <= gunVoices_.load(std::memory_order_relaxed) && dues_ < 256; ++h) due_[dues_++] = {when, i, next, u8(four), loud * (h ? 0.55f : 1.0f), i8(h == 3 ? 4 : h)};
+                if (const int deep = gunDeep_.load(std::memory_order_relaxed); deep && dues_ < 256) due_[dues_++] = {when, i, next, u8(four), loud * (0.45f + 0.15f * float(deep)), 0, -1};
             }
+            continue;
+        }
+        if (p.riff >= 0) {  // the player's band: as long as the ship carries the cut
+            const int l = riff_[p.riff].load(std::memory_order_relaxed), had = riffHad_[p.riff];
+            if (l != had) riffFrom_[p.riff] = had >= 0 && l > had ? b : -99, riffHad_[p.riff] = l;
+            if (l <= 0 || !(p.side == 2 || lv_ == 4 || p.side == side_)) continue;  // (also in a break: there it stands alone over the chords)
+            if (building && dropAt_ - b <= 1.01) continue;
+            const auto& ra = l == 1 ? t.at : t.upAt[minv(l, 3) - 2];
+            const int rs = ra[size_t(((n % i64(ra.size())) + i64(ra.size())) % i64(ra.size()))];
+            if (rs >= 0 && dues_ < 256) due_[dues_++] = {b + double(sw), i, rs, u8(l == 1 ? 0 : minv(l, 3)), 1 + 1.2f * sat(1 - float(b - riffFrom_[p.riff]) / 8)};  // a new one steps forward for two bars
             continue;
         }
         const int si = at[size_t(k)];
@@ -358,7 +371,7 @@ void Engine::sixteenth(i64 n) {
         if (building && (p.role == Role::Kick || p.role == Role::Bass) && dropAt_ - b <= maxv(1.0, (dropAt_ - buildFrom_) * 0.5)) continue;
         if (building && dropAt_ - b <= 1.01 && p.role != Role::Pad) continue;
         if (fill && (p.role == Role::Kick)) continue;
-        if (dues_ < 256) due_[dues_++] = {b + double(sw), i, si, four};
+        if (dues_ < 256) due_[dues_++] = {b + double(sw), i, si, u8(four)};
     }
     if ((n & 3) == 0) tell(Role::Fx, side_, 0, 1, 0, b);  // the beat itself
 }
@@ -375,6 +388,7 @@ void Engine::run(const Cmd& c) {
             rolling_ = true;
             fade_ = 1, fadeStep_ = 0;
             gunStep_ = 0;
+            for (int& had : riffHad_) had = -1;
             for (int s = 0; s < 2; ++s) {
                 const float g = s == side_ || lv_ == 4 ? 1.0f : 0.0f, all[3] = {g, g, g};
                 iso_[s].set(all);
@@ -414,7 +428,7 @@ void Engine::run(const Cmd& c) {
                 else m -= 2;
             }
             if (c.op == OpNeedle) {
-                if (dues_ < 256 && c.t > beat_ + perBlock_) due_[dues_++] = {c.t, -2 - m, int(c.c * 100) * 256 + int((c.b * 0.5f + 0.5f) * 255), false};
+                if (dues_ < 256 && c.t > beat_ + perBlock_) due_[dues_++] = {c.t, -2 - m, int(c.c * 100) * 256 + int((c.b * 0.5f + 0.5f) * 255), 0};
                 else swarm(float(m), c.c, c.b);
             } else {
                 swarm(float(m + 12), c.b, c.c);
@@ -475,9 +489,9 @@ void Engine::block(St& out) {
                 if (d.track <= -2) swarm(float(-2 - d.track), float(d.step / 256) * 0.01f, float(d.step % 256) / 127.5f - 1), tell(Role::Needle, side_, -2 - d.track, 1, 0.2f, d.beat);
                 else {
                     const Track& t = parts_[size_t(d.track)];
-                    Step st = (d.four ? t.steps4 : t.steps)[size_t(d.step)];
-                    st.vel *= d.vel;
-                    playStep(d.track, st, d.beat, d.four, 0);
+                    Step st = (d.from >= 2 ? t.up[d.from - 2] : (d.from ? t.steps4 : t.steps))[size_t(d.step)];
+                    st.vel *= d.vel, st.note = i8(st.note + d.up), st.oct = i8(st.oct + d.oct);
+                    playStep(d.track, st, d.beat, d.from == 1, 0);
                 }
             } else {
                 ++i;
@@ -530,12 +544,13 @@ void Engine::block(St& out) {
         float g = t.gain * (1 - p.duck * dip) * (p.role == Role::Gun ? volFx_ : volMu_) * fade_;
         if (lv_ == 4 && (p.role == Role::Kick || p.role == Role::Bass)) g *= 1.22f;  // two bands at once stand on a wider floor
         St& bus = p.side == 2 || p.role == Role::Gun ? shared : side[p.side];
+        const float echo = p.role == Role::Gun ? 1 + 0.9f * float(gunEcho_.load(std::memory_order_relaxed)) : 1.0f;
         for (int i = 0; i < kBlock; ++i) {
             const float l = t.buf.l[i] * g, r = t.buf.r[i] * g;
             bus.l[i] += l, bus.r[i] += r;
             sHall.l[i] += l * p.hall, sHall.r[i] += r * p.hall;
             sRoom.l[i] += l * p.room, sRoom.r[i] += r * p.room;
-            sEcho.l[i] += l * p.echo, sEcho.r[i] += r * p.echo;
+            sEcho.l[i] += l * p.echo * echo, sEcho.r[i] += r * p.echo * echo;
         }
     }
     {
