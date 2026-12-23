@@ -1,0 +1,17 @@
+#version 450
+// Puts back the small eddies the grid smooths away, and writes how much the flow piles up (its divergence).
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(set = 0, binding = 10, rg16f) uniform readonly image2D iVel;
+layout(set = 0, binding = 11, r16f) uniform readonly image2D iCurl;
+layout(set = 0, binding = 12, rg16f) uniform writeonly image2D iOut;
+layout(push_constant) uniform PC { float uDt; float uEps; };
+void main() {
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy), n = imageSize(iVel) - 1;
+    float l = abs(imageLoad(iCurl, max(p - ivec2(1, 0), ivec2(0))).r), r = abs(imageLoad(iCurl, min(p + ivec2(1, 0), n)).r);
+    float d = abs(imageLoad(iCurl, max(p - ivec2(0, 1), ivec2(0))).r), u = abs(imageLoad(iCurl, min(p + ivec2(0, 1), n)).r);
+    float c = imageLoad(iCurl, p).r;
+    vec2 g = vec2(r - l, u - d);
+    g *= inversesqrt(max(dot(g, g), 1e-5));
+    vec2 f = vec2(g.y, -g.x) * c * uEps;
+    imageStore(iOut, p, vec4(clamp(imageLoad(iVel, p).rg + f * uDt, vec2(-60.0), vec2(60.0)), 0.0, 0.0));
+}

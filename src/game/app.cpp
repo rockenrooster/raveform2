@@ -1,0 +1,315 @@
+#include "game/app.h"
+
+#include <algorithm>
+#include <cstdio>
+#include <cstring>
+
+#include "build_stamp.h"
+#include "core/png.h"
+#include "game/platform.h"
+
+extern "C" {
+extern const unsigned char rv_models[], rv_models_end[], rv_font[], rv_font_end[];
+}
+
+namespace rv {
+
+int App::run(int argc, char** argv) {
+    if (!parseArgs(argc, argv, args_)) return 2;
+    begun_ = nowSeconds();
+    RV_LOG("RAVEFORM 2 %s (%s, %s), scene %s", RV_VERSION, RV_COMMIT, RV_DATE, args_.scene);
+    windowed_ = !args_.offscreen;
+    if (!start()) {
+        RV_ERR("start-up failed");
+        return 1;
+    }
+    while (running_) frame();
+    finish();
+    return code_;
+}
+
+bool App::start() {
+    if (!readModels(rv_models, size_t(rv_models_end - rv_models), models_)) return false;
+    if (!readFont(rv_font, size_t(rv_font_end - rv_font), font_)) return false;
+    SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
+    SDL_SetHint(SDL_HINT_ANDROID_TRAP_BACK_BUTTON, "1");
+    SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "0");
+    SDL_SetHint(SDL_HINT_MOUSE_TOUCH_EVENTS, "0");
+    SDL_SetHint(SDL_HINT_APP_NAME, "RAVEFORM 2");
+    if (windowed_) {
+        if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS | SDL_INIT_GAMEPAD)) {
+            RV_ERR("SDL: %s", SDL_GetError());
+            return false;
+        }
+        win_ = platform::android() ? SDL_CreateWindow("RAVEFORM 2", 0, 0, SDL_WINDOW_VULKAN | SDL_WINDOW_FULLSCREEN | SDL_WINDOW_HIGH_PIXEL_DENSITY)
+                                   : SDL_CreateWindow("RAVEFORM 2", args_.w * 2 / 3, args_.h * 2 / 3, SDL_WINDOW_VULKAN | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY);
+        if (!win_) {
+            RV_ERR("window: %s", SDL_GetError());
+            return false;
+        }
+        platform::init(win_);
+        SDL_AddEventWatch(watch, this);
+    }
+    if (const int n = platform::pinToFastCores()) RV_LOG("cpu: the main thread runs on the %d fast cores", n);
+    static char cache[600];
+    platform::dataPath("pipelines.bin", cache, sizeof cache);
+    gpu::Init gi;
+    gi.window = win_;
+    gi.width = args_.w, gi.height = args_.h;
+    gi.validation = args_.validate;
+    gi.cachePath = cache;
+    if (!gpu::init(gi)) return false;
+    gpu::takeResized();  // (the first size is not a change)
+    if (windowed_) platform::surfaceHeld();
+    geometry();
+    // Which effects: asked for, else by the kind of machine (the game may change it later).
+    int tier = args_.tier;
+    if (tier < 0) tier = gpu::caps().mobile ? 1 : 3;
+    pic_.d.init();
+    const double t0 = nowSeconds();
+    if (!render_.init(Tier::of(tier), models_, font_.px.data(), FontPack::kSize, FontPack::kSize)) return false;
+    gpu::savePipelineCache();
+    RV_LOG("lacquer: ready in %.0f ms", (nowSeconds() - t0) * 1000);
+    const bool look = !std::strcmp(args_.scene, "look") || !std::strcmp(args_.scene, "low") || !std::strcmp(args_.scene, "sheet");
+    content_ = look ? makeLook() : makeGame();
+    if (!content_->init(args_, env_, models_, font_)) return false;
+    if (windowed_ && !args_.noAudio) openSound();
+    last_ = nowSeconds();
+    return true;
+}
+
+void App::openSound() {
+    if (!SDL_InitSubSystem(SDL_INIT_AUDIO)) return;
+    SDL_AudioSpec spec{SDL_AUDIO_F32, 2, 48000};
+    sound_ = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, fill, this);
+    if (!sound_) {
+        RV_WARN("sound: %s", SDL_GetError());
+        return;
+    }
+    SDL_AudioSpec dev{};
+    int frames = 0;
+    SDL_GetAudioDeviceFormat(SDL_GetAudioStreamDevice(sound_), &dev, &frames);
+    const float buf = dev.freq > 0 ? float(frames) / float(dev.freq) : 0.01f;
+    RV_LOG("sound: %d Hz, %d frames a buffer", dev.freq, frames);
+    content_->latency(buf * 2 + 0.012f);
+    SDL_ResumeAudioStreamDevice(sound_);
+}
+
+void SDLCALL App::fill(void* self, SDL_AudioStream* s, int more, int) {
+    App* a = static_cast<App*>(self);
+    int frames = more / 8;
+    while (frames > 0) {
+        const int n = minv(frames, 4096);
+        a->content_->mix(a->buf_, n);
+        if (a->args_.silent) std::memset(a->buf_, 0, size_t(n) * 8);
+        SDL_PutAudioStreamData(s, a->buf_, n * 8);
+        frames -= n;
+    }
+}
+
+void App::geometry() {
+    env_.w = int(gpu::width()), env_.h = int(gpu::height());
+    env_.touch = platform::android();
+    env_.hz = platform::refreshRate(win_);
+    env_.dp = float(minv(env_.w, env_.h)) / 411.0f;
+    env_.left = env_.right = env_.top = env_.bottom = 0;
+    if (win_) {
+        int ww = 1, wh = 1;
+        SDL_GetWindowSize(win_, &ww, &wh);
+        winScaleX_ = float(env_.w) / float(maxv(ww, 1)), winScaleY_ = float(env_.h) / float(maxv(wh, 1));
+        if (platform::android()) {
+            const float s = SDL_GetDisplayContentScale(SDL_GetDisplayForWindow(win_));
+            if (s > 0.5f) env_.dp = s;
+            SDL_Rect r;
+            if (SDL_GetWindowSafeArea(win_, &r)) {
+                env_.left = float(r.x) * winScaleX_, env_.top = float(r.y) * winScaleY_;
+                env_.right = float(ww - r.x - r.w) * winScaleX_, env_.bottom = float(wh - r.y - r.h) * winScaleY_;
+            }
+        }
+    }
+    RV_LOG("screen: %dx%d, %.2f px a dp, unsafe %.0f %.0f %.0f %.0f, %.0f Hz", env_.w, env_.h, double(env_.dp), double(env_.left), double(env_.right), double(env_.top),
+           double(env_.bottom), double(env_.hz));
+}
+
+bool SDLCALL App::watch(void* self, SDL_Event* e) {
+    App* a = static_cast<App*>(self);
+    if (e->type == SDL_EVENT_WILL_ENTER_BACKGROUND && !a->away_) {
+        a->away_ = true;
+        if (a->content_) a->content_->background(true);
+        if (a->sound_) SDL_PauseAudioStreamDevice(a->sound_);
+        gpu::releaseSurface();
+        platform::surfaceReleased();
+        RV_LOG("life: background");
+    } else if (e->type == SDL_EVENT_DID_ENTER_FOREGROUND && a->away_) {
+        a->away_ = false;
+        platform::surfaceHeld();
+        platform::pinToFastCores();  // Android forgets it
+        if (a->sound_) SDL_ResumeAudioStreamDevice(a->sound_);
+        if (a->content_) a->content_->background(false);
+        a->last_ = nowSeconds();
+        RV_LOG("life: foreground");
+    }
+    return true;
+}
+
+void App::event(const SDL_Event& e) {
+    Input i;
+    switch (e.type) {
+        case SDL_EVENT_QUIT: running_ = false; return;
+        case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
+        case SDL_EVENT_WINDOW_SAFE_AREA_CHANGED:
+            geometry();
+            content_->resize(env_);
+            return;
+        case SDL_EVENT_FINGER_DOWN:
+        case SDL_EVENT_FINGER_MOTION:
+        case SDL_EVENT_FINGER_UP:
+        case SDL_EVENT_FINGER_CANCELED:
+            i.type = e.type == SDL_EVENT_FINGER_DOWN ? Input::Down : (e.type == SDL_EVENT_FINGER_MOTION ? Input::Move : Input::Up);
+            i.id = i64(e.tfinger.fingerID);
+            i.x = e.tfinger.x * float(env_.w), i.y = e.tfinger.y * float(env_.h);
+            content_->input(i);
+            return;
+        case SDL_EVENT_MOUSE_BUTTON_DOWN:
+        case SDL_EVENT_MOUSE_BUTTON_UP:
+            if (e.button.which == SDL_TOUCH_MOUSEID) return;
+            i.type = e.type == SDL_EVENT_MOUSE_BUTTON_DOWN ? Input::Down : Input::Up;
+            i.id = -int(e.button.button);
+            i.x = e.button.x * winScaleX_, i.y = e.button.y * winScaleY_;
+            content_->input(i);
+            return;
+        case SDL_EVENT_MOUSE_MOTION:
+            if (e.motion.which == SDL_TOUCH_MOUSEID) return;
+            i.type = Input::Mouse, i.id = -1;
+            i.x = e.motion.x * winScaleX_, i.y = e.motion.y * winScaleY_;
+            content_->input(i);
+            return;
+        case SDL_EVENT_KEY_DOWN:
+        case SDL_EVENT_KEY_UP:
+            if (e.key.repeat) return;
+            i.type = e.type == SDL_EVENT_KEY_DOWN ? Input::Key : Input::KeyUp;
+            i.key = int(e.key.key);
+            content_->input(i);
+            return;
+        case SDL_EVENT_GAMEPAD_ADDED:
+            if (!pad_) pad_ = SDL_OpenGamepad(e.gdevice.which);
+            return;
+        case SDL_EVENT_GAMEPAD_REMOVED:
+            if (pad_ && SDL_GetGamepadID(pad_) == e.gdevice.which) SDL_CloseGamepad(pad_), pad_ = nullptr;
+            return;
+        case SDL_EVENT_GAMEPAD_AXIS_MOTION:
+            i.type = Input::PadAxis, i.key = e.gaxis.axis, i.v = float(e.gaxis.value) / 32767.0f;
+            content_->input(i);
+            return;
+        case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
+        case SDL_EVENT_GAMEPAD_BUTTON_UP:
+            i.type = e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN ? Input::PadDown : Input::PadUp, i.key = e.gbutton.button;
+            content_->input(i);
+            return;
+        default: return;
+    }
+}
+
+void App::frame() {
+    const double t0 = nowSeconds(), cpu0 = threadCpuSeconds();
+    if (windowed_) {
+        SDL_Event e;
+        while (SDL_PollEvent(&e)) event(e);
+        if (away_) {
+            SDL_Delay(20);
+            return;
+        }
+    }
+    float dt = args_.fixed ? 1.0f / 60 : float(clampv(t0 - last_, 0.0, 0.1));
+    dt *= args_.speed;
+    last_ = t0;
+    if (const int t = content_->wantTier(); t >= 0 && t != render_.tier().level) render_.setTier(Tier::of(t));
+    if (content_->wantCalm()) render_.calm();
+    pic_.d.clear();
+    pic_.post = Post{};
+    pic_.ground = Ground{};
+    content_->frame(dt, pic_);
+    ++frame_;
+    const bool want = args_.shot[0] && (frame_ == args_.frames || (args_.strip > 1 && (args_.frames - frame_) % args_.stripStep == 0 &&
+                                                                   (args_.frames - frame_) / args_.stripStep < args_.strip));
+    if (want) gpu::wantCapture();
+    const bool drawn = render_.render(pic_.f, pic_.d, pic_.post, pic_.ground);
+    if (!drawn) SDL_Delay(8);
+    if (want) picture();
+    if (gpu::width() != u32(env_.w) || gpu::height() != u32(env_.h)) {
+        geometry();
+        content_->resize(env_);
+    }
+    measure(t0, cpu0, 0);
+    if (args_.frames && frame_ >= args_.frames) running_ = false;
+    if (content_->done()) running_ = false;
+}
+
+void App::picture() {
+    px_.resize(size_t(env_.w) * size_t(env_.h) * 4);
+    if (!gpu::capture(px_.data())) return;
+    char name[320], path[600];
+    if (frame_ == args_.frames) std::snprintf(name, sizeof name, "%s", args_.shot);
+    else std::snprintf(name, sizeof name, "%.*s_%d.png", int(std::strlen(args_.shot)) - 4, args_.shot, args_.strip - 1 - (args_.frames - frame_) / args_.stripStep);
+    platform::outputPath(name, path, sizeof path);
+    if (writePng(path, px_.data(), env_.w, env_.h)) RV_LOG("picture: %s", path);
+}
+
+void App::measure(double t0, double cpu0, float) {
+    if (args_.seconds <= 0) return;
+    const double now = nowSeconds();
+    if (measureFrom_ == 0) {
+        if (now - begun_ > 4.0) measureFrom_ = now;  // warm up first
+        return;
+    }
+    ms_.push_back(float((now - t0) * 1000));
+    cpu_.push_back(float((threadCpuSeconds() - cpu0) * 1000));
+    const gpu::Timing* t;
+    gpuN_ = minv(gpu::timings(&t), 16);
+    for (int i = 0; i < gpuN_; ++i) gpu_[i].push_back(t[i].ms), gpuName_[i] = t[i].name;
+    if (now - measureFrom_ < double(args_.seconds)) return;
+    auto pct = [](std::vector<float>& v, float p) {
+        std::sort(v.begin(), v.end());
+        return v.empty() ? 0.0f : v[size_t(p * float(v.size() - 1))];
+    };
+    char line[1024];
+    int o = 0;
+    float sum = 0;
+    for (int i = 0; i < gpuN_; ++i) {
+        const float p = pct(gpu_[i], 0.5f);
+        sum += p;
+        o += std::snprintf(line + o, sizeof line - size_t(o), "\"%s\":%.2f,", gpuName_[i], double(p));
+    }
+    int late = 0;
+    for (float m : ms_) late += m > 1500.0f / env_.hz;
+    const double fps = double(ms_.size()) / (now - measureFrom_);
+    RV_LOG("RVBENCH {\"scene\":\"%s\",\"tier\":%d,\"size\":\"%dx%d\",\"display\":\"%dx%d\",\"fps\":%.1f,\"hz\":%.0f,\"frame_ms\":[%.2f,%.2f,%.2f],\"late\":%d,\"frames\":%zu,"
+           "\"cpu_ms\":[%.2f,%.2f],%s\"gpu_ms\":%.2f,\"triangles\":%d}",
+           args_.scene, render_.tier().level, render_.sceneW(), render_.sceneH(), env_.w, env_.h, fps, double(env_.hz), double(pct(ms_, 0.5f)), double(pct(ms_, 0.95f)),
+           double(pct(ms_, 1.0f)), late, ms_.size(), double(pct(cpu_, 0.5f)), double(pct(cpu_, 0.95f)), line, double(sum), render_.triangles());
+    running_ = false;
+}
+
+void App::finish() {
+    if (sound_) SDL_DestroyAudioStream(sound_);
+    if (windowed_) SDL_RemoveEventWatch(watch, this);
+    if (!windowed_) {
+        const gpu::Timing* t;
+        const int n = gpu::timings(&t);
+        char line[512];
+        int o = 0;
+        float sum = 0;
+        for (int i = 0; i < n; ++i) sum += t[i].ms, o += std::snprintf(line + o, sizeof line - size_t(o), "%s %.2f  ", t[i].name, double(t[i].ms));
+        RV_LOG("gpu: %s= %.2f ms; %d triangles", line, double(sum), render_.triangles());
+    }
+    delete content_;
+    render_.close();
+    gpu::shutdown();
+    platform::surfaceReleased();
+    if (gpu::validationErrors()) RV_ERR("%d validation messages", gpu::validationErrors()), code_ = 3;
+    if (win_) SDL_DestroyWindow(win_);
+    SDL_Quit();
+    RV_LOG("exit %d after %d frames", code_, frame_);
+}
+
+}  // namespace rv

@@ -1,0 +1,59 @@
+#pragma once
+// Who and what there is: enemies, cuts, the shape of a record. The rules are in docs/DESIGN.md; numbers live here.
+#include "core/math.h"
+
+namespace rv::sim {
+
+constexpr int kTick = 120;                     // steps a second
+constexpr float kDt = 1.0f / kTick;
+constexpr float kDisc = 26.0f, kEdge = 25.2f;  // the record; how far the ship may go
+constexpr float kSpindle = 0.95f;
+constexpr int kRecords = 10;
+constexpr int kPlayers = 2;
+
+enum class Foe : u8 {
+    Tick, Note, Kick, Hat, Snare, Wobble, Wob2, Echo, Chord, Loop, Siren, Clap, Sub, Glitch, ArpHead, ArpBody, Peak, Drone, Phaser, Stereo, Mute,
+    Count
+};
+constexpr int kFoes = int(Foe::Count);
+struct FoeDef {
+    const char* name;
+    float r, hp, speed;   // metres, shots of the first weapon, metres a second
+    int score;
+    float hype;           // share of the meter
+    float cost;           // of the director's budget
+    bool plays;           // the needle makes it fire
+};
+extern const FoeDef kFoe[kFoes];
+
+enum class Cut : u8 {
+    Harmony, Sustain, Sequencer, Laser, Delay,           // side A
+    WideBrush, Splash, HeavyInk, Quills, Blot,           // side B
+    Slipmat, Headphones, Crossfade, Backspin, Sidechain, HiHats, Subwoofer, Stereo, Encore, HypeMan, Feedback, Sampler, NeedleRider, Rewind,
+    Count
+};
+constexpr int kCuts = int(Cut::Count);
+struct CutDef {
+    const char* name;
+    const char* what[3];  // what each level gives
+    u8 side;              // 0 A, 1 B, 2 both
+    u8 max;
+    float weight;
+    u32 colA, colB;       // its sleeve
+};
+extern const CutDef kCut[kCuts];
+
+enum class Phase : u8 { LeadIn, Part1, Pick1, Part2, Pick2, BossIn, Boss, RunOut, Over };
+enum class Mode : u8 { Set, Single, After, Listen };
+
+struct RecordDef {
+    const char* boss;
+    float bossHp;
+    Foe cast[8];          // who turns up, the earlier ones first
+    int castN;
+    float budget;         // of a phrase (sixteen beats), at its start
+    float bulletSpeed;    // factor
+};
+extern const RecordDef kRecord[kRecords];
+
+}  // namespace rv::sim

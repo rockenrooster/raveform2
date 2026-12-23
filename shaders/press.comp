@@ -1,0 +1,12 @@
+#version 450
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(set = 0, binding = 10, r16f) uniform readonly image2D iP;
+layout(set = 0, binding = 11, r16f) uniform readonly image2D iDiv;
+layout(set = 0, binding = 12, r16f) uniform writeonly image2D iOut;
+layout(push_constant) uniform PC { float uKeep; };
+void main() {
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy), n = imageSize(iP) - 1;
+    float s = imageLoad(iP, max(p - ivec2(1, 0), ivec2(0))).r + imageLoad(iP, min(p + ivec2(1, 0), n)).r +
+              imageLoad(iP, max(p - ivec2(0, 1), ivec2(0))).r + imageLoad(iP, min(p + ivec2(0, 1), n)).r;
+    imageStore(iOut, p, vec4((s * uKeep - imageLoad(iDiv, p).r) * 0.25));
+}

@@ -1,0 +1,62 @@
+#version 450
+// Every particle, every frame: sparks fall and bounce on the record, dust rides the liquid's flow, confetti flutters.
+#extension GL_GOOGLE_include_directive : require
+#include "common.glsl"
+layout(local_size_x = 64) in;
+struct P { vec4 a; vec4 b; uint col; float size; float kind; float seed; };
+layout(set = 0, binding = 14, std430) buffer Parts { P part[]; };
+layout(set = 0, binding = 2) uniform sampler2D tVel;
+layout(set = 0, binding = 3) uniform sampler2D tRipple;
+layout(set = 0, binding = 4) uniform sampler2D uNoise;
+layout(push_constant) uniform PC { float uDt; float uSuck; float uCount; float uPad; };  // uSuck: a build draws everything to the ship
+void main() {
+    uint i = gl_GlobalInvocationID.x;
+    P p = part[i];
+    if (p.a.w <= 0.0) return;
+    float k = mod(p.kind, 8.0), dt = uDt;
+    vec3 x = p.a.xyz, v = p.b.xyz;
+    p.a.w -= dt;
+    vec2 uv = domainUv(x.xz);
+    float t = uEye.w;
+    if (k < 0.5) {            // spark
+        v *= exp(-dt * 1.7);
+        v.y -= 15.0 * dt;
+        x += v * dt;
+        if (x.y < 0.04 && length(x.xz) < uDisc.x) {
+            x.y = 0.04;
+            v.y = abs(v.y) * 0.42;
+            v.xz *= 0.72;
+        }
+    } else if (k < 1.5) {     // dust: the liquid's flow, thinner higher up, and a slow curl of its own
+        vec2 f = textureLod(tVel, uv, 0.0).rg * exp(-x.y * 0.42);
+        vec4 n = textureLod(uNoise, x.xz * 0.043 + vec2(t * 0.017, p.seed), 0.0);
+        vec3 want = vec3(f.x, 0.0, f.y) * 0.95 + (vec3(n.r, n.g, n.a) - 0.5) * vec3(2.4, 1.1, 2.4);
+        want.y += (0.55 - x.y) * 0.10 + textureLod(tRipple, uv, 0.0).g * 0.25;
+        v = mix(want, v, exp(-dt * 3.2));
+        x += v * dt;
+        x.y = max(x.y, 0.05);
+    } else if (k < 2.5) {     // confetti
+        vec4 n = textureLod(uNoise, x.xz * 0.06 + vec2(t * 0.05, p.seed), 0.0);
+        v += ((vec3(n.r, n.g, n.a) - 0.5) * 16.0 - v * 2.6 + vec3(0.0, -4.6, 0.0)) * dt;
+        x += v * dt;
+        if (x.y < 0.05) x.y = 0.05, v *= 0.2;
+    } else if (k < 3.5) {     // a drop: heavy, and flat where it lands
+        if (x.y > 0.045 || v.y > 0.0) {
+            v *= exp(-dt * 0.5);
+            v.y -= 21.0 * dt;
+            x += v * dt;
+            if (x.y <= 0.045) x.y = 0.04, v = vec3(0.0);
+        }
+    } else {                  // an ember: up, turning
+        vec4 n = textureLod(uNoise, x.xz * 0.05 + vec2(p.seed, t * 0.04), 0.0);
+        v += ((vec3(n.r, 0.5, n.a) - 0.5) * 14.0 - v * 1.2 + vec3(0.0, 3.4, 0.0)) * dt;
+        x += v * dt;
+    }
+    if (uSuck > 0.0) {
+        vec3 d = uFocus.xyz + vec3(0.0, 0.8, 0.0) - x;
+        v += normalize(d + 1e-3) * uSuck * 46.0 * dt / (1.0 + 0.06 * dot(d, d));
+    }
+    p.a.xyz = x;
+    p.b.xyz = v;
+    part[i] = p;
+}

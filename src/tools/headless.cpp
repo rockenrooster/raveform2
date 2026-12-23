@@ -1,0 +1,354 @@
+// Tools without a window: songs into files, the mix measured into place.
+//   raveform2_headless song <n> <A|B|drop> <level> <seconds> <out.wav>     one state held
+//   raveform2_headless demo <n> <out.wav>                                  a record as it is played: levels, flips, a drop, a rewind
+//   raveform2_headless levels <trims.inc>                                  every part alone, set to its role's loudness
+//   raveform2_headless parts <n>                                           what plays where, and how loud
+//   raveform2_headless shots <out.wav>                                     every one-shot in a row
+//   raveform2_headless sim [--record n] [--seeds n] [--skill 0..2] [--level 0..2] [--set] [--trace]   bots play
+//   raveform2_headless same                                                determinism
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <vector>
+#include <algorithm>
+
+#include "audio/engine.h"
+#include "audio/patches.h"
+#include "sim/world.h"
+
+using namespace rv;
+using namespace rv::snd;
+
+static bool wav(const char* path, const std::vector<float>& x) {
+    FILE* f = std::fopen(path, "wb");
+    if (!f) return false;
+    const u32 n = u32(x.size()), data = n * 2;
+    u8 h[44];
+    auto u32at = [&](int o, u32 v) { std::memcpy(h + o, &v, 4); };
+    auto u16at = [&](int o, u16 v) { std::memcpy(h + o, &v, 2); };
+    std::memcpy(h, "RIFF", 4), u32at(4, 36 + data), std::memcpy(h + 8, "WAVEfmt ", 8), u32at(16, 16), u16at(20, 1), u16at(22, 2), u32at(24, 48000), u32at(28, 192000);
+    u16at(32, 4), u16at(34, 16), std::memcpy(h + 36, "data", 4), u32at(40, data);
+    std::fwrite(h, 1, 44, f);
+    std::vector<i16> o(n);
+    for (u32 i = 0; i < n; ++i) o[i] = i16(clampv(x[i], -1.0f, 1.0f) * 32767);
+    std::fwrite(o.data(), 2, n, f);
+    return std::fclose(f) == 0;
+}
+
+struct K {  // loudness weighting (ITU-R BS.1770)
+    double a1 = 0, a2 = 0, b1 = 0, b2 = 0;
+    double run(double x) {
+        double y = 1.53512485958697 * x + a1;
+        a1 = -2.69169618940638 * x + 1.69065929318241 * y + a2;
+        a2 = 1.19839281085285 * x - 0.73248077421585 * y;
+        const double z = y + b1;
+        b1 = -2 * y + 1.99004745483398 * z + b2;
+        b2 = y - 0.99007225036621 * z;
+        return z;
+    }
+};
+// The loudness of the louder moments: the 90th percentile of 400 ms windows.
+static float loudness(const std::vector<float>& x, float pct = 0.9f) {
+    K l, r;
+    std::vector<double> e(x.size() / 2);
+    for (size_t i = 0; i < e.size(); ++i) {
+        const double a = l.run(double(x[2 * i])), b = r.run(double(x[2 * i + 1]));
+        e[i] = a * a + b * b;
+    }
+    std::vector<float> w;
+    const size_t win = 19200, hop = 4800;
+    for (size_t at = 0; at + win <= e.size(); at += hop) {
+        double s = 0;
+        for (size_t i = 0; i < win; ++i) s += e[at + i];
+        w.push_back(float(-0.691 + 10 * std::log10(s / double(win) + 1e-12)));
+    }
+    if (w.empty()) return -120;
+    std::sort(w.begin(), w.end());
+    return w[size_t(pct * float(w.size() - 1))];
+}
+
+static std::vector<float> render(Engine& e, float seconds) {
+    std::vector<float> x(size_t(seconds * 48000) * 2);
+    for (size_t i = 0; i < x.size(); i += 2 * 256) e.mix(&x[i], int(minv<size_t>(256, (x.size() - i) / 2)));
+    return x;
+}
+
+static sim::Setup setupFor(int record, u64 seed, int level) {
+    sim::Setup st;
+    st.record = record, st.seed = seed, st.level = level;
+    const Song& s = song(record + 1);
+    st.bpm = s.bpm;
+    snd::HookNote h[80];
+    st.hooks = hookNotes(s, h, 80);
+    for (int i = 0; i < st.hooks; ++i) st.hook[i] = {h[i].beat, h[i].midi, h[i].len};
+    return st;
+}
+
+// Bots play records: how far they come, what hurts them, how long the headliners stand.
+static int simulate(int argc, char** argv) {
+    int from = 1, to = 10, seeds = 6, skill = 1, level = 1;
+    bool carry = false, trace = false, causes = false;
+    for (int i = 2; i < argc; ++i) {
+        if (!std::strcmp(argv[i], "--record")) from = to = std::atoi(argv[++i]);
+        else if (!std::strcmp(argv[i], "--seeds")) seeds = std::atoi(argv[++i]);
+        else if (!std::strcmp(argv[i], "--skill")) skill = std::atoi(argv[++i]);
+        else if (!std::strcmp(argv[i], "--level")) level = std::atoi(argv[++i]);
+        else if (!std::strcmp(argv[i], "--set")) carry = true;
+        else if (!std::strcmp(argv[i], "--trace")) trace = true;
+        else if (!std::strcmp(argv[i], "--why")) causes = true;
+    }
+    static sim::World w;
+    static const char* kPh[] = {"lead-in", "part 1", "pick", "part 2", "pick", "boss in", "boss", "run-out", "over"};
+    std::printf("record          runs won   minutes  hits  boss s  kills  drops  flips  score      most alive  worst step us\n");
+    std::vector<sim::Player> kept(size_t(seeds), sim::Player{});
+    std::vector<char> gone(size_t(seeds), 0);
+    for (int r = from; r <= to; ++r) {
+        double mins = 0, hits = 0, boss = 0, kills = 0, drops = 0, flips = 0, score = 0;
+        int won = 0, runs = 0, most = 0, bosses = 0, mostB = 0;
+        int why[2][int(sim::Why::Count)] = {};
+        double worst = 0;
+        for (int sd = 0; sd < seeds; ++sd) {
+            if (carry && gone[size_t(sd)]) continue;
+            ++runs;
+            sim::Player start = carry ? kept[size_t(sd)] : sim::Player{};
+            if (!carry)  // about what a run brings here: two cuts a record
+                for (int k = 0; k < (r - 1) * 2; ++k) {
+                    Rng g(u64(sd * 100 + k), 3);
+                    for (int tries = 0; tries < 20; ++tries) {
+                        const int c = g.i(sim::kCuts);
+                        if (sim::Cut(c) == sim::Cut::Rewind || start.cut[c] >= sim::kCut[c].max) continue;
+                        ++start.cut[c];
+                        if (sim::Cut(c) == sim::Cut::Headphones) ++start.cellsMax, ++start.cells;
+                        break;
+                    }
+                }
+            sim::Player two[2] = {start, sim::Player{}};
+            const int hits0 = start.hits, kills0 = start.kills, drops0 = start.drops, flips0 = start.flips;
+            w.begin(setupFor(r - 1, u64(sd) + 1, level), two, 1, 0);
+            sim::Bot bot;
+            bot.skill = skill, bot.rng.reseed(u64(sd) * 7 + 5);
+            i64 n = 0;
+            double bossFrom = 0;
+            sim::Phase last = sim::Phase::Over;
+            while (!w.over && n < 120 * 60 * 12) {
+                sim::In in[2];
+                in[0] = bot.play(w, 0);
+                w.evs = 0;
+                const double t0 = nowSeconds();
+                w.step(in);
+                worst = maxv(worst, nowSeconds() - t0);
+                ++n;
+                for (int i = 0; i < w.evs; ++i) {
+                    if (w.ev[i].type == sim::Ev::RewindUse) w.p[0].cells = 3, w.p[0].safe = 3;
+                    if (w.ev[i].type == sim::Ev::Hurt || w.ev[i].type == sim::Ev::RewindUse) ++why[w.boss.on][w.ev[i].b % int(sim::Why::Count)];
+                    if (trace && w.ev[i].type == sim::Ev::Hurt) std::printf("    hit at %5.1f s (%s), %d cells left, side %c, %d + %d about, %d bullets\n", double(n) / 120, kPh[int(w.phase)], w.p[0].cells, "AB"[w.p[0].side], w.alive[0], w.alive[1], w.bullets);
+                }
+                if (w.phase != last) {
+                    if (w.phase == sim::Phase::Boss) bossFrom = double(n) / 120;
+                    if (w.phase == sim::Phase::RunOut) boss += double(n) / 120 - bossFrom, ++bosses;
+                    if (trace) std::printf("  %-8s at %5.1f s, beat %.0f\n", kPh[int(w.phase)], double(n) / 120, w.beat);
+                    last = w.phase;
+                }
+                most = maxv(most, w.alive[0] + w.alive[1]), mostB = maxv(mostB, w.bullets);
+            }
+            won += w.won;
+            mins += double(n) / 7200, hits += w.p[0].hits - hits0, kills += w.p[0].kills - kills0, drops += w.p[0].drops - drops0, flips += w.p[0].flips - flips0, score += double(w.p[0].score);
+            kept[size_t(sd)] = w.p[0];
+            gone[size_t(sd)] = !w.won;
+        }
+        if (!runs) break;
+        const double k = 1.0 / runs;
+        std::printf("%-15s %4d %3d  %7.2f %5.1f %7.1f %6.0f %6.1f %6.1f %10.0f  %3d + %3d b   %6.0f\n", song(r).title, runs, won, mins * k, hits * k, bosses ? boss / bosses : 0, kills * k, drops * k, flips * k, score * k, most, mostB,
+                    worst * 1e6);
+        if (causes)
+            for (int b = 0; b < 2; ++b)
+                std::printf("    %-9s body %4.1f  bullet %4.1f  beam %4.1f  blast %4.1f  ring %4.1f  boss %4.1f  flood %4.1f\n", b ? "headliner" : "record", why[b][0] * k, why[b][1] * k, why[b][2] * k, why[b][3] * k, why[b][4] * k, why[b][5] * k, why[b][6] * k);
+    }
+    return 0;
+}
+
+int main(int argc, char** argv) {
+    if (argc < 2) return 2;
+    const char* op = argv[1];
+    if (!std::strcmp(op, "sim")) return simulate(argc, argv);
+    if (!std::strcmp(op, "same")) {  // the same inputs, the same run
+        static sim::World a, b;
+        for (int r = 0; r < 10; ++r) {
+            a.begin(setupFor(r, 5, 1), nullptr, 1, 0), b.begin(setupFor(r, 5, 1), nullptr, 1, 0);
+            sim::Bot x, y;
+            for (int n = 0; n < 120 * 150; ++n) {
+                sim::In i[2], j[2];
+                i[0] = x.play(a, 0), j[0] = y.play(b, 0);
+                a.evs = b.evs = 0;
+                a.step(i), b.step(j);
+                if ((n % 1200) == 0 && a.hash() != b.hash()) return std::printf("record %d differs at step %d\n", r + 1, n), 1;
+            }
+            std::printf("record %2d: %016llx\n", r + 1, (unsigned long long)a.hash());
+        }
+        return 0;
+    }
+    static Engine e;
+    const double t0 = nowSeconds();
+    e.init(true);
+    std::printf("one-shots drawn in %.2f s\n", nowSeconds() - t0);
+    if (!std::strcmp(op, "song") && argc >= 7) {
+        const int n = std::atoi(argv[2]), lv = std::atoi(argv[4]);
+        const bool drop = !std::strcmp(argv[3], "drop");
+        e.play(n, 0, drop ? 4 : lv, argv[3][0] == 'B');
+        const double t1 = nowSeconds();
+        const std::vector<float> x = render(e, float(std::atof(argv[5])));
+        std::printf("%s: %.1f LUFS (90%%), %.1f (median), rendered %.1fx faster than it plays, worst buffer %.0f%%\n", song(n).title, double(loudness(x)), double(loudness(x, 0.5f)),
+                    std::atof(argv[5]) / (nowSeconds() - t1), double(e.worstMs()) * 100);
+        return wav(argv[6], x) ? 0 : 1;
+    }
+    if (!std::strcmp(op, "demo") && argc >= 4) {
+        const int n = std::atoi(argv[2]);
+        const double spb = 60 / double(song(n).bpm);
+        std::vector<float> all;
+        double beat = 0;
+        auto until = [&](double b) {
+            const std::vector<float> x = render(e, float((b - beat) * spb));
+            all.insert(all.end(), x.begin(), x.end());
+            beat = b;
+        };
+        e.crackle(0.5f);
+        e.shot(NeedleDrop, 0.9f);
+        e.muffle(500, 0.01f);
+        e.play(n, 0, 0, 0);
+        until(8);
+        e.muffle(20000, 1.2f);
+        e.crackle(0.05f);
+        e.level(1, 16);
+        until(24);
+        e.level(2, 32);
+        until(48);
+        e.shot(Whoosh, 0.9f), e.shot(Scratch1, 0.5f), e.side(1);
+        until(64);
+        e.shot(Whoosh, 0.9f), e.shot(Scratch1, 0.5f), e.side(0);
+        e.level(3, 64);
+        until(72);
+        e.gun(true);
+        until(80);
+        e.shot(Whoosh, 0.9f), e.side(1);
+        until(88);
+        e.gun(false);
+        e.build(88, 96);
+        until(96);
+        until(128);
+        e.dropEnds(128, 3);
+        until(136);
+        e.shot(Hurt, 0.9f);
+        e.rewind(1.4f, 136);
+        all.reserve(all.size() + 96000 * 12);
+        const std::vector<float> x = render(e, 6);
+        all.insert(all.end(), x.begin(), x.end());
+        e.speed(0, 0.7f);
+        const std::vector<float> y = render(e, 1.4f);
+        all.insert(all.end(), y.begin(), y.end());
+        std::printf("%s demo: %.1f s, %.1f LUFS\n", song(n).title, double(all.size()) / 96000, double(loudness(all)));
+        return wav(argv[3], all) ? 0 : 1;
+    }
+    if ((!std::strcmp(op, "levels") && argc >= 3) || (!std::strcmp(op, "parts") && argc >= 3)) {
+        const bool all = op[0] == 'l';
+        // Where each role should sit when it plays alone (LUFS of its louder moments).
+        static const float kWant[int(Role::Count)] = {-15.5f, -20.5f, -29.0f, -27.0f, -18.5f, -21.5f, -26.5f, -25.0f, -19.5f, -22.5f, -23.0f, -20.0f};
+        static const char* kNames[int(Role::Count)] = {"kick", "snare", "hat", "perc", "bass", "chord", "pad", "arp", "lead", "gun", "needle", "fx"};
+        FILE* f = all ? std::fopen(argv[2], "wb") : nullptr;
+        if (f) std::fprintf(f, "// Written by raveform2_headless levels: what brings each part to its role's loudness (decibels).\ninline float partTrim(int song, int part) {\n    static const float k[11][40] = {\n        {},\n");
+        e.raw = true;
+        for (int n = all ? 1 : std::atoi(argv[2]); n <= (all ? 10 : std::atoi(argv[2])); ++n) {
+            const Song& s = song(n);
+            if (f) std::fprintf(f, "        {");
+            for (int i = 0; i < int(s.parts.size()); ++i) {
+                const Part& p = s.parts[size_t(i)];
+                e.solo = i;
+                e.play(n, 0, p.side == 2 ? 4 : maxv(p.lo, 0), p.side == 1 ? 1 : 0);
+                e.gun(p.role == Role::Gun);
+                const float now = loudness(render(e, float(32 * 60 / s.bpm)));
+                const float off = now - p.db - kWant[int(p.role)];
+                if (!all) std::printf("  %-14s %-6s side %c levels %d-%d%s  %6.1f LUFS, %+5.1f from its role\n", p.name, kNames[int(p.role)], "AB*"[p.side], p.lo, p.hi, p.drop ? " drop" : "     ",
+                                      double(now), double(off));
+                // (what is in the table now is part of the measurement)
+                if (f) std::fprintf(f, "%s%.1ff", i ? ", " : "", double(clampv(-off + snd::Engine::trimNow(n, i), -30.0f, 30.0f)));
+            }
+            if (f) std::fprintf(f, "},\n");
+        }
+        if (f) std::fprintf(f, "    };\n    return k[song][part];\n}\n"), std::fclose(f);
+        return 0;
+    }
+    if (!std::strcmp(op, "medley") && argc >= 3) {  // every record: side A, flip, side B, build, drop
+        std::vector<float> all;
+        for (int n = 1; n <= 10; ++n) {
+            const double spb = 60 / double(song(n).bpm);
+            double beat = 0;
+            auto until = [&](double b) {
+                const std::vector<float> x = render(e, float((b - beat) * spb));
+                all.insert(all.end(), x.begin(), x.end());
+                beat = b;
+            };
+            const int bars = song(n).bpm > 135 ? 6 : 4;
+            e.play(n, 0, 3, 0);
+            e.shot(Crash, 0.4f);
+            until(bars * 4);
+            e.shot(Whoosh, 0.9f), e.shot(Scratch1, 0.5f), e.side(1);
+            until(bars * 8 - 4);
+            e.build(bars * 8 - 4, bars * 8);
+            until(bars * 12);
+        }
+        e.speed(0, 0.9f);
+        const std::vector<float> y = render(e, 1.6f);
+        all.insert(all.end(), y.begin(), y.end());
+        return wav(argv[2], all) ? 0 : 1;
+    }
+    if (!std::strcmp(op, "tune")) {  // how far each instrument is from the note asked (cents), by its strongest partial near it
+        struct { const char* n; Patch p; } t[] = {{"supersaw", lib::supersaw()}, {"pluck", lib::pluck()}, {"organ bass", lib::organBass()}, {"rhodes", lib::rhodes()}, {"piano", lib::piano()},
+            {"bell", lib::bell(0)}, {"marimba", lib::bell(1)}, {"glass", lib::bell(3)}, {"steel pan", lib::bell(4)}, {"harp", lib::harp()}, {"clav", lib::clav()}, {"slap bass", lib::slapBass()},
+            {"vox", lib::voxChop(4, 5)}, {"choir", lib::choir()}, {"flute", lib::flute()}, {"fm pluck", lib::fmPluck()}, {"brass", lib::brass()}};
+        static Line line;
+        line.init(2048);
+        for (auto& k : t) {
+            std::printf("  %-11s", k.n);
+            for (int m : {45, 57, 69, 81}) {
+                static Voice v;
+                v = Voice{};
+                v.seed = 5;
+                v.start(k.p, float(m), 1, 0, 3, -1, &line);
+                const int n = 48000;
+                std::vector<float> x(size_t(n + 4800) + 64);
+                for (int i = 0; i + kBlock <= n + 4800; i += kBlock) {
+                    St b;
+                    b.clear();
+                    v.run(b.l, b.r, 0, 1, 0);
+                    for (int j = 0; j < kBlock; ++j) x[size_t(i + j)] = b.l[j] + b.r[j];
+                }
+                // Search the note's neighbourhood with a sliding sine.
+                const double f0 = double(midiHz(float(m)));
+                double best = 0, at = 0;
+                for (int c = -60; c <= 60; ++c) {
+                    const double f = f0 * std::exp2(c / 1200.0);
+                    double re = 0, im = 0;
+                    for (int i = 0; i < 24000; ++i) {
+                        const double w = 0.5 - 0.5 * std::cos(6.283185307 * i / 24000), a = 6.283185307 * f * i / 48000;
+                        re += double(x[size_t(i + 2400)]) * w * std::cos(a), im += double(x[size_t(i + 2400)]) * w * std::sin(a);
+                    }
+                    const double e = re * re + im * im;
+                    if (e > best) best = e, at = c;
+                }
+                std::printf("  %4d Hz %+4.0f c", int(f0 + 0.5), at);
+            }
+            std::printf("\n");
+        }
+        return 0;
+    }
+    if (!std::strcmp(op, "shots") && argc >= 3) {
+        std::vector<float> x;
+        for (int i = 0; i < kShots; ++i) {
+            if (i == Crackle) continue;
+            e.shot(i, 0.8f);
+            const std::vector<float> y = render(e, i >= CheerS ? 2.5f : 0.8f);
+            x.insert(x.end(), y.begin(), y.end());
+        }
+        return wav(argv[2], x) ? 0 : 1;
+    }
+    return 2;
+}

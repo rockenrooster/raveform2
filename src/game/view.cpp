@@ -1,0 +1,723 @@
+#include "game/view.h"
+
+#include <cstring>
+
+namespace rv {
+
+using sim::Ev;
+using sim::Foe;
+
+namespace {
+
+V3 rgb(V4 v) { return {v.x, v.y, v.z}; }
+
+struct FoeLook {
+    Mdl m;
+    float scale, y;
+    u8 heart;    // 0 the palette's heart, 1..3 an accent
+    float pale;  // how light its shell is
+};
+const FoeLook kLook[sim::kFoes] = {
+    {Mdl::Tick, 1.15f, 0.18f, 0, 0.9f},   {Mdl::Note, 1.05f, 0.10f, 2, 1.1f},    {Mdl::Kick, 1.25f, 0.0f, 1, 0.8f},    {Mdl::Hat, 1.15f, 1.0f, 3, 1.2f},
+    {Mdl::Snare, 1.15f, 0.0f, 2, 1.0f},   {Mdl::Wobble, 1.10f, 0.0f, 0, 1.0f},   {Mdl::Wobble, 0.60f, 0.0f, 0, 1.0f},  {Mdl::Echo, 1.15f, 0.35f, 1, 1.0f},
+    {Mdl::Chord, 1.10f, 0.15f, 3, 1.0f},  {Mdl::Loop, 1.25f, 0.1f, 1, 0.9f},     {Mdl::Siren, 1.30f, 0.0f, 0, 0.8f},   {Mdl::Clap, 1.35f, 0.0f, 2, 0.9f},
+    {Mdl::Sub, 1.25f, 0.0f, 0, 0.6f},     {Mdl::Glitch, 1.15f, 0.2f, 3, 1.0f},   {Mdl::ArpHead, 1.20f, 0.1f, 1, 1.1f}, {Mdl::ArpBody, 1.20f, 0.1f, 1, 1.0f},
+    {Mdl::Peak, 1.05f, 0.1f, 0, 0.9f},    {Mdl::Drone, 1.15f, 4.4f, 0, 0.9f},    {Mdl::Phaser, 1.20f, 0.3f, 3, 1.0f},  {Mdl::Stereo, 1.20f, 0.2f, 2, 1.0f},
+    {Mdl::Mute, 1.25f, 0.2f, 0, 0.35f},
+};
+
+V3 heartOf(const SidePal& p, int h) { return h == 0 ? rgb(p.body[1]) : rgb(p.acc[h - 1]); }
+
+}  // namespace
+
+const char* foeName(Foe f) { return sim::kFoe[int(f)].name; }
+
+void Eye::reset() {
+    for (Fx& f : fx_) f = Fx{};
+    side = SideState{};
+    shake = punch = split = flash = hurt = splitIn = 0;
+    for (V4& s : shock) s = V4{};
+}
+
+// ---- Little helpers --------------------------------------------------------------------------------------------------------------
+
+void Eye::ring(V2 at, float size, float dur, V3 col, int sd, float thick) {
+    Fx& f = fx_[fxAt_ = (fxAt_ + 1) % countOf(fx_)];
+    f = Fx{};
+    f.kind = 0, f.side = u8(sd), f.pos = ground(at, 0.06f), f.col = col, f.dur = dur, f.size = size, f.k = thick;
+}
+void Eye::glow(V3 at, float size, float dur, V3 col, int sd) {
+    Fx& f = fx_[fxAt_ = (fxAt_ + 1) % countOf(fx_)];
+    f = Fx{};
+    f.kind = 1, f.side = u8(sd), f.pos = at, f.col = col, f.dur = dur, f.size = size;
+}
+void Eye::sparks(DrawList& d, V3 at, int n, float speed, V3 a, V3 b, int sd, int kind, float size, float life, float spread, V3 dir) {
+    n = int(float(n) * quality);
+    if (n < 1) return;
+    Burst u{};
+    u.pos = v4(at, 0.25f);
+    u.vel = {dir.x, dir.y, dir.z, spread};
+    u.speed = {speed * 0.25f, speed, life * 0.5f, life * 1.5f};
+    u.look = {size, float(kind), speed * 0.22f, float(sd)};
+    u.n[1] = u32(n), u.n[3] = rng_.next();
+    u.col[0] = packRgba8(a, 0.5f), u.col[1] = packRgba8(b, 0.42f);
+    d.bursts.add(u);
+}
+void Eye::ink(DrawList& d, V2 at, float r, V3 c, float amount) { d.dye.add({{at.x, at.y, r, r}, {1, 0, kBlob, 0}, v4(c * amount, 0)}); }
+void Eye::push(DrawList& d, V2 at, float r, float k) { d.push.add({{at.x, at.y, r, r}, {1, 0, kPush, 0}, {k, 0, 0, 0}}); }
+void Eye::thump(DrawList& d, V2 at, float r, float v) { d.ripple.add({{at.x, at.y, r, r}, {1, 0, kBlob, 0}, {0, v, 0, 0}}); }
+
+// ---- What happened -------------------------------------------------------------------------------------------------------------------
+
+void Eye::event(const sim::Event& e, const sim::World& w, DrawList& d, const SidePal* pal) {
+    const int sd = e.side < 2 ? e.side : side.side;
+    const SidePal& P = pal[sd];
+    const V3 own = rgb(P.acc[3]), danger = rgb(P.danger), white{1, 1, 1};
+    const bool mine = e.side >= 2 || e.side == side.side || side.split;
+    switch (e.type) {
+        case Ev::Shoot:
+            glow(ground(e.pos, 0.6f), 0.9f, 0.07f, own * 1.6f, 0);
+            d.push.add({{e.pos.x, e.pos.y, 1.5f, 0.8f}, {e.dir.x, e.dir.y, kBlob, 0}, {e.dir.x * 1.6f, e.dir.y * 1.6f, 0, 0}});
+            break;
+        case Ev::Brush:
+            d.push.add({{e.pos.x, e.pos.y, 2.2f, 1.5f}, {e.dir.x, e.dir.y, kBlob, 0}, {e.dir.x * 4.5f, e.dir.y * 4.5f, 0, 0}});
+            sparks(d, ground(e.pos, 0.6f), 10, 7, rgb(pal[1].acc[0]), rgb(pal[1].acc[1]), 1, kDrop, 0.07f, 0.8f, 0.5f, {e.dir.x, 0.35f, e.dir.y});
+            break;
+        case Ev::Hit:
+            if (mine) sparks(d, ground(e.pos, 0.6f + e.w), e.v > 2 ? 9 : 4, 8, heartOf(P, kLook[e.a].heart), white, e.side, sd ? kDrop : kSpark, 0.035f, 0.35f, 0.7f, ground(norm(e.dir), 0.6f));
+            break;
+        case Ev::Kill: {
+            const FoeLook& L = kLook[e.a];
+            const V3 c = heartOf(P, L.heart), c2 = rgb(P.acc[(e.a + 1) % 3]);
+            const float r = maxv(e.v, 0.4f);
+            const V3 at = ground(e.pos, L.y + 0.4f + e.w);
+            sparks(d, at, int(60 + 130 * r), 9 + 7 * r, c, white, e.side, sd ? kDrop : kSpark, sd ? 0.075f : 0.042f, 0.75f);
+            sparks(d, at, int(18 * r), 4, c2, c, e.side, kDust, 0.05f, 2.4f);
+            ink(d, e.pos, 1.1f + 1.5f * r, c, 0.75f + 0.35f * r);
+            push(d, e.pos, 2.4f + 2.4f * r, 7 + 6 * r);
+            thump(d, e.pos, 0.9f + 0.8f * r, -3.2f - 3.0f * r);
+            ring(e.pos, 1.5f + 2.2f * r, 0.32f, c * (sd ? 1.0f : 1.8f), e.side);
+            glow(at, 1.3f + 1.8f * r, 0.16f, lerp(c, white, 0.5f) * (sd ? 1.0f : 2.6f), e.side);
+            if (r > 1.4f) shake = maxv(shake, 0.5f), shock[0] = {e.pos.x, e.pos.y, 0.5f, 0.8f};
+            break;
+        }
+        case Ev::Pop:
+            sparks(d, ground(e.pos, 0.6f), 26, 6, heartOf(P, kLook[e.a].heart), white, e.side, sd ? kDrop : kSpark, 0.045f, 0.6f);
+            ink(d, e.pos, 1.4f, heartOf(P, kLook[e.a].heart), 0.5f);
+            break;
+        case Ev::Clear: sparks(d, ground(e.pos, 0.6f), 7, 4, danger, white, e.side, kDust, 0.045f, 0.7f); break;
+        case Ev::Play: {  // the needle played it
+            const V3 c = heartOf(P, kLook[e.a].heart);
+            ring(e.pos, 1.3f + 1.6f * e.w, 0.42f, c * (sd ? 0.9f : 1.5f), e.side, 0.10f);
+            ink(d, e.pos, 1.0f, c, 0.28f);
+            thump(d, e.pos, 0.8f, 1.6f);
+            break;
+        }
+        case Ev::Spawn:
+            ring(e.pos, 1.2f + e.w, 0.55f, rgb(P.acc[1]) * (sd ? 0.7f : 0.9f), e.side, 0.08f);
+            break;
+        case Ev::Flip: {
+            side.wave = true;
+            side.centre = e.pos;
+            side.radius = 0.2f;
+            side.side = e.b;
+            side.glow = 1;
+            const V3 c = rgb(pal[e.b].acc[1]);
+            sparks(d, ground(e.pos, 0.5f), e.w > 0.5f ? 900 : 520, 24, c, white, 2, kSpark, 0.05f, 0.9f, 3);
+            sparks(d, ground(e.pos, 0.5f), 160, 12, rgb(pal[e.b].acc[0]), rgb(pal[e.b].acc[2]), 2, e.b ? kDrop : kEmber, 0.08f, 1.2f);
+            push(d, e.pos, e.v * 1.4f, 34);
+            thump(d, e.pos, 2.4f, -15);
+            ink(d, e.pos, 3.4f, rgb(pal[e.b].acc[3]), 0.8f);
+            punch = maxv(punch, 0.7f), split = maxv(split, 0.012f), shake = maxv(shake, 0.45f);
+            shock[1] = {e.pos.x, e.pos.y, 0.4f, 1.6f};
+            if (e.w > 0.5f) ring(e.pos, e.v, 0.6f, white * 2.0f, 2, 0.05f), ring(e.pos, e.v * 1.25f, 0.8f, c * 1.5f, 2, 0.04f);
+            break;
+        }
+        case Ev::Hurt:
+        case Ev::Down:
+            hurt = 1, shake = maxv(shake, 1.3f), split = 0.05f, punch = 0.6f;
+            sparks(d, ground(e.pos, 0.7f), 420, 20, danger, white, 2, kSpark, 0.05f, 0.9f);
+            push(d, e.pos, 9, 30);
+            thump(d, e.pos, 3, -16);
+            ring(e.pos, 6.5f, 0.5f, danger * 1.8f, 2, 0.08f);
+            shock[2] = {e.pos.x, e.pos.y, 0.4f, 1.8f};
+            break;
+        case Ev::Cell:
+        case Ev::Taken:
+        case Ev::HypeFull:
+            ring(e.pos, 4.5f, 0.6f, own * (side.side ? 1.0f : 1.6f), 2, 0.07f);
+            sparks(d, ground(e.pos, 0.6f), 160, 8, own, white, 2, kEmber, 0.055f, 1.3f);
+            break;
+        case Ev::BuildStart:
+            break;
+        case Ev::DropStart: {
+            side.split = true;
+            splitIn = 0;
+            const float a = w.p[w.dropBy].ang;
+            side.normal = {std::sin(a) * 0.35f + 0.94f, std::cos(a) * 0.1f + 0.2f};
+            side.normal = norm(side.normal);
+            flash = 1, shake = 2.0f, punch = 1.4f, split = 0.05f;
+            shock[0] = {e.pos.x, e.pos.y, 0.5f, 3.2f}, shock[1] = {e.pos.x, e.pos.y, -4, 2.2f};
+            push(d, e.pos, 30, 60);
+            thump(d, e.pos, 5, -34);
+            for (int i = 0; i < 3; ++i) sparks(d, ground(e.pos, 0.6f), 1400, 34, rgb(pal[0].acc[i]), white, 2, kSpark, 0.055f, 1.3f);
+            for (int i = 0; i < 12; ++i) {  // cannons round the rim
+                const V2 r = ddir(kTau * float(i) / 12) * 26.0f;
+                Burst u{};
+                u.pos = {r.x, 0.5f, r.y, 0.4f}, u.vel = {-r.x * 0.03f, 1, -r.y * 0.03f, 0.35f}, u.speed = {13, 24, 2.5f, 6}, u.look = {0.13f, kConfetti, 6, 2};
+                u.n[1] = u32(230 * quality), u.n[3] = rng_.next();
+                u.col[0] = packRgba8(rgb(pal[0].acc[i % 3]), 0.16f), u.col[1] = packRgba8(rgb(pal[1].acc[(i + 1) % 3]), 0.16f);
+                d.bursts.add(u);
+            }
+            break;
+        }
+        case Ev::DropEnd:
+            flash = 0.7f, shake = 1.2f, punch = 0.8f, split = 0.03f;
+            shock[0] = {e.pos.x, e.pos.y, 0.5f, 2.2f};
+            push(d, e.pos, 20, 44);
+            thump(d, e.pos, 4, -22);
+            sparks(d, ground(e.pos, 0.6f), 1200, 28, own, white, 2, kSpark, 0.05f, 1.1f, 3);
+            break;
+        case Ev::Blast: {
+            const bool ours = e.w > 0.5f;
+            const V3 c = ours ? (e.a == 2 || e.a == 3 ? rgb(pal[1].acc[1]) : (e.a >= 4 ? rgb(P.acc[rng_.i(3)]) : own)) : danger;
+            sparks(d, ground(e.pos, 0.4f), int(70 * e.v), 5 + 4 * e.v, c, white, e.side, (e.a == 2 || e.a == 3) ? kDrop : kSpark, 0.055f, 0.8f);
+            ink(d, e.pos, e.v * 1.25f, c, e.a == 3 ? 2.0f : 1.0f);
+            push(d, e.pos, e.v * 2.0f, 9 + 3 * e.v);
+            thump(d, e.pos, e.v * 0.55f, -5 - 2 * e.v);
+            ring(e.pos, e.v * 1.15f, 0.38f, c * (sd ? 1.0f : 2.0f), e.side, 0.12f);
+            glow(ground(e.pos, 0.5f), e.v * 1.4f, 0.2f, lerp(c, white, 0.35f) * (sd ? 1.0f : 2.2f), e.side);
+            if (mine) shake = maxv(shake, minv(0.18f * e.v, 1.0f));
+            if (e.v > 3.3f) shock[0] = {e.pos.x, e.pos.y, 0.4f, 1.0f};
+            break;
+        }
+        case Ev::Ring:
+            if (e.a == 1) ring(e.pos, e.w, 0.35f, own * (side.side ? 0.8f : 1.1f), e.side, 0.06f), push(d, e.pos, e.w * 1.2f, 9);
+            else thump(d, e.pos, 1.6f, -12), push(d, e.pos, 7, 18);
+            break;
+        case Ev::Laser: {
+            Fx& f = fx_[fxAt_ = (fxAt_ + 1) % countOf(fx_)];
+            f = Fx{};
+            f.kind = 4, f.side = 0, f.pos = ground(e.pos, 0.55f), f.to = ground(e.dir, 0.55f), f.col = rgb(pal[0].acc[1]), f.dur = 0.22f, f.size = e.v;
+            const V2 dr = norm(e.dir - e.pos);
+            for (int i = 1; i < 6; ++i) d.push.add({{e.pos.x + dr.x * 5 * float(i), e.pos.y + dr.y * 5 * float(i), 3.5f, 1.2f}, {dr.x, dr.y, kBlob, 0}, {dr.x * 12, dr.y * 12, 0, 0}});
+            shake = maxv(shake, 0.22f);
+            break;
+        }
+        case Ev::Zap: {
+            Fx& f = fx_[fxAt_ = (fxAt_ + 1) % countOf(fx_)];
+            f = Fx{};
+            f.kind = 3, f.side = e.side, f.pos = ground(e.pos, 0.6f), f.to = ground(e.dir, 0.6f), f.col = rgb(P.acc[1]), f.dur = 0.16f, f.size = 0.07f;
+            break;
+        }
+        case Ev::Slam: {
+            const float k = e.v;
+            thump(d, e.pos, 0.7f + k * 0.55f, -4 - 3.5f * k);
+            push(d, e.pos, 2 + k * 1.8f, 5 + 5 * k);
+            sparks(d, ground(e.pos, 0.2f), int(24 * k), 4 + 3 * k, rgb(P.acc[0]), white, e.side, sd ? kDrop : kSpark, 0.045f, 0.6f, 3);
+            if (e.a >= 200) ring(e.pos, 3 + k * 1.4f, 0.4f, white * 1.2f, 2, 0.07f), shake = maxv(shake, 0.35f * k * 0.5f);
+            break;
+        }
+        case Ev::Dash: if (e.v > 0.5f) push(d, e.pos, 3, 14), thump(d, e.pos, 1.2f, -7); break;
+        case Ev::Teleport:
+            sparks(d, ground(e.pos, 0.6f), 40, 5, rgb(P.acc[2]), white, e.side, kDust, 0.05f, 0.6f);
+            ring(e.pos, 1.5f, 0.25f, rgb(P.acc[2]) * 1.3f, e.side, 0.15f);
+            break;
+        case Ev::Toss: thump(d, e.pos, 3, -9); break;
+        case Ev::BossIn: shake = 0.8f; break;
+        case Ev::BossPhase:
+            shake = 1.4f, punch = 0.9f, split = 0.03f, flash = 0.35f;
+            shock[2] = {e.pos.x, e.pos.y, 0.5f, 2.0f};
+            sparks(d, ground(e.pos, 2), 700, 22, danger, white, 2, kSpark, 0.055f, 1.1f);
+            push(d, e.pos, 14, 34);
+            thump(d, e.pos, 4, -18);
+            break;
+        case Ev::BossPart:
+            shake = 1.0f, split = 0.02f;
+            sparks(d, ground(e.pos, 1.5f), 500, 18, rgb(P.acc[1]), white, 2, kSpark, 0.055f, 1.2f);
+            ink(d, e.pos, 4, rgb(P.acc[1]), 1.6f), push(d, e.pos, 9, 26);
+            break;
+        case Ev::BossHurt:
+            if (e.b) sparks(d, ground(e.pos, 0.8f + e.w * 0.5f), 7, 9, rgb(P.acc[1]), white, 2, kSpark, 0.04f, 0.4f);
+            else sparks(d, ground(e.pos, 0.8f), 2, 5, white * 0.6f, white, 2, kSpark, 0.03f, 0.25f);
+            break;
+        case Ev::BossDead:
+            shake = 2.4f, punch = 1.5f, flash = 1, split = 0.06f;
+            shock[0] = {e.pos.x, e.pos.y, 0.5f, 3.5f};
+            for (int i = 0; i < 3; ++i) sparks(d, ground(e.pos, 2), 1500, 32, rgb(pal[0].acc[i]), white, 2, kSpark, 0.06f, 1.6f);
+            push(d, e.pos, 30, 60), thump(d, e.pos, 6, -34);
+            break;
+        case Ev::SideFlood:
+            if (e.a == 1) shake = 1.2f, flash = maxv(flash, 0.5f), thump(d, {0, 0}, 8, -26);
+            break;
+        case Ev::Pickup: glow(ground(e.pos, 0.6f), 2.2f, 0.25f, own * 2.0f, 2); break;
+        default: break;
+    }
+}
+
+void Eye::update(float dt) {
+    for (Fx& f : fx_)
+        if (f.t < f.dur) f.t += dt;
+    shake = damp(shake, 0, 5.5f, dt), punch = damp(punch, 0, 6.5f, dt), split = damp(split, 0, 5.0f, dt), flash = damp(flash, 0, 4.2f, dt), hurt = damp(hurt, 0, 2.2f, dt);
+    if (side.wave) {  // the flip rolls out faster and faster, over the edge and up the sky
+        side.radius += (16 + side.radius * 3.4f) * dt;
+        side.glow = 1 - smooth(60, 150, side.radius);
+        if (side.radius > 190) side.wave = false;
+    }
+    for (V4& s : shock)
+        if (s.w > 0) {
+            s.z += (s.z < 0 ? 14.0f : 34.0f) * dt;
+            if (s.z > 0) s.w = s.w * std::exp(-3.6f * dt);
+            if (s.w < 0.02f || s.z > 60) s = V4{};
+        }
+    if (side.split) {
+        splitIn = minv(splitIn + dt * 2.2f, 1.0f);
+        side.offset = lerp(-46, 0, easeOutCubic(splitIn));
+        side.height = 1.2f + 2.2f * splitIn;
+    }
+}
+
+// ---- What is there ------------------------------------------------------------------------------------------------------------------------
+
+void Eye::draw(const sim::World& w, DrawList& d, FrameU& f, const SideState& s, const MusicState& m, float ahead, float time, int who) {
+    me = who;
+    const SidePal* pal = f.side;
+    const float beatPh = float(fract(m.beats)), kickSq = 1 + 0.10f * m.kick;
+    const bool cutAll = s.wave || s.split;
+    const float lead = ahead * sim::kDt;
+    const sim::Player& P0 = w.p[who];
+
+    auto mesh = [&](Mdl md, V3 p, V4 rot, float sc, int sd, V3 shell, V3 heart, float glow, float white, float squash, float presence, float ghost) {
+        Inst I;
+        I.pos = v4(p, sc), I.rot = rot, I.colA = v4(shell, glow), I.colB = v4(heart, white), I.misc = {float(sd), presence, squash, ghost};
+        const bool here = sd == 2 || s.split || sd == s.side;
+        int pass;
+        if (cutAll && sd != 2) pass = ghost > 0.02f ? 3 : 1;
+        else if (here) pass = presence < 0.999f ? 1 : 0;
+        else pass = 2;
+        if (pass == 2 && ghost < 0.02f) return;
+        d.mesh.add({md, u8(pass), I});
+    };
+    auto light = [&](V2 p, float r, V3 c, float shade) { d.light.add({{p.x, p.y, r, r}, {1, 0, kLight, 0}, v4(c, shade)}); };
+
+    // ---- Enemies ----
+    for (int i = 0; i < w.enemies; ++i) {
+        const sim::Enemy& e = w.e[i];
+        if (!e.on) continue;
+        const FoeLook& L = kLook[int(e.type)];
+        const sim::FoeDef& D = sim::kFoe[int(e.type)];
+        const int sd = e.side;
+        const SidePal& P = pal[sd == 1 ? 1 : (sd == 2 ? s.side : 0)];
+        const bool here = sd == 2 || sd == s.side || s.split;
+        const float up = 1 - sat(e.birth);                       // rising out of the groove
+        const V2 at = e.pos + e.vel * (lead * (here ? 1.0f : 0.25f));
+        V3 heart = heartOf(P, (e.flags & sim::kRush) ? 1 + e.id % 3 : L.heart);  // the drop's crowd comes in every colour
+        V3 shell = rgb(P.body[0]) * L.pale;
+        if (sd == 1) shell = lerp(shell, heart, 0.12f);
+        float yaw = angleOf(e.dir), y = L.y + e.y, sq = kickSq, sc = L.scale, glow = 1, white = sat(e.flash) * 0.6f;
+        V4 rot = quatYaw(yaw);
+        const V2 toMe = P0.pos - at;
+        switch (e.type) {
+            case Foe::Tick: {
+                const float hop = beatPh < 0.5f ? std::sin(beatPh * kTau) : 0;
+                y += 0.75f * hop * (e.stun > 0 ? 0.0f : 1.0f);
+                sq = 1 + 0.32f * hop - 0.30f * std::exp(-std::fabs(beatPh - 0.52f) * 22);
+                rot = quatYaw(angleOf(e.dir));
+                break;
+            }
+            case Foe::Note:
+                y += 0.14f * std::sin(time * 2.2f + e.k);
+                rot = quatMul(quatYaw(kPi / 2 + 0.35f * std::sin(time * 0.9f + float(e.id))), quatAxis({1, 0, 0}, 0.25f * std::sin(time * 1.7f + float(e.id))));
+                sc *= 1 + 0.55f * sat(e.flash);
+                glow = 0.8f + 2.5f * e.flash;
+                if (e.flags & sim::kElite) sc *= 1.25f;
+                break;
+            case Foe::Kick: {
+                const float shiver = e.state == 1 ? 0.06f * std::sin(time * 60) * e.t : 0;
+                rot = quatMul(quatYaw(angleOf(e.dir) + shiver), quatAxis({0, 0, 1}, e.state == 2 ? -0.30f : (e.state == 1 ? 0.22f * minv(e.t, 1.0f) : 0.05f * std::sin(time * 8))));
+                glow = e.state == 1 ? 1 + 2.2f * e.t : (e.state == 2 ? 3.0f : 1.0f);
+                if (e.state == 1 && here) {  // where it is going to run
+                    const float k = sat(e.t / 2);
+                    d.beams.add({v4(ground(at, 0.08f), 0.55f), v4(ground(at + e.dir * (13 * k + 1), 0.08f), 0.25f), v4(rgb(P.danger) * (sd ? 0.9f : 0.8f), 0.5f), {kCone, float(sd), 0, 0.4f}});
+                }
+                if (e.state == 2) d.push.add({{at.x, at.y, 1.8f, 1.8f}, {1, 0, kBlob, 0}, {e.vel.x * 0.12f, e.vel.y * 0.12f, 0, 0}});
+                break;
+            }
+            case Foe::Hat: rot = quatMul(quatYaw(e.spin), quatAxis({1, 0, 0}, 0.35f)); y += 0.2f * std::sin(time * 9 + float(e.id)); break;
+            case Foe::Snare: rot = quatYaw(angleOf(toMe)); y += 0.10f * std::fabs(std::sin(float(m.beats) * kPi * 2)); break;
+            case Foe::Wobble:
+            case Foe::Wob2: {
+                const float k = std::sin(float(m.beats) * kPi * 2 + float(e.id));
+                sq = 1 + 0.22f * k;
+                rot = quatYaw(angleOf(toMe) + 0.3f * std::sin(time * 2 + float(e.id)));
+                break;
+            }
+            case Foe::Echo:
+                rot = quatYaw(angleOf(e.vel));
+                for (int k = 0; k < 3; ++k) mesh(L.m, ground(e.trail[k], y), rot, sc * (0.92f - 0.10f * float(k)), sd, shell, heart, 1, 0, sq, up * (0.8f - 0.2f * float(k)), here ? 0.0f : 0.25f);
+                break;
+            case Foe::Chord:
+                rot = quatMul(quatYaw(time * 1.2f + e.k), quatAxis({1, 0, 0}, 0.2f));
+                if (e.link >= 0)
+                    for (int k = i + 1; k < w.enemies; ++k) {
+                        const sim::Enemy& o = w.e[k];
+                        if (!o.on || o.type != Foe::Chord || o.link != e.link || o.birth > 0 || e.birth > 0) continue;
+                        const bool live = e.age > 2 && o.age > 2;
+                        const float gh = here ? 1.0f : 0.18f;
+                        d.beams.add({v4(ground(at, 0.8f), live ? 0.17f : 0.05f), v4(ground(o.pos + o.vel * lead, 0.8f), live ? 0.17f : 0.05f), v4(rgb(P.danger) * ((live ? 2.0f : 0.7f) * gh * (sd ? 0.6f : 1.0f)), 0.9f * gh),
+                                     {float(live ? kLethal : kLaser), float(here && !cutAll ? 2 : sd), 0, 0}});
+                    }
+                break;
+            case Foe::Loop: rot = quatYaw(e.k + kPi); y += 0.15f * std::sin(time * 3 + e.k); break;
+            case Foe::Siren: {
+                float a = angleOf(toMe);
+                for (const sim::Beam& b : w.beam)
+                    if (b.on && b.owner == i) a = b.ang;
+                mesh(Mdl::SirenHead, ground(at, 0.95f * sc * 0.8f + y), quatYaw(a), sc, sd, shell, heart, 1.2f + 2 * e.flash, white, 1, up, here ? 0.0f : 0.45f);
+                rot = quatYaw(0);
+                break;
+            }
+            case Foe::Clap: rot = quatYaw(angleOf(e.home - at)); y += e.state == 1 ? 0.25f * minv(e.t, 1.0f) : 0; glow = e.state == 1 ? 2.2f : 1.0f; break;
+            case Foe::Sub: rot = quatYaw(angleOf(toMe)); sq = 1 + 0.10f * m.kick - 0.04f; glow = 1 + 2.5f * m.kick; break;
+            case Foe::Glitch: {
+                const u32 q = u32(m.beats * 8) * 31u + e.id;
+                rot = quatYaw(std::floor(hashf(q) * 4) * kPi / 2);
+                y += 0.12f * hashf(q + 7);
+                break;
+            }
+            case Foe::ArpHead:
+            case Foe::ArpBody: rot = quatMul(quatYaw(angleOf(e.dir)), quatAxis({1, 0, 0}, 0.25f * std::sin(float(m.beats) * kPi + float(e.id) * 0.8f))); y += 0.18f * std::sin(float(m.beats) * kPi * 2 - float(e.id) * 0.7f) + 0.12f; break;
+            case Foe::Peak: rot = quatMul(quatYaw(time * 1.5f + float(e.id)), quatAxis({1, 0, 0}, time)); sc *= e.state == 1 ? 1 + 0.35f * e.t : 1; white = e.state == 1 ? 0.5f + 0.5f * std::sin(time * 40) : white; break;
+            case Foe::Drone: rot = quatMul(quatYaw(time * 2), quatAxis({0, 0, 1}, clampv(e.vel.x * 0.04f, -0.4f, 0.4f))); y += 0.25f * std::sin(time * 3 + e.k * 9); break;
+            case Foe::Phaser: rot = quatMul(quatYaw(e.spin), quatAxis({1, 0, 0}, time * 1.3f)); break;
+            case Foe::Stereo: rot = quatYaw(e.spin); glow = (s.side ? e.hp2 : e.hp) > 0 ? 1.3f : 0.1f; break;
+            case Foe::Mute:
+                rot = quatYaw(time * 0.5f);
+                d.floor.add({v4(ground(at, 0.05f), 4.6f), v4(sd ? rgb(P.acc[3]) * 0.5f : V3{0.10f, 0.10f, 0.14f}, 0.5f), {kFloorDisc, 0, 0, float(sd)}});
+                d.floor.add({v4(ground(at, 0.07f), 4.6f), v4(rgb(P.acc[2]) * 0.7f, 0.8f), {kFloorRing, 0, 0.03f, float(sd)}});
+                break;
+            default: break;
+        }
+        if (e.y > 0.05f) rot = quatMul(rot, quatAxis({0.7f, 0, 0.7f}, e.spin));  // tumbling
+        y -= (1 - easeOutCubic(up)) * 1.6f;
+        mesh(L.m, ground(at, y), rot, sc, sd, shell, heart, glow, white, sq, sat(up * 1.25f), here ? 0.0f : 0.55f);
+        if (here || cutAll) {
+            const float r = D.r * 3.2f + 0.9f;
+            light(at, r, heart * ((sd == 1 ? 0.10f : 0.42f) * glow * up), (1.5f - 0.6f * sat(e.y * 0.4f + (e.type == Foe::Drone ? 0.6f : 0.0f))) * up);
+        }
+    }
+
+    // ---- The headliner ----
+    if (w.boss.on) {
+        const sim::Boss& B = w.boss;
+        const SidePal& P = pal[s.side];
+        const float dying = B.dead ? sat(B.dying / 6) : 0;
+        for (int i = 0; i < B.parts; ++i) {
+            const sim::BossPart& q = B.part[i];
+            if (!q.on) continue;
+            const int sd = q.side >= 2 ? 2 : q.side;
+            const SidePal& Q = pal[sd == 2 ? s.side : sd];
+            V3 shell = rgb(Q.body[0]) * 1.05f, heart = q.open ? rgb(Q.danger) * (s.side ? 1.0f : 0.8f) : rgb(Q.acc[0]) * 0.5f;
+            if (sd == 1 || (sd == 2 && s.side)) shell = lerp(shell, rgb(Q.acc[0]), 0.10f);
+            if (B.id == 7 || B.id == 8) heart = rgb(Q.acc[i % 3]) * (q.open ? 1.0f : 0.45f);  // an ensemble: each in a colour of its own
+            const float jit = dying * 0.35f;
+            const V3 j{jit * std::sin(time * 71 + float(i)), jit * std::sin(time * 83), jit * std::cos(time * 67 + float(i) * 3)};
+            const float white = (s.side ? 0.16f : 0.09f) * sat(q.flash) + dying * 0.5f * (0.5f + 0.5f * std::sin(time * 30)), glow = (q.open ? 1.5f : 0.6f) + 1.2f * m.kick;
+            const float gh = 0.6f;
+            const V3 at = ground(q.pos, q.y) + j;
+            const V4 yaw = quatYaw(q.ang);
+            auto put = [&](Mdl md, V3 p, V4 r, float sc, float g2 = 1, float sq2 = 1) { mesh(md, p, r, sc, sd, shell, heart, glow * g2, white, sq2, 1 - dying * 0.0f, gh); };
+            light(q.pos, q.r * 3.4f, heart * 0.8f, 1.6f / (1 + q.y * 0.25f));
+            switch (B.id) {
+                case 0:
+                    if (q.kind == 0) put(Mdl::Mask, at, quatMul(yaw, quatAxis({0, 0, 1}, -0.32f + 0.10f * std::sin(time * 1.7f))), 1.55f, 1.2f + 1.5f * m.level);
+                    else {
+                        // A palm, four fingers of two bones, a thumb: open in the air, spread on the record.
+                        const float mir = i == 1 ? 1.0f : -1.0f, curl = lerp(0.55f, 0.06f, sat((2.4f - q.y) / 2.0f)) + 0.12f * std::sin(time * 3 + float(i));
+                        const V4 base = quatMul(yaw, quatAxis({0, 0, 1}, -q.tilt * 0.6f));
+                        const float sc = 1.25f;
+                        put(Mdl::HandPalm, at, base, sc);
+                        for (int k = 0; k < 5; ++k) {
+                            const bool thumb = k == 4;
+                            const V3 kn = thumb ? V3{-0.35f, -0.10f, 1.25f * mir} : V3{1.28f, 0.10f, (-0.90f + 0.60f * float(k)) * mir};
+                            const V4 a = quatMul(base, quatMul(quatAxis({0, 1, 0}, thumb ? -0.95f * mir : (0.16f - 0.11f * float(k)) * mir), quatAxis({0, 0, 1}, -curl * (0.8f + 0.1f * float(k)))));
+                            const V3 p0 = at + quatRot(base, kn * sc);
+                            put(Mdl::HandFinger, p0, a, sc);
+                            const V3 p1 = p0 + quatRot(a, {1.12f * sc, 0, 0});
+                            put(Mdl::HandFinger, p1, quatMul(a, quatAxis({0, 0, 1}, -curl * 1.25f)), sc * 0.86f);
+                        }
+                    }
+                    break;
+                case 1:
+                    if (q.kind == 0) put(Mdl::Sub, ground(q.pos, q.y - 0.5f), quatYaw(angleOf(P0.pos - q.pos)), 1.7f, 1, 1 + 0.12f * m.kick);
+                    else put(Mdl::Cone, ground(q.pos - ddir(q.ang) * (0.3f * q.k), q.y + 0.6f), quatMul(yaw, quatAxis({0, 0, 1}, 0.25f)), 1.05f + 0.16f * q.k, 1 + 2 * q.k);
+                    break;
+                case 2: {
+                    const float under = sat((0.9f - q.y) * 1.5f);
+                    const V4 r = quatMul(yaw, quatAxis({0, 0, 1}, i == 0 ? 0.25f * std::cos(float(std::fmod(m.beats, 16.0)) * kPi / 4) : 0.0f));
+                    put(q.kind == 0 ? Mdl::WhaleHead : (q.kind == 2 ? Mdl::WhaleTail : Mdl::WhaleBody), ground(q.pos, q.y - under * 0.7f), r, q.kind == 0 ? 0.95f : (q.kind == 2 ? 0.9f : 1.15f - 0.05f * float(i)), q.open ? 1.6f : 0.5f);
+                    if (under > 0.2f) thump(d, q.pos, 1.2f, -0.8f);
+                    break;
+                }
+                case 3:
+                    if (q.kind == 0) {
+                        const V3 hub{0, 13.5f, 0};
+                        const V3 to = at - hub;
+                        const V4 hang = quatMul(quatBetween({0, -1, 0}, to), quatYaw(q.k2 + kPi / 2));
+                        put(Mdl::PendBob, at, hang, 1.1f, q.open ? 2.0f : 0.8f);
+                        put(Mdl::PendArm, hub, hang, len(to) / 11.0f);
+                        const V2 ax = ddir(q.k2);  // its road
+                        d.beams.add({v4(ground(ax * -22.0f, 0.06f), 0.5f), v4(ground(ax * 22.0f, 0.06f), 0.5f), v4(rgb(P.danger) * 0.35f, 0.35f), {kCone, 2, 0, 0}});
+                    }
+                    break;
+                case 4: {
+                    const V4 roll = quatMul(quatYaw(q.ang), quatAxis({0, 0, 1}, -q.k));
+                    shell = {0.92f, 0.93f, 0.98f};
+                    mesh(Mdl::MirrorBall, at, roll, 1.05f, 2, shell, heart, 0.4f, white, 1, 1, 0);
+                    for (int k = 0; k < 18; ++k) {  // its light on the floor and in the air
+                        const float a = float(k) * 2.399f + B.ang * (k & 1 ? 1.0f : -0.7f), r2 = 4 + 17 * hashf(u32(k * 7 + 1));
+                        const V2 sp = q.pos + ddir(a) * r2;
+                        const V3 c = rgb(pal[0].acc[k % 3]);
+                        d.light.add({{sp.x, sp.y, 0.75f, 0.45f}, {std::cos(a), std::sin(a), kPool, 0}, v4(c * 1.5f, 0)});
+                        if (k < 9) d.beams.add({v4(at, 0.06f), v4(ground(sp, 0), 0.40f), v4(c * 0.10f, 0.05f), {kCone, 2, 0.6f, 0.2f}});
+                    }
+                    break;
+                }
+                case 5:
+                    if (q.kind == 0) put(Mdl::SpeakerFace, at, yaw, 1.0f + 0.03f * m.kick, 1 + 2.5f * maxv(q.k, q.k2));
+                    else put(Mdl::SpeakerLeg, ground(q.pos, q.y + q.k * 0.9f), yaw, 1.05f);
+                    break;
+                case 6:
+                    if (q.kind == 0) put(Mdl::Machine, at, yaw, 1.15f, q.open ? 1.8f : 0.7f);
+                    else put(Mdl::Reel, at, quatMul(quatYaw(kPi / 2), quatAxis({0, 0, 1}, q.ang)), 1.05f, 1.5f);
+                    break;
+                case 7: {
+                    put(Mdl::HarpFrame, at, yaw, 0.95f, 1 + 2 * q.k);
+                    const V2 sdv = perp(ddir(q.ang));
+                    for (int k = 0; k < 9; ++k) {
+                        const V2 b = q.pos + sdv * (-2.3f + 0.55f * float(k));
+                        const float sh = 0.06f * q.k * std::sin(time * 90 + float(k) * 2);
+                        d.beams.add({v4(ground(b, 0.6f), 0.03f), v4(ground(b + ddir(q.ang) * sh, 6.2f - 0.12f * float(k)), 0.03f), v4(rgb(Q.acc[k % 3]) * (1.0f + 3 * q.k), 0.8f), {kLaser, float(sd), 0, 0}});
+                    }
+                    break;
+                }
+                case 8: put(Mdl::ChoirHead, at, quatMul(yaw, quatAxis({0, 0, 1}, -0.10f * q.k)), 1.15f, 0.8f + 3 * q.k, 1 + 0.10f * q.k); break;
+                default:
+                    if (q.kind == 0) {
+                        shell = s.side ? V3{0.02f, 0.02f, 0.03f} : V3{0.05f, 0.05f, 0.06f};
+                        heart = s.side ? V3{0.02f, 0.02f, 0.03f} : V3{0, 0, 0};
+                        mesh(Mdl::Void, at, quatMul(quatYaw(q.ang), quatAxis({1, 0, 0}, time * 0.4f)), 1.0f + 0.05f * std::sin(time * 2), 2, shell, heart, 0, white * 0.7f, 1, 1, 0);
+                        d.sprites.add({v4(at, 4.2f), v4(rgb(P.acc[1]) * 0.7f, 0.25f), {kRing, time, 0.06f, 2}});
+                        d.push.add({{q.pos.x, q.pos.y, 9, 9}, {1, 0, kPush, 0}, {-3.5f, 0, 0, 0}});
+                    } else {
+                        put(Mdl::Shard, at, quatMul(quatYaw(time * 2), quatAxis({0, 0, 1}, 0.4f)), 3.4f, 2);
+                    }
+                    break;
+            }
+        }
+    }
+
+    // ---- Bullets ----
+    for (int i = 0; i < w.bullets; ++i) {
+        const sim::Bullet& b = w.b[i];
+        if (!b.on) continue;
+        const bool here = b.side == 2 || b.side == s.side || s.split;
+        const SidePal& P = pal[b.side == 2 ? s.side : b.side];
+        const float sideF = cutAll && b.side < 2 ? float(b.side) : 2.0f, k = here || cutAll ? 1.0f : 0.16f;
+        const V2 at = b.pos + b.vel * lead;
+        const V3 c = rgb(P.danger) * (b.side == 1 ? 1.0f : 1.7f);
+        const float grow = minv(b.t * 7, 1.0f);
+        if (b.kind == 1) {
+            const V2 n = norm(b.vel) * 0.62f;
+            d.beams.add({v4(ground(at - n, 0.6f), 0.21f), v4(ground(at + n, 0.6f), 0.21f), v4(c * k, k), {kLethal, sideF, 0, 0}});
+        } else if (b.kind == 3) {
+            d.sprites.add({v4(ground(at, 0.7f), 0.95f * grow), v4(c * k, k), {kDiamond, 0, 0, sideF}});
+        } else if (b.kind == 4) {
+            d.floor.add({v4(ground(at, 0.07f), 0.85f * grow), v4(c * k * 0.9f, k), {kFloorDisc, 0, 0, sideF}});
+            d.sprites.add({v4(ground(at, 0.35f), 0.52f * grow), v4(c * k, k), {kBullet, 0, float(i) * 0.13f, sideF}});
+        } else {
+            d.sprites.add({v4(ground(at, 0.62f), b.r * 1.75f * grow), v4(c * k, k), {kBullet, 0, float(i) * 0.13f, sideF}});
+        }
+        if (here && (i & 1) == 0) light(at, 1.5f, rgb(P.danger) * (b.side ? 0.08f : 0.40f), 0.35f);
+    }
+
+    // ---- Lines, discs and rings that hurt ----
+    for (const sim::Beam& b : w.beam) {
+        if (!b.on) continue;
+        const bool here = b.side == 2 || b.side == s.side || s.split;
+        const SidePal& P = pal[b.side == 2 ? s.side : b.side];
+        const float sideF = b.side < 2 ? float(b.side) : 2.0f, k = here ? 1.0f : (cutAll ? 1.0f : 0.0f);
+        if (k <= 0) continue;
+        if (b.warn > 0) {
+            const float u = 1 - b.warn / b.warn0;
+            d.beams.add({v4(ground(b.a, 0.10f), 0.04f + b.w * 0.8f * u), v4(ground(b.b, 0.10f), 0.04f + b.w * 0.8f * u), v4(rgb(P.danger) * (0.25f + 0.35f * u), 0.45f), {kCone, sideF, 0, 0}});
+            d.beams.add({v4(ground(b.a, 0.10f), 0.03f), v4(ground(b.b, 0.10f), 0.03f), v4(rgb(P.danger) * (0.7f + 0.6f * u), 0.9f), {kLaser, sideF, 0, 0}});
+        } else {
+            const float th = b.w * (1 + 0.12f * std::sin(time * 50));
+            d.beams.add({v4(ground(b.a, 0.6f), th), v4(ground(b.b, 0.6f), th), v4(rgb(P.danger) * (b.side == 1 ? 1.0f : 2.4f), 1), {kLethal, sideF, 0, 0}});
+            const V2 c = (b.a + b.b) * 0.5f, n = norm(b.b - b.a);
+            d.light.add({{c.x, c.y, len(b.b - b.a) * 0.5f, 2.6f}, {n.x, n.y, kLine, 0}, v4(rgb(P.danger) * (b.side == 1 ? 0.2f : 1.1f), 0)});
+            for (int q = 0; q < 4; ++q) {
+                const V2 at = lerp(b.a, b.b, rng_.f());
+                d.ripple.add({{at.x, at.y, 0.8f, 0.8f}, {1, 0, kBlob, 0}, {0, rng_.f(-2.5f, 2.5f), 0, 0}});
+            }
+        }
+    }
+    for (const sim::Blast& b : w.blast) {
+        if (!b.on || !(b.side == 2 || b.side == s.side || cutAll)) continue;
+        const SidePal& P = pal[b.side == 2 ? s.side : b.side];
+        d.floor.add({v4(ground(b.pos, 0.09f), b.r), v4(rgb(P.danger) * (b.side == 1 ? 0.9f : 1.2f), 0.85f), {kWarn, 0, 1 - b.warn / b.warn0, float(b.side)}});
+    }
+    for (const sim::Ring& b : w.ring) {
+        if (!b.on || !(b.side == 2 || b.side == s.side || cutAll)) continue;
+        const SidePal& P = pal[b.side == 2 ? s.side : b.side];
+        // A wall of short pieces, so the gap shows.
+        const int n = clampv(int(b.rad * 2.6f), 14, 64);
+        for (int k = 0; k < n; ++k) {
+            const float a0 = kTau * float(k) / float(n), a1 = kTau * (float(k) + 1.02f) / float(n), mid = (a0 + a1) * 0.5f;
+            if (b.gapW > 0 && std::fabs(wrapPi(mid - b.gap)) < b.gapW) continue;
+            const V2 p0 = b.pos + ddir(a0) * b.rad, p1 = b.pos + ddir(a1) * b.rad;
+            if (len(p0) > 27) continue;
+            d.beams.add({v4(ground(p0, 0.5f), b.w * 0.75f), v4(ground(p1, 0.5f), b.w * 0.75f), v4(rgb(P.danger) * (b.side == 1 || (b.side == 2 && s.side) ? 1.0f : 1.9f), 1), {kLethal, float(b.side), 0, 0}});
+        }
+        if (b.gapW > 0) {
+            const V2 g = b.pos + ddir(b.gap) * b.rad;
+            d.floor.add({v4(ground(g, 0.08f), maxv(b.rad * b.gapW * 0.8f, 0.6f)), v4(rgb(P.acc[3]) * 0.8f, 0.6f), {kFloorRing, 0, 0.14f, float(b.side)}});
+        }
+        d.ripple.add({{b.pos.x, b.pos.y, b.rad * 1.1f, b.rad * 1.1f}, {1, 0, kRingS, 0.9f}, {0, 0.8f, 0, 0}});
+    }
+
+    // ---- Our shots ----
+    for (int i = 0; i < w.shots; ++i) {
+        const sim::Shot& q = w.s[i];
+        if (!q.on) continue;
+        const V2 at = q.pos + q.vel * lead, n = norm(q.vel);
+        const bool boltish = q.kind == 0 || q.kind == 4;
+        if (boltish) {
+            const V3 c = q.kind == 4 ? rgb(pal[0].acc[0]) * 1.4f : rgb(pal[0].acc[3]) * 2.6f;
+            d.beams.add({v4(ground(at - n * 1.15f, 0.55f), 0.13f), v4(ground(at + n * 0.25f, 0.55f), 0.13f), v4(c, 1), {kBolt, q.side == 2 ? 2.0f : 0.0f, 0, 0}});
+            if ((i & 1) == 0) light(at, 1.7f, rgb(pal[0].acc[3]) * 0.5f, 0);
+            if ((i + int(time * 60)) % 3 == 0) ink(d, at, 0.55f, rgb(pal[0].acc[3]), 0.05f);
+        } else if (q.kind == 1) {  // a stroke of the brush, drying behind itself
+            const V2 sd = perp(n);
+            const V3 c = rgb(pal[1].acc[0]);
+            const float lf = sat(q.life / 0.2f);
+            d.beams.add({v4(ground(at - sd * q.r - n * 0.35f, 0.5f), 0.20f), v4(ground(at + n * 0.25f, 0.5f), 0.30f), v4(c, lf), {kBolt, q.side == 2 ? 2.0f : 1.0f, 0, 0}});
+            d.beams.add({v4(ground(at + sd * q.r - n * 0.35f, 0.5f), 0.20f), v4(ground(at + n * 0.25f, 0.5f), 0.30f), v4(c, lf), {kBolt, q.side == 2 ? 2.0f : 1.0f, 0, 0}});
+            d.dye.add({{at.x, at.y, 0.7f, q.r * 1.25f}, {n.x, n.y, kBlob, 0}, v4(c * (0.34f * lf), 0)});
+        } else if (q.kind == 2) {
+            Inst I;
+            I.pos = v4(ground(at, 0.7f), 0.85f), I.rot = quatYaw(angleOf(n)), I.colA = v4(rgb(pal[1].acc[2]), 1), I.colB = v4(rgb(pal[1].acc[2]), 0), I.misc = {q.side == 2 ? 2.0f : 1.0f, 1, 1, 0};
+            d.mesh.add({Mdl::Quill, u8(cutAll ? 1 : 0), I});
+        } else if (q.kind == 3) {
+            const float h = q.life / 0.42f;
+            d.sprites.add({v4(ground(q.pos, 0.5f + 13 * h * h), 0.8f), v4(rgb(pal[1].acc[1]), 1), {kGlow, 0, 0, q.side == 2 ? 2.0f : 1.0f}});
+            d.floor.add({v4(ground(q.pos, 0.08f), q.r * (1 - 0.5f * h)), v4(rgb(pal[1].acc[1]), 0.4f), {kFloorRing, 0, 0.06f, q.side == 2 ? 2.0f : 1.0f}});
+        } else {
+            d.sprites.add({v4(ground(at, 0.6f), 0.45f), v4(rgb(pal[s.side].acc[3]) * 2.0f, 1), {kDiamond, time * 6, 0, 2}});
+        }
+    }
+
+    // ---- Pickups, whirlpools ----
+    for (const sim::Pickup& q : w.pick) {
+        if (!q.on) continue;
+        const SidePal& P = pal[s.side];
+        const float blink = q.t > 26 ? 0.5f + 0.5f * std::sin(time * 14) : 1;
+        Inst I;
+        I.pos = v4(ground(q.pos, 0.95f + 0.18f * std::sin(time * 3)), 1.35f), I.rot = quatMul(quatYaw(time * 1.6f), quatAxis({0, 0, 1}, 0.4f)), I.colA = v4(rgb(P.body[0]), 2.2f * blink),
+        I.colB = v4(rgb(P.acc[3]), 0), I.misc = {2, 1, 1, 0};
+        d.mesh.add({Mdl::Cell, 0, I});
+        d.floor.add({v4(ground(q.pos, 0.07f), 1.6f + 0.25f * std::sin(time * 4)), v4(rgb(P.acc[3]) * 1.2f, 0.9f), {kFloorRing, 0, 0.09f, 2}});
+        light(q.pos, 4, rgb(P.acc[3]) * 0.8f, 0.6f);
+    }
+    for (const sim::Whirl& q : w.whirl) {
+        if (!q.on) continue;
+        d.push.add({{q.pos.x, q.pos.y, 6, 6}, {1, 0, kSwirl, 0}, {9.0f, 0, 0, 0}});
+        d.push.add({{q.pos.x, q.pos.y, 7, 7}, {1, 0, kPush, 0}, {-5.0f, 0, 0, 0}});
+        ink(d, q.pos, 1.6f, rgb(pal[q.side].acc[2]), 0.16f);
+        d.floor.add({v4(ground(q.pos, 0.07f), 5.5f * (1 - 0.35f * float(fract(q.t)))), v4(rgb(pal[q.side].acc[2]), 0.6f), {kFloorRing, time * 5, 0.05f, float(q.side)}});
+    }
+
+    // ---- The ships ----
+    for (int i = 0; i < w.players; ++i) {
+        const sim::Player& q = w.p[i];
+        if (!q.here || q.down) continue;
+        const bool mine = i == who;
+        const int sd = mine || q.side == s.side || s.split ? 2 : q.side;
+        const SidePal& P = pal[mine ? s.side : q.side];
+        const V2 at = q.pos + q.vel * lead;
+        const V3 own = i ? rgb(P.acc[1]) : rgb(P.acc[3]);
+        const float bank = clampv(cross(ddir(q.ang), q.vel) * 0.045f, -0.55f, 0.55f), speed = len(q.vel);
+        const float y = 0.72f + 0.07f * std::sin(time * 3.1f) + 0.05f * m.kick;
+        const V4 rot = quatMul(quatYaw(q.ang), quatMul(quatAxis({1, 0, 0}, bank), quatAxis({0, 0, 1}, -0.012f * speed * dot(ddir(q.ang), norm(q.vel)))));
+        const bool blink = q.safe > 0 && !w.dropping && !w.building && w.phase != sim::Phase::RunOut && q.hits > 0 && q.fresh <= 0 && std::sin(time * 32) > 0.2f;
+        const V3 shell = s.side ? V3{0.035f, 0.05f, 0.14f} : V3{0.80f, 0.84f, 0.95f};
+        if (!blink) mesh(Mdl::Ship, ground(at, y), rot, 1.12f, sd, shell, s.side ? rgb(P.acc[1]) : own * 1.25f, 1.4f + 0.6f * m.kick + (q.charge > 0 ? 1.5f : 0.0f), w.building ? 0.25f + 0.25f * std::sin(time * 40) : 0.0f, 1, 1, 0.5f);
+        light(at, 6.5f, own * (s.side ? 0.10f : 0.75f), 1.3f);
+        const V2 back = at - ddir(q.ang) * 1.05f;
+        // Its wake: the liquid carries it off.
+        d.dye.add({{back.x, back.y, 0.62f, 0.62f}, {1, 0, kBlob, 0}, v4((s.side ? rgb(P.acc[1]) : own) * (0.055f + 0.012f * speed), 0)});
+        d.push.add({{at.x, at.y, 1.9f, 1.9f}, {1, 0, kBlob, 0}, {q.vel.x * 0.24f, q.vel.y * 0.24f, 0, 0}});
+        d.ripple.add({{at.x, at.y, 1.0f, 1.0f}, {1, 0, kBlob, 0}, {0, -0.05f * speed, 0, 0}});
+        // Its cells, on the floor round it.
+        const float n = float(q.cellsMax);
+        for (int k = 0; k < q.cellsMax; ++k) {
+            const float a0 = float(k) / n * 64 + 0.8f, a1 = (float(k) + 1) / n - 0.012f;
+            const bool full = k < q.cells;
+            const V3 c = full ? (q.cells <= 1 ? rgb(P.danger) * (1.2f + std::sin(time * 12)) : own * (s.side ? 0.9f : 1.7f)) : (s.side ? V3{0.55f, 0.55f, 0.62f} : V3{0.10f, 0.11f, 0.16f});
+            d.floor.add({v4(ground(at, 0.08f), 1.95f), v4(c, full ? 0.95f : 0.35f), {kArc, -time * 0.5f, std::floor(a0) + minv(a1, 0.999f), 2}});
+        }
+        if (q.fresh > 0) d.floor.add({v4(ground(at, 0.07f), 2.5f + 0.2f * std::sin(time * 20)), v4(rgb(P.acc[1]) * (0.5f * sat(q.fresh)), 0.6f), {kFloorRing, 0, 0.05f, 2}});
+        if (w.building || w.dropping) {
+            d.sprites.add({v4(ground(at, 0.7f), w.dropping ? 2.6f + 0.5f * m.kick : 1.4f + 2.0f * float(sat(1 - (w.dropFrom - w.beat) / 6))), v4(own * 1.3f, 0.35f), {kGlow, 0, 0.6f, 2}});
+            if (w.dropping) sparks(d, ground(at, 0.5f), 14, 9, rgb(pal[0].acc[rng_.i(3)]), {1, 1, 1}, 2, kEmber, 0.06f, 0.8f);
+        }
+        if (const int hh = q.lv(sim::Cut::HiHats)) {
+            const int c = hh == 1 ? 2 : (hh == 2 ? 3 : 5);
+            for (int k = 0; k < c; ++k) {
+                const V2 p2 = at + ddir(q.hatAng + kTau * float(k) / float(c)) * 2.5f;
+                mesh(Mdl::Hat, ground(p2, 0.7f), quatMul(quatYaw(time * 14), quatAxis({1, 0, 0}, 0.2f)), 0.85f, sd, rgb(P.body[0]), rgb(P.acc[2]), 1.2f, 0, 1, 1, 0);
+            }
+        }
+        if (q.aimed && mine) {  // where the thumb points
+            const V2 a = at + q.aimAt * 2.6f, b2 = at + q.aimAt * 8.5f;
+            d.beams.add({v4(ground(a, 0.12f), 0.03f), v4(ground(b2, 0.12f), 0.02f), v4(own * 0.7f, 0.5f), {kLaser, 2, 0, 1}});
+        }
+    }
+
+    // ---- What is still fading ----
+    for (const Fx& q : fx_) {
+        if (q.t >= q.dur) continue;
+        const float u = q.t / q.dur, k = 1 - u;
+        if (q.kind == 0) d.floor.add({v4(q.pos, q.size * (0.25f + 0.75f * easeOutCubic(u))), v4(q.col * k, k), {kFloorRing, 0, q.k * (0.4f + k), float(q.side)}});
+        else if (q.kind == 1) {
+            d.sprites.add({v4(q.pos, q.size * (0.7f + 0.5f * u)), v4(q.col * (k * k), k * 0.7f), {kGlow, 0, 0.8f, float(q.side)}});
+            if (q.size > 1.2f) light({q.pos.x, q.pos.z}, q.size * 3, q.col * (0.5f * k), 0);
+        } else if (q.kind == 4) {
+            d.beams.add({v4(q.pos, q.size * k), v4(q.to, q.size * k), v4(q.col * (3.0f * k), k), {kLaser, float(q.side), 0, 0}});
+            d.beams.add({v4(q.pos, q.size * 0.35f * k), v4(q.to, q.size * 0.35f * k), v4({3 * k, 3 * k, 3 * k}, k), {kLaser, float(q.side), 0, 0}});
+        } else if (q.kind == 3) {
+            V3 p = q.pos;
+            const V3 dv = q.to - q.pos;
+            const V3 sdv = norm(cross(dv, {0, 1, 0}));
+            for (int i = 1; i <= 4; ++i) {
+                const V3 n = i == 4 ? q.to : q.pos + dv * (float(i) / 4) + sdv * (0.5f * (hashf(u32(i * 31 + int(time * 40))) - 0.5f) * 2);
+                d.beams.add({v4(p, q.size), v4(n, q.size), v4(q.col * (3.2f * k), k), {kLaser, float(q.side), 0, 0}});
+                p = n;
+            }
+        }
+    }
+
+    // The side that is about to end: a line of light closes in from the rim.
+    if (w.dir.floodAt >= 0) {
+        const float left = float(w.dir.floodAt - w.beat);
+        if (left < 8 && left > 0) {
+            const float r = 26 * sat(left / 8 + 0.02f), sf = float(w.dir.floodSide);
+            const SidePal& P = pal[w.dir.floodSide];
+            for (int k = 0; k < 3; ++k) d.floor.add({v4({0, 0.09f, 0}, r + 0.5f * float(k)), v4(rgb(P.danger) * (1.2f - 0.3f * float(k)), 0.8f), {kFloorRing, 0, 0.018f, sf}});
+            d.light.add({{0, 0, r * 1.05f, r * 1.05f}, {1, 0, kRingS, 0.95f}, v4(rgb(P.danger) * (sf > 0.5f ? 0.15f : 0.5f), 0)});
+        }
+    }
+}
+
+}  // namespace rv

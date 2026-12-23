@@ -1,0 +1,25 @@
+#version 450
+// The liquid rides the flow and thins out.
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(set = 0, binding = 2) uniform sampler2D tDye;
+layout(set = 0, binding = 3) uniform sampler2D tVel;
+layout(set = 0, binding = 10, rgba16f) uniform writeonly image2D iOut;
+layout(push_constant) uniform PC { float uDt; float uFade; float uInv; float uEdge; float uSink; };
+void main() {
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    vec2 e = 1.0 / vec2(imageSize(iOut));
+    vec2 uv = (vec2(p) + 0.5) * e;
+    vec2 v = textureLod(tVel, uv, 0.0).rg;
+    vec2 back = uv - v * uDt * uInv;
+    vec4 c = textureLod(tDye, back, 0.0);
+    // One step of error correction keeps the filaments sharp.
+    vec2 fwd = back + textureLod(tVel, back, 0.0).rg * uDt * uInv;
+    vec4 c0 = textureLod(tDye, uv, 0.0), c1 = textureLod(tDye, fwd, 0.0);
+    vec4 k = c + 0.45 * (c0 - c1);
+    vec4 a = textureLod(tDye, back + vec2(e.x, 0.0), 0.0), b = textureLod(tDye, back - vec2(e.x, 0.0), 0.0);
+    vec4 d = textureLod(tDye, back + vec2(0.0, e.y), 0.0), f = textureLod(tDye, back - vec2(0.0, e.y), 0.0);
+    k = clamp(k, min(min(min(a, b), min(d, f)), c), max(max(max(a, b), max(d, f)), c));
+    k = max(k * uFade - uSink, 0.0);
+    k *= 1.0 - smoothstep(uEdge, uEdge * 1.03, length(uv - 0.5));
+    imageStore(iOut, p, min(k, vec4(6.0)));
+}

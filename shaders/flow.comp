@@ -1,0 +1,21 @@
+#version 450
+// The flow loses its pressure (so it can only turn, not pile up) and carries itself along.
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(set = 0, binding = 2) uniform sampler2D tVel;
+layout(set = 0, binding = 3) uniform sampler2D tP;
+layout(set = 0, binding = 10, rg16f) uniform writeonly image2D iOut;
+layout(push_constant) uniform PC { float uDt; float uFade; float uInv; float uEdge; };  // uInv: 1 / the domain's width
+vec2 velAt(vec2 uv, float e) {
+    vec2 g = vec2(textureLod(tP, uv + vec2(e, 0.0), 0.0).r - textureLod(tP, uv - vec2(e, 0.0), 0.0).r,
+                  textureLod(tP, uv + vec2(0.0, e), 0.0).r - textureLod(tP, uv - vec2(0.0, e), 0.0).r);
+    return textureLod(tVel, uv, 0.0).rg - 0.5 * g;
+}
+void main() {
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    float e = 1.0 / float(imageSize(iOut).x);
+    vec2 uv = (vec2(p) + 0.5) * e;
+    vec2 v = velAt(uv, e);
+    vec2 w = velAt(uv - v * uDt * uInv, e) * uFade;
+    w *= 1.0 - smoothstep(uEdge, uEdge * 1.12, length(uv - 0.5));
+    imageStore(iOut, p, vec4(w, 0.0, 0.0));
+}

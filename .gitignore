@@ -1,0 +1,13 @@
+/build/
+/captures/
+/third_party/
+/keys/
+/android/.gradle/
+/android/build/
+/android/app/build/
+/android/app/.cxx/
+/android/local.properties
+*.log
+*.wav
+.idea/
+__pycache__/

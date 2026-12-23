@@ -1,0 +1,198 @@
+#pragma once
+// STYLUS: the band, the DJ and the desk. The game calls from its own thread; mix() runs on the sound card's. Commands and
+// cues cross between them through two lock-free queues.
+#include <atomic>
+#include <thread>
+
+#include "audio/fx.h"
+#include "audio/song.h"
+
+namespace rv::snd {
+
+template <typename T, int N>
+class Queue {  // one writer, one reader
+public:
+    bool push(const T& t) {
+        const u32 w = w_.load(std::memory_order_relaxed);
+        if (w - r_.load(std::memory_order_acquire) >= u32(N)) return false;
+        v_[w % u32(N)] = t;
+        w_.store(w + 1, std::memory_order_release);
+        return true;
+    }
+    const T* peek() const {
+        const u32 r = r_.load(std::memory_order_relaxed);
+        return r == w_.load(std::memory_order_acquire) ? nullptr : &v_[r % u32(N)];
+    }
+    void pop() { r_.store(r_.load(std::memory_order_relaxed) + 1, std::memory_order_release); }
+
+private:
+    T v_[N];
+    std::atomic<u32> w_{0}, r_{0};
+};
+
+// A note or a hit, told to the picture with the beat it is heard on.
+struct Cue {
+    double beat = 0;
+    Role role = Role::Kick;
+    u8 side = 0, pitch = 60;
+    float vel = 1, len = 0.2f;  // seconds
+};
+
+struct Heard {                  // where the music is at the listener's ear
+    double beat = 0;
+    float bpm = 120, speed = 1;
+    bool playing = false;
+};
+
+class Engine {
+public:
+    ~Engine();
+    void init(bool wait);                   // draws the one-shots on threads; `wait` until they are done (tools)
+    bool ready() const { return built_.load() == kBuilders; }
+
+    // ---- From the game's thread ----
+    void play(int song, double fromBeat, int level, int side);
+    void stop(float fade);
+    void level(int lv, double atBeat);      // the intensity from that beat on, with a fill before it
+    void side(int s);                       // the flip: the other arrangement, now
+    void build(double fromBeat, double dropBeat);   // the roll and the riser; the drop lands on dropBeat
+    void dropEnds(double atBeat, int lv);
+    void gun(bool on) { gun_.store(on, std::memory_order_relaxed); }
+    void gunRate(int sixteenths) { gunRate_.store(sixteenths, std::memory_order_relaxed); }  // steps between shots: 4 a beat = 1
+    void needle(double beat, float height, float pan, float vel);  // an enemy's note as the needle crosses it; height 0..1
+    void shot(int id, float gain, float pan = 0, float semis = 0, double beat = -1, bool dry = false);
+    void tone(float height, float gain, float pan);  // a pluck in the song's key (pickups, counting up)
+    void speed(float to, float seconds);    // the turntable's motor: 1 plays, 0 stands still
+    void rewind(float seconds, double toBeat);  // spins the last sound backwards for `seconds`, then goes on from there
+    void muffle(float hz, float seconds);   // 20000: clear
+    void volumes(float master, float music, float effects);
+    void crackle(float gain);
+    void crowd(float gain);                 // the bed of voices under everything
+
+    Heard heard(double now, float latency) const;
+    bool cue(double heardBeat, Cue& out) {  // the next cue already heard
+        const Cue* c = cues_.peek();
+        if (!c || c->beat > heardBeat) return false;
+        out = *c;
+        cues_.pop();
+        return true;
+    }
+    // The last 256 samples (for the waveform) and 64 bands of the spectrum, of what is heard now.
+    void look(float latency, float* wave256, float* spec64, float& loud);
+    const Song* current() const { return shown_.load(); }
+    float worstMs() const { return worst_.load(); }
+    float load() const { return load_.load(); }
+
+    void mix(float* stereo, int frames);    // the sound card's thread
+
+    // For the tools: one part alone (-1 all), everything at one level.
+    int solo = -1;
+    int mashSide = -1;
+    bool raw = false;                       // no hall, no glue, no ceiling: to measure a part
+    static float trimNow(int song, int part);
+    const char* partName(int i) const { return i < int(parts_.size()) ? parts_[size_t(i)].p->name : ""; }
+    int partCount() const { return int(parts_.size()); }
+
+private:
+    struct Cmd { u8 op; int i = 0; float a = 0, b = 0, c = 0, d = 0; double t = 0; };
+    struct Hit { const Sample* s = nullptr; float pos = 0, inc = 1, gl = 0, gr = 0, send = 0; int wait = 0; int part = -1; bool dry = false, music = false; float cutHz = 0; Pole lp; };
+    struct Track {                     // a part being played
+        const Part* p = nullptr;
+        std::vector<Step> steps, steps4;
+        std::vector<i16> at, at4;      // sixteenth -> step
+        float gain = 1;
+        float last = -1;               // the last note, for glides
+        double heldFrom = 0, heldTo = -1;  // the long note sounding (or that would sound, on the other side)
+        int heldStep = -1;
+        St buf;
+        Chorus cho;
+        bool used = false;
+    };
+    struct Due { double beat; int track, step; bool four; };
+
+    static constexpr int kBuilders = 4;
+    void block(St& out);
+    void run(const Cmd& c);
+    void sixteenth(i64 n);
+    void playStep(int track, const Step& s, double beat, bool four, float restBeats);
+    void voice(int track, const Patch& p, float midi, float vel, float pan, float seconds);
+    void hit(int track, int shot, float vel, float pan, int delay, float semis);
+    bool partOn(const Part& p, int lv) const;
+    void tell(Role r, int side, int pitch, float vel, float len, double beat);
+    void load(int song);
+    void clearVoices();
+    const ChordDef& chordAt(double beat) const;
+
+    Bank bank_;
+    std::thread builders_[kBuilders];
+    std::atomic<int> built_{0};
+    Queue<Cmd, 1024> cmds_;
+    Queue<Cue, 1024> cues_;
+    std::atomic<bool> gun_{false};
+    std::atomic<int> gunRate_{1};
+    std::atomic<const Song*> shown_{nullptr};
+    std::atomic<float> worst_{0}, load_{0};
+
+    // The sound card's side.
+    const Song* song_ = nullptr;
+    std::vector<Track> parts_;
+    Voice v_[96];
+    Line strings_[16];
+    int nextString_ = 0;
+    Hit h_[96];
+    Due due_[256];
+    int dues_ = 0;
+    double beat_ = 0, perBlock_ = 0;
+    i64 last16_ = -1;
+    bool rolling_ = false;
+    int lv_ = 1, lvNext_ = -1;
+    double lvAt_ = 0;
+    int side_ = 0;
+    double buildFrom_ = -1, dropAt_ = -1, dropEnd_ = -1;
+    int lvAfter_ = 2;
+    double kickAt_ = -100;             // seconds, for the ducking
+    double time_ = 0;
+    float fade_ = 1, fadeStep_ = 0;
+    int gunStep_ = 0;
+    float gunCut_ = 1;
+    u32 rnd_ = 1;
+
+    Reverb hall_, room_;
+    Echo echo_;
+    Isolator iso_[2];
+    Svf master_[2], hp_[2];
+    float muffle_ = 20000, muffleTo_ = 20000, muffleRate_ = 1;
+    float sweep_ = 20;
+    Glue glue_;
+    Limiter lim_;
+    Pole dc_;
+    Svf exLow_, exBand_;
+    Shelf air_, shine_;
+    float volM_ = 1, volMu_ = 1, volFx_ = 1;
+    float crackle_ = 0, crackleTo_ = 0, crackPos_ = 0, bed_ = 0, bedTo_ = 0, bedPos_ = 0;
+    float riser_ = 0, riserPh_ = 0;
+    Svf riserF_;
+
+    // The turntable: what the band plays goes through here at the platter's speed.
+    static constexpr int kPlat = 256;
+    float pl_[kPlat]{}, pr_[kPlat]{};
+    i64 made_ = 0;
+    double read_ = 0;
+    float speed_ = 1, speedTo_ = 1, speedStep_ = 0;
+    // What was heard, for the rewind and the picture.
+    static constexpr int kPast = 1 << 18;  // 5.4 s
+    float* pastL_ = nullptr;
+    float* pastR_ = nullptr;
+    std::atomic<i64> pastAt_{0};
+    int rewinding_ = 0, rewindLen_ = 0;
+    double rewindPos_ = 0, rewindTo_ = 0;
+
+    // Where we are, for the other thread (a sequence lock).
+    struct Mark { double wall = 0, beat = 0; float bps = 2, speed = 1; bool on = false; i64 past = 0; };
+    std::atomic<u32> seq_{0};
+    Mark mark_;
+};
+
+void fft1024(const float* in, float* mag512);
+
+}  // namespace rv::snd

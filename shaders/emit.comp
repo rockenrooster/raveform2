@@ -1,0 +1,49 @@
+#version 450
+// Births: one dispatch a burst, writing its own stretch of the ring of particles.
+layout(local_size_x = 64) in;
+struct P { vec4 a; vec4 b; uint col; float size; float kind; float seed; };  // a: xyz, life left; b: velocity, whole life
+layout(set = 0, binding = 14, std430) writeonly buffer Parts { P part[]; };
+layout(push_constant) uniform PC {
+    vec4 uPos;    // xyz, w radius of the source
+    vec4 uVel;    // xyz, w spread (0 a jet, 1 a half sphere, 2 a sphere, 3 a flat ring)
+    vec4 uSpeed;  // least, most, life least, life most
+    vec4 uLook;   // size, kind, up bias, side (0, 1, 2)
+    uvec4 uN;     // first slot, count, ring size - 1, seed
+    uvec4 uCol;   // two colours to pick between, zw -
+};
+uint g;
+uint next() { g ^= g << 13; g ^= g >> 17; g ^= g << 5; return g; }
+float f() { return float(next() >> 8) * (1.0 / 16777216.0); }
+uint lerpCol(uint a, uint b, float t) {
+    uint r = 0u;
+    for (int i = 0; i < 4; ++i) r |= uint(mix(float((a >> (8 * i)) & 255u), float((b >> (8 * i)) & 255u), t) + 0.5) << (8 * i);
+    return r;
+}
+void main() {
+    uint i = gl_GlobalInvocationID.x;
+    if (i >= uN.y) return;
+    g = (i * 747796405u + uN.w * 2891336453u) | 1u;
+    next(); next(); next();
+    float z = f() * 2.0 - 1.0, an = f() * 6.2831853, q = sqrt(1.0 - z * z);
+    vec3 ball = vec3(q * cos(an), z, q * sin(an));
+    vec3 d;
+    if (uVel.w > 2.5) d = vec3(cos(an), 0.10 * z, sin(an));
+    else if (uVel.w > 1.0) d = ball;
+    else d = normalize(normalize(uVel.xyz + vec3(1e-4, 1e-4, 0.0)) + ball * uVel.w);
+    float sp = mix(uSpeed.x, uSpeed.y, f() * f() * 0.6 + f() * 0.4);
+    vec3 v = d * sp + (uVel.w > 1.0 ? uVel.xyz : vec3(0.0));
+    v.y += uLook.z * f();
+    float z2 = f() * 2.0 - 1.0, a2 = f() * 6.2831853, q2 = sqrt(1.0 - z2 * z2), rr = uPos.w * pow(f(), 0.33);
+    vec3 p = uPos.xyz + vec3(q2 * cos(a2), z2 * (uLook.y == 1.0 ? 0.25 : 1.0), q2 * sin(a2)) * rr;
+    if (uVel.w > 2.5) p = uPos.xyz + vec3(d.x, 0.0, d.z) * uPos.w;
+    p.y = max(p.y, 0.05);
+    float life = mix(uSpeed.z, uSpeed.w, f());
+    P o;
+    o.a = vec4(p, life);
+    o.b = vec4(v, life);
+    o.col = lerpCol(uCol.x, uCol.y, f());
+    o.size = uLook.x * (0.55 + 0.9 * f() * f());
+    o.kind = uLook.y + 8.0 * uLook.w;
+    o.seed = f();
+    part[(uN.x + i) & uN.z] = o;
+}

@@ -1,0 +1,42 @@
+#version 450
+// Light in the air: soft cones from the moving heads, thin lasers, and the beams that hurt. A ribbon facing the eye, cut in
+// pieces so it follows the curved world.
+#extension GL_GOOGLE_include_directive : require
+#include "common.glsl"
+struct Beam {
+    vec4 a;     // start, w radius there
+    vec4 b;     // end, w radius there
+    vec4 col;   // rgb, w how much it covers on side B
+    vec4 misc;  // x kind (0 cone, 1 laser, 2 lethal, 3 bolt), y side (0, 1, 2 both), z noise, w fade toward the end
+};
+layout(set = 0, binding = 1, std430) readonly buffer Recs { Beam beam[]; };
+layout(location = 0) out vec2 vUV;     // x along 0..1, y across -1..1
+layout(location = 1) flat out vec4 vCol;
+layout(location = 2) flat out vec4 vMisc;
+layout(location = 3) out vec3 vPos;
+layout(push_constant) uniform PC { float uMirror; };
+const int kSeg = 12;
+const vec2 kQ[6] = vec2[6](vec2(0, -1), vec2(1, -1), vec2(1, 1), vec2(0, -1), vec2(1, 1), vec2(0, 1));
+void main() {
+    Beam B = beam[gl_InstanceIndex];
+    vec2 q = kQ[gl_VertexIndex % 6];
+    float u = (float(gl_VertexIndex / 6) + q.x) / float(kSeg);
+    vec3 pa = B.a.xyz, pb = B.b.xyz;
+    if (uMirror > 0.5) pa.y = -pa.y, pb.y = -pb.y;
+    vec3 p = mix(pa, pb, u);
+    vPos = p;
+    bool air = max(abs(pa.y), abs(pb.y)) > 3.0;            // light high in the air runs straight; what lies on the record curves with it
+    vec3 w = air ? mix(bend(pa), bend(pb), u) : bend(p);
+    vec3 ax = normalize(pb - pa + 1e-5);
+    vec3 s = cross(ax, uEye.xyz - w);
+    s *= inversesqrt(max(dot(s, s), 1e-6));
+    float rad = mix(B.a.w, B.b.w, u);
+    float px = length(uEye.xyz - w) * uScreen.w * 0.9;      // never thinner than about a pixel
+    float r2 = max(rad, px);
+    w += s * q.y * r2;
+    if (B.misc.x > 2.5) w += ax * (u < 0.5 ? -r2 : r2) * (u == 0.0 || u == 1.0 ? 1.0 : 0.0);
+    vUV = vec2(u, q.y);
+    vCol = vec4(B.col.rgb * min(rad / r2, 1.0), B.col.a);
+    vMisc = B.misc;
+    gl_Position = project(w);
+}

@@ -1,0 +1,889 @@
+#include "game/game.h"
+
+#include <SDL3/SDL.h>
+
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+
+#include "game/platform.h"
+
+namespace rv {
+
+using sim::Ev;
+using sim::Phase;
+namespace S = snd;
+
+const char* certName(int c) {
+    static const char* k[] = {"", "SILVER", "GOLD", "PLATINUM", "DIAMOND"};
+    return k[clampv(c, 0, 4)];
+}
+i64 certScore(int rec, int c) {
+    const double base = 60000.0 * (1 + 0.42 * rec);
+    static const double k[] = {0, 0, 1.0, 1.9, 3.2};
+    return i64(base * k[clampv(c, 0, 4)]);
+}
+
+Content* makeGame() { return new Game(); }
+
+Game::~Game() {
+    delete w_;
+    delete[] past_;
+}
+
+bool Game::init(const Args& a, const Env& e, const ModelPack&, const FontPack& f) {
+    args_ = a, env_ = e;
+    ui_.init(&f);
+    if (!a.fresh) save_.load();
+    w_ = new sim::World();
+    past_ = new u8[kState * kPast];
+    audio_.init(a.offscreen || a.audio[0]);
+    applyVolumes();
+    rng_.reseed(a.seed >= 0 ? u64(a.seed) : u64(SDL_GetPerformanceCounter()), 5);
+    botPlays_ = a.bot[0] != 0;
+    bot_.skill = !std::strcmp(a.bot, "child") ? 0 : (!std::strcmp(a.bot, "new") ? -1 : 1);
+    eye_.quality = a.tier == 0 ? 0.3f : (a.tier == 1 ? 0.55f : 1.0f);
+    if (!std::strcmp(a.scene, "play")) {  // straight into a record: tests, pictures, measurements
+        startRecord(clampv(a.record, 0, 9), sim::Mode::Set, true, a.side == 1);
+        giveCuts(a.cuts);
+        if (a.at > 0 || a.phase[0]) fastForward(double(a.at), a.phase), giveCuts(std::strstr(a.cuts, "hype") ? "hype" : "");
+        openOn(a.screen);
+        return true;
+    }
+    go(Screen::Title);
+    crateAt_ = save_.last, crate_ = float(save_.last);
+    preview(save_.last);
+    openOn(a.screen);
+    return true;
+}
+
+// ---- Tests and pictures ----------------------------------------------------------------------------------------------------------------------
+
+void Game::giveCuts(const char* list) {
+    sim::Player& q = w_->p[0];
+    int n = 0;
+    if (std::sscanf(list, "random:%d", &n) == 1) {
+        for (int i = 0; i < n * 4 && n > 0; ++i) {
+            const int c = rng_.i(sim::kCuts);
+            if (q.cut[c] < sim::kCut[c].max) ++q.cut[c], --n;
+        }
+        return;
+    }
+    while (*list) {
+        char name[32];
+        int lv = 1, used = 0;
+        if (std::sscanf(list, "%31[^:,]:%d%n", name, &lv, &used) < 2 && std::sscanf(list, "%31[^:,]%n", name, &used) < 1) return;
+        if (!std::strcmp(name, "hype")) q.hype = 1;
+        for (int c = 0; c < sim::kCuts; ++c)
+            if (!SDL_strcasecmp(name, sim::kCut[c].name)) q.cut[c] = u8(clampv(lv, 0, int(sim::kCut[c].max)));
+        list += used;
+        while (*list == ',') ++list;
+    }
+}
+
+void Game::fastForward(double to, const char* phase) {
+    struct Named { const char* n; Phase p; };
+    static const Named kNamed[] = {{"part1", Phase::Part1}, {"pick1", Phase::Pick1}, {"part2", Phase::Part2}, {"pick2", Phase::Pick2}, {"bossin", Phase::BossIn}, {"boss", Phase::Boss}, {"runout", Phase::RunOut}};
+    const bool drop = !std::strcmp(phase, "drop");
+    Phase want = Phase::Over;
+    for (const Named& n : kNamed)
+        if (!std::strcmp(phase, n.n)) want = n.p;
+    double from = -1;
+    for (int guard = 0; guard < 120 * 60 * 12 && !w_->over; ++guard) {
+        const bool there = drop ? w_->dropping : (want == Phase::Over || w_->phase == want);
+        if (there && from < 0) from = phase[0] ? w_->beat : 0;
+        if (from >= 0 && w_->beat >= from + to) break;
+        sim::In in[2];
+        in[0] = bot_.play(*w_, 0);
+        if (drop && w_->phase == Phase::Part2 && !w_->dropping && !w_->building) w_->p[0].hype = 1, in[0].drop = true;
+        if (phase[0] && w_->p[0].cells < 3) w_->p[0].cells = w_->p[0].cellsMax;
+        w_->evs = 0;
+        w_->step(in);
+        for (int i = 0; i < w_->evs; ++i)
+            if (w_->ev[i].type == Ev::RewindUse) w_->p[0].cells = 3, w_->p[0].safe = 3;
+    }
+    w_->evs = 0;
+    const bool rest = w_->phase == Phase::Pick1 || w_->phase == Phase::Pick2 || w_->phase == Phase::RunOut;
+    audio_.muffle(20000, 0.01f), audio_.crackle(0.04f);
+    playMusic(rec_, w_->beat, w_->dropping ? 4 : (rest ? 0 : 3), w_->p[0].side);
+    eye_.side.side = w_->p[0].side;
+    if (w_->dropping) eye_.side.split = true, eye_.side.normal = norm(V2{0.94f, 0.3f}), eye_.splitIn = 0.6f;
+    camT_ = 99, fade_ = 0, sayT_ = 99;
+    camAt_ = camEye_ = {};
+    scoreShown_ = float(w_->p[0].score);
+}
+
+void Game::openOn(const char* n) {
+    if (!n[0]) return;
+    if (!std::strcmp(n, "crate")) go(Screen::Crate);
+    if (!std::strcmp(n, "settings")) go(Screen::Settings);
+    if (!std::strcmp(n, "pause")) go(Screen::Pause);
+    if (!std::strcmp(n, "result")) finishRecord(true), go(Screen::Result);
+    if (!std::strcmp(n, "over")) finishRecord(false), go(Screen::Over);
+}
+
+void Game::resize(const Env& e) { env_ = e; }
+
+void Game::applyVolumes() {
+    const float m = float(save_.music) / 100, x = float(save_.effects) / 100;
+    audio_.volumes(1, m * m, x * x * 1.05f);
+}
+
+int Game::wantTier() {
+    const int t = wantTier_;
+    wantTier_ = -1;
+    return t;
+}
+
+void Game::background(bool away) {
+    if (away) {
+        if (screen_ == Screen::Play) go(Screen::Pause);
+        save_.store();
+    }
+}
+
+// ---- Screens and records -------------------------------------------------------------------------------------------------------------
+
+void Game::go(Screen s) {
+    if (s == Screen::Settings) back_ = screen_;
+    const Screen was = screen_;
+    screen_ = s;
+    screenT_ = 0;
+    pressed_ = -1;
+    move_.on = aim_.on = false;
+    focus_ = 0;
+    if (s == Screen::Pause) audio_.speed(0, 0.55f), audio_.shot(S::NeedleLift, 0.5f), speed_ = 0;
+    if (s == Screen::Play && was == Screen::Pause) audio_.speed(1, 0.45f), speed_ = 1;
+    if (s == Screen::Title || s == Screen::Crate) {
+        if (was == Screen::Pause || was == Screen::Over || was == Screen::Result || was == Screen::Play) {
+            audio_.speed(1, 0.01f), speed_ = 1;
+            heardRec_ = -1;
+            preview(s == Screen::Title ? save_.last : crateAt_);
+        }
+        audio_.muffle(s == Screen::Title ? 900.0f : 20000.0f, 0.6f);
+        audio_.crowd(s == Screen::Title ? 0.05f : 0.02f);
+    }
+}
+
+sim::Setup Game::setupFor(int rec, sim::Mode mode) const {
+    sim::Setup st;
+    st.record = rec, st.mode = mode, st.level = save_.level;
+    st.seed = args_.seed >= 0 ? u64(args_.seed) : u64(const_cast<Rng&>(rng_).next());
+    const S::Song& s = S::song(rec + 1);
+    st.bpm = s.bpm;
+    st.stage = stageN_;
+    S::HookNote h[80];
+    st.hooks = S::hookNotes(s, h, 80);
+    for (int i = 0; i < st.hooks; ++i) st.hook[i] = {h[i].beat, h[i].midi, h[i].len};
+    return st;
+}
+
+void Game::playMusic(int rec, double from, int lv, int side) {
+    audio_.play(rec + 1, from, lv, side);
+    lvl_ = lv;
+    clock_ = from;
+    rolling_ = true;
+    m_.bpm = S::song(rec + 1).bpm;
+}
+
+// The crate: a record is heard as soon as it is looked at.
+void Game::preview(int rec) {
+    if (heardRec_ == rec) return;
+    heardRec_ = rec;
+    stage_.start(rec);
+    eye_.reset();
+    calm_ = true;
+    sim::Setup st = setupFor(rec, sim::Mode::Set);
+    w_->begin(st, nullptr, 1, 0);  // behind the menus somebody plays
+    w_->p[0].cut[int(sim::Cut::Harmony)] = 2, w_->p[0].cut[int(sim::Cut::Splash)] = 1;
+    while (w_->phase == Phase::LeadIn) {
+        sim::In in[2];
+        w_->evs = 0;
+        w_->step(in);
+    }
+    w_->phaseEnd = 1e12;
+    playMusic(rec, w_->beat, 3, crateSide_);
+    w_->p[0].side = u8(crateSide_);
+    eye_.side.side = crateSide_;
+}
+
+void Game::startRecord(int rec, sim::Mode mode, bool fresh, int side) {
+    rec_ = rec, mode_ = mode;
+    if (fresh) {
+        for (sim::Player& q : atStart_) q = sim::Player{};
+        setScore_ = 0;
+        stageN_ = 0;
+    }
+    save_.last = mode == sim::Mode::After ? save_.last : rec;
+    ++save_.plays;
+    stage_.start(rec);
+    eye_.reset();
+    calm_ = true;
+    w_->begin(setupFor(rec, mode), atStart_, 1, 0);
+    w_->p[0].side = u8(side);
+    recordFrom_ = w_->p[0].score;
+    if (save_.level == 0 && fresh) w_->p[0].cellsMax = 7, w_->p[0].cells = 7;
+    eye_.side.side = side;
+    pastN_ = 0;
+    rewind_ = 0;
+    go(Screen::Play);
+    heardRec_ = -1;
+    audio_.speed(1, 0.01f), speed_ = 1;
+    audio_.muffle(700, 0.01f);
+    audio_.crackle(0.55f);
+    audio_.crowd(0.035f);
+    audio_.shot(S::NeedleDrop, 0.95f);
+    playMusic(rec, 0, 0, side);
+    if (mode == sim::Mode::Listen) audio_.level(2, 8);
+    camT_ = 0;
+    fade_ = 1;
+    scoreShown_ = float(w_->p[0].score);
+    say(S::song(rec + 1).title, mode == sim::Mode::After ? "AFTERHOURS" : (mode == sim::Mode::Listen ? "LISTEN" : nullptr), 3.4f, true);
+}
+
+// How much of the band plays in each part of a record.
+void Game::levelFor(Phase ph) {
+    const double bar = std::floor(clock_ / 4 + 1) * 4;
+    switch (ph) {
+        case Phase::Part1:
+            audio_.level(1, w_->beat), audio_.level(1, bar);
+            audio_.muffle(20000, 0.9f), audio_.crackle(0.04f);
+            break;
+        case Phase::Pick1:
+        case Phase::Pick2: audio_.level(0, w_->beat), audio_.muffle(2600, 0.8f), audio_.shot(S::CheerS, 0.35f); break;
+        case Phase::Part2: audio_.level(2, w_->beat), audio_.muffle(20000, 0.5f); break;
+        case Phase::BossIn: audio_.level(1, w_->beat), audio_.muffle(1400, 0.4f), audio_.shot(S::SubDrop, 0.9f), audio_.shot(S::RevCym, 0.7f, 0, -5, w_->beat + 5); break;
+        case Phase::Boss: audio_.level(3, w_->beat), audio_.muffle(20000, 0.2f), audio_.shot(S::Impact, 0.9f), audio_.shot(S::Roar, 0.35f); break;
+        case Phase::RunOut: audio_.level(0, w_->beat), audio_.crackle(0.10f), audio_.shot(S::Roar, 0.6f), audio_.shot(S::Clapping, 0.4f, 0, 0, w_->beat + 3), audio_.crowd(0.10f); break;
+        default: break;
+    }
+}
+
+void Game::finishRecord(bool won) {
+    sim::Player& q = w_->p[0];
+    save_.kills += q.kills - atStart_[0].kills, save_.flips += q.flips - atStart_[0].flips, save_.mixes += q.mixes - atStart_[0].mixes, save_.drops += q.drops - atStart_[0].drops;
+    const i64 got = q.score - recordFrom_;
+    cert_ = 0, newBest_ = false;
+    if (won) {
+        cert_ = 1;
+        for (int c = 2; c <= 4; ++c)
+            if (got >= certScore(rec_, c)) cert_ = c;
+        if (stageN_ == 0) {
+            newBest_ = got > save_.best[rec_];
+            save_.best[rec_] = maxv(save_.best[rec_], got);
+            save_.cert[rec_] = maxv(save_.cert[rec_], cert_);
+            save_.reached = maxv(save_.reached, minv(rec_ + 1, 9));
+        }
+    }
+    if (mode_ == sim::Mode::Set) save_.bestSet = maxv(save_.bestSet, q.score);
+    if (mode_ == sim::Mode::After) save_.bestStage = maxv(save_.bestStage, stageN_ + (won ? 1 : 0));
+    save_.store();
+}
+
+// ---- Hands ---------------------------------------------------------------------------------------------------------------------------------
+
+sim::In Game::hands() {
+    sim::In in;
+    const float R = 15.0f * env_.dp * 1.9f;  // the stick's reach: about a thumb's swing
+    if (move_.on) {
+        V2 d = move_.at - move_.from;
+        const float l = len(d);
+        if (l > R) move_.from = move_.at - d * (R / l), d = d * (R / l);  // it follows the thumb
+        in.move = d * (1 / R);
+        if (len(in.move) < 0.08f) in.move = {};
+        else in.move = norm(in.move) * minv(1.0f, (len(in.move) - 0.08f) * 1.35f);
+    }
+    if (aim_.on) {
+        V2 d = aim_.at - aim_.from;
+        const float l = len(d);
+        if (l > R) aim_.from = aim_.at - d * (R / l), d = d * (R / l);
+        if (l > R * 0.22f) in.aim = norm(d);
+    }
+    const V2 k{float(keys_[3]) - float(keys_[2]), float(keys_[1]) - float(keys_[0])};
+    if (len2(k) > 0) in.move = norm(k);
+    if (len2(padMove_) > 0.03f) in.move = padMove_;
+    if (len2(padAim_) > 0.09f) in.aim = norm(padAim_);
+    if (mouseFire_) {  // from the ship on the screen to the pointer
+        const V3 at = ground(w_->p[0].pos, 0.6f);
+        const M4 vp = viewProj(view_.eye, view_.at, view_.fov, float(env_.w) / float(env_.h), view_.shift);
+        const V4 c = mul(vp, v4(at, 1));
+        const V2 scr{(c.x / c.w * 0.5f + 0.5f) * float(env_.w), (c.y / c.w * 0.5f + 0.5f) * float(env_.h)};
+        in.aim = norm(V2{mouse_.x - scr.x, (mouse_.y - scr.y) * 1.45f});
+    }
+    in.flip = flip_, in.drop = drop_, in.pick = i8(pick_);
+    flip_ = drop_ = false;
+    pick_ = -1;
+    return in;
+}
+
+void Game::input(const Input& i) {
+    const bool playing = screen_ == Screen::Play;
+    const bool picking = playing && (w_->phase == Phase::Pick1 || w_->phase == Phase::Pick2) && !w_->chosen[0];
+    switch (i.type) {
+        case Input::Down: {
+            mouse_ = {i.x, i.y};
+            if (i.id == -3 && playing) {  // the right mouse button
+                flip_ = true;
+                return;
+            }
+            int hit = -1;
+            for (int k = hotN_ - 1; k >= 0 && hit < 0; --k) {  // what was drawn last lies on top
+                const Button& b = hots_[k];
+                const float dx = i.x - b.x, dy = i.y - b.y;
+                if (b.round ? dx * dx + dy * dy < b.w * b.w * 0.25f : (std::fabs(dx) < b.w * 0.5f && std::fabs(dy) < b.h * 0.5f)) hit = b.id;
+            }
+            if (playing && hit == 1) {  // FLIP answers the touch, not the release; dragging on from it aims
+                flip_ = true;
+                pressed_ = 1, pressId_ = i.id;
+                if (i.id >= 0) aim_ = {true, i.id, {i.x, i.y}, {i.x, i.y}};
+                return;
+            }
+            if (playing && hit == 2) {
+                drop_ = true;
+                pressed_ = 2, pressId_ = i.id;
+                return;
+            }
+            if (hit >= 0) {
+                pressed_ = hit, pressId_ = i.id;
+                if (hit >= 100 && hit < 110) slide(hit, i.x);
+                audio_.shot(S::Tick2, 0.35f);
+                if (save_.haptics) platform::haptic(0);
+                return;
+            }
+            if (playing && !picking) {
+                if (i.id < 0) {
+                    if (i.id == -1) mouseFire_ = true;
+                    return;
+                }
+                const bool left = (i.x < float(env_.w) * 0.5f) != (save_.swap != 0);
+                Stick& s = left ? move_ : aim_;
+                if (!s.on) s = {true, i.id, {i.x, i.y}, {i.x, i.y}};
+                return;
+            }
+            drag_ = {i.x, i.y};
+            dragging_ = true;
+            dragX_ = crate_;
+            return;
+        }
+        case Input::Move:
+            if (move_.on && move_.id == i.id) move_.at = {i.x, i.y};
+            if (aim_.on && aim_.id == i.id) aim_.at = {i.x, i.y};
+            if (pressed_ >= 100 && pressed_ < 110 && pressId_ == i.id) slide(pressed_, i.x);
+            if (dragging_ && screen_ == Screen::Crate) crate_ = clampv(dragX_ - (i.x - drag_.x) / (float(env_.h) * 0.62f), -0.4f, 9.4f);
+            mouse_ = {i.x, i.y};
+            return;
+        case Input::Mouse:
+            mouse_ = {i.x, i.y};
+            if (pressed_ >= 100 && pressed_ < 110) slide(pressed_, i.x);
+            if (dragging_ && screen_ == Screen::Crate) crate_ = clampv(dragX_ - (i.x - drag_.x) / (float(env_.h) * 0.62f), -0.4f, 9.4f);
+            return;
+        case Input::Up: {
+            if (move_.on && move_.id == i.id) move_.on = false;
+            if (aim_.on && aim_.id == i.id) aim_.on = false;
+            if (i.id == -1) mouseFire_ = false;
+            if (pressed_ >= 0 && pressId_ == i.id) {
+                const int p = pressed_;
+                pressed_ = -1;
+                bool still = false;
+                for (int k = 0; k < hotN_; ++k) {
+                    const Button& b = hots_[k];
+                    if (b.id == p && std::fabs(i.x - b.x) < b.w * 0.5f + 20 * env_.dp && std::fabs(i.y - b.y) < b.h * 0.5f + 20 * env_.dp) still = true;
+                }
+                if (still && !(playing && p <= 2)) tap(p);
+            }
+            if (dragging_) {
+                dragging_ = false;
+                if (screen_ == Screen::Crate) {
+                    const float moved = i.x - drag_.x;
+                    if (std::fabs(moved) < 12 * env_.dp) {  // a tap beside the middle: the neighbour
+                        const float off = (i.x - float(env_.w) * 0.5f) / (float(env_.h) * 0.62f);
+                        if (std::fabs(off) > 0.45f && i.y < float(env_.h) * 0.75f) crateAt_ = clampv(crateAt_ + (off > 0 ? 1 : -1), 0, 9);
+                    } else {
+                        crateAt_ = clampv(int(std::floor(crate_ + 0.5f - moved * 0.0004f)), 0, 9);
+                    }
+                }
+            }
+            return;
+        }
+        case Input::Key:
+        case Input::KeyUp: {
+            const bool down = i.type == Input::Key;
+            switch (i.key) {
+                case SDLK_W: case SDLK_UP: keys_[0] = down; break;
+                case SDLK_S: case SDLK_DOWN: keys_[1] = down; break;
+                case SDLK_A: case SDLK_LEFT:
+                    keys_[2] = down;
+                    if (down && screen_ == Screen::Crate) crateAt_ = maxv(0, crateAt_ - 1);
+                    break;
+                case SDLK_D: case SDLK_RIGHT:
+                    keys_[3] = down;
+                    if (down && screen_ == Screen::Crate) crateAt_ = minv(9, crateAt_ + 1);
+                    break;
+                default: break;
+            }
+            if (!down) return;
+            if (i.key == SDLK_SPACE) {
+                if (playing) flip_ = true;
+                else if (screen_ == Screen::Crate) tap(12);
+            } else if (i.key == SDLK_E || i.key == SDLK_Q) {
+                drop_ = playing;
+            } else if (i.key == SDLK_ESCAPE || i.key == SDLK_AC_BACK) {
+                if (screen_ == Screen::Play) go(Screen::Pause);
+                else if (screen_ == Screen::Pause) go(Screen::Play);
+                else if (screen_ == Screen::Settings) go(back_), save_.store();
+                else if (screen_ == Screen::Title) quit_ = true;
+                else go(Screen::Title);
+            } else if (i.key == SDLK_RETURN) {
+                if (screen_ == Screen::Title) tap(10);
+                else if (screen_ == Screen::Crate) tap(11);
+                else if (screen_ == Screen::Pause) tap(20);
+                else if (screen_ == Screen::Result) tap(30);
+                else if (screen_ == Screen::Over) tap(40);
+            } else if (picking && i.key >= int(SDLK_1) && i.key <= int(SDLK_3)) {
+                pick_ = i.key - int(SDLK_1);
+            }
+            return;
+        }
+        case Input::PadAxis: {
+            V2& s = i.key < 2 ? padMove_ : padAim_;
+            if (i.key == SDL_GAMEPAD_AXIS_LEFTX || i.key == SDL_GAMEPAD_AXIS_RIGHTX) s.x = i.v;
+            if (i.key == SDL_GAMEPAD_AXIS_LEFTY || i.key == SDL_GAMEPAD_AXIS_RIGHTY) s.y = i.v;
+            return;
+        }
+        case Input::PadDown:
+            if (playing && !picking) {
+                if (i.key == SDL_GAMEPAD_BUTTON_SOUTH || i.key == SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER) flip_ = true;
+                if (i.key == SDL_GAMEPAD_BUTTON_NORTH || i.key == SDL_GAMEPAD_BUTTON_LEFT_SHOULDER) drop_ = true;
+            } else if (picking) {
+                if (i.key == SDL_GAMEPAD_BUTTON_WEST) pick_ = 0;
+                if (i.key == SDL_GAMEPAD_BUTTON_SOUTH) pick_ = 1;
+                if (i.key == SDL_GAMEPAD_BUTTON_EAST) pick_ = 2;
+            } else {
+                Input k;
+                k.type = Input::Key;
+                k.key = i.key == SDL_GAMEPAD_BUTTON_SOUTH ? int(SDLK_RETURN) : (i.key == SDL_GAMEPAD_BUTTON_EAST ? int(SDLK_ESCAPE) : (i.key == SDL_GAMEPAD_BUTTON_DPAD_LEFT ? int(SDLK_A) : (i.key == SDL_GAMEPAD_BUTTON_DPAD_RIGHT ? int(SDLK_D) : 0)));
+                if (k.key) input(k), k.type = Input::KeyUp, input(k);
+                return;
+            }
+            if (i.key == SDL_GAMEPAD_BUTTON_START) go(Screen::Pause);
+            return;
+        default: return;
+    }
+}
+
+// ---- What the events sound like ----------------------------------------------------------------------------------------------------------------
+
+void Game::say(const char* t, const char* sub, float hold, bool big) {
+    std::snprintf(say_, sizeof say_, "%s", t);
+    std::snprintf(sub_, sizeof sub_, "%s", sub ? sub : "");
+    sayT_ = 0, sayHold_ = hold, sayBig_ = big, sayHuge_ = false;
+}
+void Game::hint(int bit, const char* t, float hold) {
+    if (save_.taught & (1 << bit)) return;
+    save_.taught |= 1 << bit;
+    std::snprintf(hint_, sizeof hint_, "%s", t);
+    hintT_ = hold;
+}
+
+void Game::event(const sim::Event& e) {
+    const bool behind = screen_ != Screen::Play && screen_ != Screen::Pause;  // the menus' demonstration stays quiet
+    const float pan = clampv((e.pos.x - view_.at.x) / 24, -0.85f, 0.85f);
+    const bool here = e.side >= 2 || e.side == w_->p[0].side || w_->dropping;
+    const float vol = here ? 1.0f : 0.25f;
+    auto sfx = [&](int id, float g, float semis = 0, double at = -1) {
+        if (!behind) audio_.shot(id, g * vol, pan, semis, at);
+    };
+    auto buzz = [&](int k) {
+        if (!behind && save_.haptics) platform::haptic(k);
+    };
+    switch (e.type) {
+        case Ev::Ahead:
+            if (behind || !here || screen_ != Screen::Play) break;
+            {   // where it stands is where it is heard
+                const float p = clampv((e.pos.x - w_->p[0].pos.x) / 16, -0.95f, 0.95f);
+                float h = e.v;
+                if (e.b > 0) {  // the tune's own notes
+                    int lo = 127, hi = 0;
+                    for (int k = 0; k < w_->setup.hooks; ++k) lo = minv(lo, int(w_->setup.hook[k].pitch)), hi = maxv(hi, int(w_->setup.hook[k].pitch));
+                    h = hi > lo ? 0.25f + 0.75f * float(int(e.b) - lo) / float(hi - lo) : 0.5f;
+                }
+                audio_.needle(e.beat, h, p, 0.35f + 0.55f * e.w);
+            }
+            break;
+        case Ev::Kill: {
+            ++killsNow_;
+            if (killsNow_ > 5) break;  // many at once are one sound
+            const bool big = e.v > 0.9f;
+            const float step[5] = {0, 3, 5, 7, 10};
+            sfx(big ? S::PopBig : S::Pop, big ? 0.62f : 0.36f / (1 + 0.25f * float(killsNow_ - 1)), step[killsNow_ % 5] - (big ? 3.0f : 0.0f) + (e.side == 1 ? 4.0f : 0.0f));
+            if (e.w > 0.3f) sfx(S::Glass, 0.22f, step[(killsNow_ * 2) % 5]);
+            break;
+        }
+        case Ev::Hit: if (e.v >= 2 && rng_.chance(0.5f)) sfx(S::Spark, 0.12f, rng_.f(-4, 4)); break;
+        case Ev::Flip: {
+            sfx(S::Whoosh, 0.80f, e.b ? 2.0f : -2.0f);
+            sfx(e.w > 0.5f ? S::Scratch2 : S::Scratch1, e.w > 0.5f ? 0.42f : 0.28f);
+            audio_.side(e.b);
+            buzz(3);
+            if (behind) break;
+            if (e.w > 0.5f) sfx(S::Glass, 0.35f, 5);
+            save_.taught |= 1 << 2;
+            hintT_ = minv(hintT_, 0.2f);
+            break;
+        }
+        case Ev::Mix: if (!behind) say("IN THE MIX", nullptr, 0.7f), audio_.shot(S::CheerS, 0.16f, rng_.f(-0.5f, 0.5f), rng_.f(-1, 2)); break;
+        case Ev::FlipDeny: sfx(S::Deny, 0.22f); break;
+        case Ev::Toss: sfx(S::Toss, minv(0.14f + 0.03f * e.v, 0.4f)); break;
+        case Ev::Hurt:
+            sfx(S::Hurt, 0.95f);
+            buzz(2);
+            if (e.v <= 1 && !behind) audio_.shot(S::Deny, 0.4f, 0, 5), say("LAST CELL", nullptr, 1.0f);
+            break;
+        case Ev::Down: sfx(S::Hurt, 1.0f, -5), buzz(2); break;
+        case Ev::Cell: sfx(S::Shield, 0.55f), buzz(1); break;
+        case Ev::Pickup: sfx(S::Pickup, 0.30f); break;
+        case Ev::HypeFull:
+            if (behind) break;
+            sfx(S::Charge, 0.55f);
+            audio_.shot(S::CheerL, 0.40f);
+            buzz(1);
+            say("DROP THE BEAT", "HYPE IS FULL", 1.8f);
+            break;
+        case Ev::BuildStart:
+            if (behind) break;
+            audio_.build(w_->beat, e.beat);
+            audio_.crowd(0.12f);
+            buzz(1);
+            break;
+        case Ev::DropStart:
+            if (behind) break;
+            audio_.dropEnds(e.beat, w_->phase == Phase::Boss ? 3 : 2);
+            say("DROP", nullptr, 1.5f, true), sayHuge_ = true;
+            buzz(4);
+            break;
+        case Ev::DropEnd: sfx(S::Boom, 0.75f), audio_.crowd(0.035f), buzz(2); break;
+        case Ev::Blast: sfx(e.w > 0.5f ? (e.v > 3 ? S::Boom : S::PopBig) : S::PopBig, minv(0.20f + 0.10f * e.v, 0.7f), 3 - e.v); break;
+        case Ev::Beam: sfx(S::Zap, 0.42f, -5); break;
+        case Ev::Laser: sfx(S::Zap, 0.38f, 2); break;
+        case Ev::Zap: if (rng_.chance(0.6f)) sfx(S::Zap, 0.14f, 9); break;
+        case Ev::Slam: sfx(e.a >= 200 ? S::Boom : S::Thud, minv(0.16f + 0.14f * e.v, 0.75f), e.a >= 200 ? -2.0f : 0.0f); if (e.a >= 200 && e.v > 3) buzz(1); break;
+        case Ev::Dash: if (e.v > 0.5f && here) sfx(S::Whoosh, 0.26f, 5); break;
+        case Ev::Teleport: sfx(S::Zap, 0.13f, 12); break;
+        case Ev::Taken: sfx(S::Scratch1, 0.4f), sfx(S::Pickup, 0.4f), sfx(S::NeedleDrop, 0.5f), buzz(1), picked_ = pick_; break;
+        case Ev::SideFlood:
+            if (behind) break;
+            if (e.a == 0) say(e.side ? "SIDE B ENDS" : "SIDE A ENDS", "BE ON THE OTHER ONE", 2.6f), sfx(S::Charge, 0.4f, -12);
+            else audio_.shot(S::Boom, 0.6f, 0, -4), audio_.shot(S::Spinback, 0.4f);
+            break;
+        case Ev::BossIn: say(sim::kRecord[w_->setup.record].boss, "HEADLINER", 3.2f, true); break;
+        case Ev::BossPhase: if (e.a > 0) sfx(S::Impact, 0.7f), sfx(S::CheerL, 0.35f), buzz(2); break;
+        case Ev::BossPart: sfx(S::Boom, 0.7f, 2), sfx(S::Glass, 0.5f, -7); break;
+        case Ev::BossHurt: if (rng_.chance(e.b ? 0.28f : 0.10f)) sfx(e.b ? S::Spark : S::Rim, 0.16f, e.b ? rng_.f(0, 5) : -6.0f); break;
+        case Ev::BossDead:
+            sfx(S::Impact, 1.0f), sfx(S::Boom, 0.9f, -3);
+            audio_.shot(S::Roar, 0.8f), buzz(4);
+            break;
+        case Ev::Phase: if (!behind) levelFor(Phase(e.a)); break;
+        case Ev::RewindUse: {
+            if (behind) {
+                w_->p[0].cells = 3, w_->p[0].safe = 3;
+                break;
+            }
+            // Back about three seconds, to a moment when it still lived.
+            rewindBack_ = minv(pastN_ - 1, 46);
+            if (rewindBack_ < 2) {
+                w_->p[0].cells = 3, w_->p[0].safe = 3;
+                break;
+            }
+            rewind_ = rewindFrom_ = 1.45f;
+            sim::World* old = reinterpret_cast<sim::World*>(past_ + kState * size_t((pastAt_ - 1 - rewindBack_ + kPast * 4) % kPast));
+            audio_.rewind(rewind_, old->beat);
+            audio_.shot(S::Spinback, 0.5f);
+            say("REWIND", nullptr, 1.6f, true);
+            buzz(5);
+            break;
+        }
+        default: break;
+    }
+}
+
+// ---- The clock, the steps -----------------------------------------------------------------------------------------------------------------------------
+
+void Game::hear(float dt) {
+    const double now = nowSeconds();
+    const float bps = m_.bpm / 60;
+    if (soundOn_ && !args_.fixed) {
+        const S::Heard h = audio_.heard(now, latency_);
+        clock_ += double(dt * bps * h.speed);
+        const double off = h.beat - clock_;
+        if (h.playing && rewind_ <= 0) clock_ += std::fabs(off) > 0.6 ? off : off * double(minv(dt * 5, 1.0f));  // the ear is right; the eye follows gently
+    } else {
+        // No sound card (pictures, tests): the band plays into nothing, exactly in step.
+        static float sink[2 * 4096];
+        static double carry = 0;
+        carry += double(dt) * 48000;
+        int n = int(carry);
+        carry -= n;
+        while (n > 0) {
+            const int k = minv(n, 4096);
+            audio_.mix(sink, k);
+            n -= k;
+        }
+        const S::Heard h = audio_.heard(now, 0);
+        clock_ += double(dt * bps * speed_);
+        if (h.playing && rewind_ <= 0) clock_ = clock_ + (h.beat - clock_) * 0.2;
+    }
+    // Envelopes from the cues, at the beat they are heard.
+    auto fall = [&](float& v, float rate) { v *= std::exp(-rate * dt); };
+    fall(m_.kick, 9), fall(m_.snare, 8), fall(m_.hat, 18), fall(m_.bass, 5), fall(m_.lead, 5), fall(m_.chord, 3);
+    m_.cueCount = 0;
+    m_.beats = clock_;
+    S::Cue c;
+    while (audio_.cue(clock_, c)) {
+        const float v = minv(c.vel, 1.2f);
+        switch (c.role) {
+            case S::Role::Kick: m_.kick = maxv(m_.kick, v); break;
+            case S::Role::Snare: m_.snare = maxv(m_.snare, v); break;
+            case S::Role::Hat: m_.hat = maxv(m_.hat, v * 0.8f); break;
+            case S::Role::Bass: m_.bass = maxv(m_.bass, v); break;
+            case S::Role::Chord:
+            case S::Role::Pad: m_.chord = maxv(m_.chord, v * 0.9f); break;
+            case S::Role::Lead: m_.lead = maxv(m_.lead, v); break;
+            default: break;
+        }
+        if (m_.cueCount < countOf(m_.cues) && (c.role == S::Role::Lead || c.role == S::Role::Chord || c.role == S::Role::Arp))
+            m_.cues[m_.cueCount++] = {u8(c.role == S::Role::Lead ? 0 : (c.role == S::Role::Chord ? 1 : 3)), c.side, c.pitch, v, c.len};
+    }
+    float wave[256], spec[64], loud;
+    audio_.look(latency_, wave, spec, loud);
+    for (int i = 0; i < 256; ++i) m_.wave[i] = damp(m_.wave[i], clampv(wave[i] * 1.6f, -1.0f, 1.0f), 30, dt);
+    for (int i = 0; i < 64; ++i) m_.spec[i] = spec[i] > m_.spec[i] ? damp(m_.spec[i], spec[i], 40, dt) : damp(m_.spec[i], spec[i], 7, dt);
+    m_.level = damp(m_.level, sat(loud * 3.6f), 8, dt);
+}
+
+void Game::events(DrawList& d) {
+    SidePal pal[2];
+    std::memcpy(static_cast<void*>(pal), recordLook(rec_ = w_->setup.record).side, sizeof pal);
+    for (int i = 0; i < w_->evs; ++i) {
+        eye_.event(w_->ev[i], *w_, d, pal);
+        event(w_->ev[i]);
+    }
+    w_->evs = 0;
+}
+
+void Game::stepWorld(float dt, DrawList& d) {
+    if (rewind_ > 0) {  // the past, backwards
+        rewind_ -= dt;
+        const float u = 1 - sat(rewind_ / rewindFrom_);
+        const int back = int(float(rewindBack_) * (u * u * (3 - 2 * u)) + 0.5f);
+        std::memcpy(static_cast<void*>(w_), past_ + kState * size_t((pastAt_ - 1 - back + kPast * 4) % kPast), kState);
+        w_->evs = 0;
+        eye_.side.side = w_->p[0].side, eye_.side.wave = false;
+        clock_ = w_->beat;
+        if (rewind_ <= 0) {
+            sim::Player& q = w_->p[0];
+            q.cells = maxv(q.cells, 3), q.safe = 3.0f, q.rewinds = maxv(0, q.rewinds - 1);
+            for (int i = 0; i < w_->bullets; ++i)
+                if (len2(w_->b[i].pos - q.pos) < 120) w_->b[i].on = false;
+            pastN_ = 0;
+        }
+        return;
+    }
+    int guard = 0;
+    while (w_->beat + double(w_->dBeat) <= clock_ && guard++ < 14) {
+        sim::In in[sim::kPlayers];
+        const bool demo = screen_ != Screen::Play;
+        if (demo || botPlays_) in[0] = bot_.play(*w_, 0), flip_ = drop_ = false;
+        else in[0] = hands();
+        if (demo) in[0].drop = false, w_->p[0].safe = 1;
+        w_->step(in);
+        events(d);
+        if (rewind_ > 0) return;
+        if (w_->tick - pastTick_ >= 8 || w_->tick < pastTick_) {
+            pastTick_ = w_->tick;
+            std::memcpy(past_ + kState * size_t(pastAt_), static_cast<const void*>(w_), kState);
+            pastAt_ = (pastAt_ + 1) % kPast;
+            pastN_ = minv(pastN_ + 1, kPast);
+        }
+    }
+    if (guard >= 14 && clock_ - w_->beat > 1.5) clock_ = w_->beat;  // far behind (a long pause of the machine): do not race
+}
+
+// ---- The camera -----------------------------------------------------------------------------------------------------------------------------------------------
+
+void Game::camera(float dt, Picture& p) {
+    const sim::Player& q = w_->p[0];
+    camT_ += dt;
+    const float aspect = float(env_.w) / float(maxv(env_.h, 1));
+    const bool menu = screen_ == Screen::Title || screen_ == Screen::Crate || (screen_ == Screen::Settings && back_ == Screen::Title);
+    V3 at, eye;
+    float fov = 0.86f, shift = 0.20f, bend = 0.0042f;
+    if (menu) {  // low over the edge, the sky open for the words
+        const float a = std::sin(time_ * 0.07f) * 0.5f;
+        at = {q.pos.x * 0.12f, 2.6f, q.pos.y * 0.10f - 2};
+        eye = {std::sin(a) * 33, 6.4f + 0.7f * std::sin(time_ * 0.21f), std::cos(a) * 33};
+        fov = 0.72f, shift = -0.34f, bend = 0.0030f;
+    } else {
+        const V2 lead = q.pos * 0.80f + q.vel * 0.13f + q.aimAt * (q.aimed ? 1.6f : 0.5f);
+        V2 want = lead;
+        float zoom = 1.0f, low = 0;
+        if (w_->boss.on && !w_->boss.dead) want = lerp(want, w_->boss.pos, 0.20f), zoom = 1.12f;
+        if (w_->building) zoom *= 1 - 0.24f * float(sat(1 - (w_->dropFrom - w_->beat) / 5));
+        if (w_->dropping) {
+            const float u = float(w_->beat - w_->dropFrom);
+            zoom *= 1.10f + 0.30f * std::exp(-u * 0.55f), low = 0.55f * std::exp(-u * 0.4f);
+        }
+        if (w_->phase == Phase::BossIn) {
+            const float u = float(w_->beat - w_->start);
+            const float k = smooth(0, 1.5f, u) * (1 - smooth(5.5f, 7.8f, u));
+            want = lerp(want, w_->boss.pos * 0.55f, k), low = maxv(low, 0.85f * k), zoom *= 1 + 0.12f * k;
+        }
+        if (w_->phase == Phase::RunOut || w_->phase == Phase::Over) low = maxv(low, 0.7f), zoom *= 1.15f;
+        const float in = 1 - smooth(0.3f, 5.2f, camT_);  // the needle drops: from the rim's height up to our own
+        low = maxv(low, in), zoom *= 1 + 0.35f * in;
+        camZoom_ = damp(camZoom_, zoom, w_->dropping ? 9.0f : 3.2f, dt), camLow_ = damp(camLow_, low, w_->dropping ? 8.0f : 3.0f, dt);
+        const float l = camLow_;
+        at = ground(want, 0) + V3{0, 1.6f * l, -2.0f * l};
+        eye = at + V3{0, lerp(13.2f, 5.2f, l), lerp(15.4f, 21.0f, l)} * camZoom_;
+        fov = lerp(0.86f, 0.80f, l), shift = lerp(0.20f, 0.05f, l), bend = lerp(0.0042f, 0.0030f, l);
+    }
+    const float rate = menu ? 2.5f : 6.5f;
+    if (camAt_.x == 0 && camAt_.y == 0 && camAt_.z == 0 && camEye_.y == 0) camAt_ = at, camEye_ = eye;
+    camAt_ = damp(camAt_, at, rate, dt), camEye_ = damp(camEye_, eye, rate, dt);
+    view_.fov = damp(view_.fov, fov, 4, dt), view_.shift = damp(view_.shift, shift, 4, dt), view_.bend = damp(view_.bend, bend, 4, dt);
+    const float sh = eye_.shake * (save_.calm ? 0.35f : 1.0f) * 0.22f, t = time_ * 31;
+    const V3 j{sh * std::sin(t * 1.1f), sh * std::sin(t * 1.37f + 1), sh * std::sin(t * 0.93f + 2)};
+    view_.at = camAt_ + j * 0.6f;
+    view_.eye = camEye_ + j;
+    if (!menu) view_.eye += (view_.at - view_.eye) * (0.012f * m_.kick + 0.05f * eye_.punch);
+    FrameU& f = p.f;
+    f.vp = viewProj(view_.eye, view_.at, view_.fov, aspect, view_.shift);
+    f.invVp = inverse(f.vp);
+    // The sky is hung lower than the true horizon, where the curved record leaves room for it.
+    float hor = 1.5f;
+    const float back = len(V2{view_.eye.x - view_.at.x, view_.eye.z - view_.at.z});
+    for (int i = 0; i < 40; ++i) {
+        const float d = 4 + 2.0f * float(i), drop = view_.bend * sq(maxv(d - 5, 0.0f));
+        hor = minv(hor, std::atan2(view_.eye.y + drop, d + back));
+    }
+    skyLift_ = damp(skyLift_, hor, 5, dt);
+    // Shock waves, from the record to the lens.
+    for (int i = 0; i < 3; ++i) {
+        const V4 s = eye_.shock[i];
+        if (s.w <= 0 || s.z <= 0) continue;
+        V3 g = ground({s.x, s.y}, 0.4f);
+        const float dx = g.x - view_.at.x, dz = g.z - view_.at.z, dd = maxv(std::sqrt(dx * dx + dz * dz) - 5, 0.0f);
+        g.y -= view_.bend * dd * dd;
+        const V4 c = mul(f.vp, v4(g, 1));
+        if (c.w < 1) continue;
+        const float h = 2 * c.w * std::tan(view_.fov * 0.5f);
+        p.post.shock[i] = {c.x / c.w * 0.5f + 0.5f, c.y / c.w * 0.5f + 0.5f, s.z / h, s.w * 0.020f * (save_.calm ? 0.4f : 1.0f)};
+    }
+}
+
+// ---- A frame ---------------------------------------------------------------------------------------------------------------------------------------------------------
+
+void Game::frame(float dt, Picture& p) {
+    time_ += dt, screenT_ += dt;
+    ui_.begin(&p.d);
+    const float seen = dt;
+    // Too slow for this machine? One step lighter, once in a while.
+    if (!args_.fixed && args_.tier < 0 && save_.quality < 0 && time_ > 6) {
+        ++frames_;
+        slowFrames_ += seen > 1.55f / env_.hz ? 1.0f : 0.0f;
+        if (frames_ >= int(env_.hz * 5)) {
+            if (slowFrames_ > float(frames_) * 0.30f && autoTier_ != 0) autoTier_ = autoTier_ < 0 ? 0 : autoTier_ - 1, wantTier_ = maxv(autoTier_, 0);
+            frames_ = 0, slowFrames_ = 0;
+        }
+    }
+    hear(dt);
+    killsNow_ = 0;
+    if (screen_ == Screen::Crate) {  // the record in the middle is the one that plays
+        if (!dragging_) crate_ = damp(crate_, float(crateAt_), 9, dt);
+        if (heardRec_ != crateAt_) {
+            crateWait_ += dt;
+            if (crateWait_ > 0.32f) crateWait_ = 0, preview(crateAt_);
+        } else {
+            crateWait_ = 0;
+        }
+    }
+    const bool runs = screen_ != Screen::Pause && !(screen_ == Screen::Settings && back_ == Screen::Pause) && screen_ != Screen::Over;
+    if (runs) stepWorld(dt, p.d);
+    const bool demo = screen_ != Screen::Play && screen_ != Screen::Pause;
+    if (demo && screen_ != Screen::Result && screen_ != Screen::Over && w_->alive[0] + w_->alive[1] < 6 && w_->phase != Phase::Over) w_->dir.nextAt = minv(w_->dir.nextAt, w_->beat + 1);
+    eye_.update(dt * (rewind_ > 0 ? 0.0f : 1.0f));
+    if (!w_->dropping && eye_.side.split) {  // the split closes over the side we are on
+        eye_.side.split = false, eye_.splitIn = 0;
+        eye_.side.wave = true, eye_.side.centre = w_->p[0].pos, eye_.side.radius = 0.5f, eye_.side.glow = 1, eye_.side.side = w_->p[0].side;
+        audio_.side(w_->p[0].side);
+    }
+    const sim::Player& me = w_->p[0];
+    audio_.gun(screen_ == Screen::Play && me.firing && !me.down && rewind_ <= 0);
+    audio_.gunRate(me.side == 1 && !w_->dropping ? 2 : 1);
+
+    camera(dt, p);
+    stage_.calm = damp(stage_.calm, screen_ == Screen::Play && (w_->phase == Phase::Pick1 || w_->phase == Phase::Pick2 || w_->phase == Phase::LeadIn) ? 1.0f : 0.0f, 2, dt);
+    const float build = w_->building ? float(sat(1 - (w_->dropFrom - w_->beat) / 5)) : 0;
+    stage_.needleGlow = damp(stage_.needleGlow, w_->building ? 0.2f : (w_->phase == Phase::LeadIn ? 0.6f : 1.0f), 4, dt);
+    stage_.update(dt, m_, me.hype, w_->dropping ? 1.0f : 0.0f, build);
+    const float ahead = float(clampv((clock_ - w_->beat) / double(maxv(w_->dBeat, 1e-6f)), 0.0, 2.0)) * (runs && rewind_ <= 0 ? 1.0f : 0.0f);
+    const int nside = eye_.side.side;
+    const M4 vp = p.f.vp, inv = p.f.invVp;
+    stage_.draw(p.f, p.d, m_, view_, eye_.side, w_->needle(nside) + float(ahead * w_->dBeat) * kTau / 8 * w_->needleDir(nside), w_->needleDir(nside), time_);
+    p.f.vp = vp, p.f.invVp = inv;
+    p.f.label.y = skyLift_;
+    p.f.label.z = w_->needle(nside ^ 1);  // the other side's own needle
+    p.f.tier.z = float(save_.calm);
+    eye_.draw(*w_, p.d, p.f, eye_.side, m_, ahead, time_, 0);
+
+    // The record's own breath: every kick a ring from the middle; dust in the air.
+    if (m_.kick > 0.95f && !kicked_) p.d.ripple.add({{0, 0, 3.4f, 3.4f}, {1, 0, kBlob, 0}, {0, 5.5f + 3.0f * me.hype, 0, 0}}), kicked_ = true;
+    if (m_.kick < 0.6f) kicked_ = false;
+    dust_ += dt * 60;
+    while (dust_ > 2) {
+        dust_ -= 2;
+        const V2 a = ddir(rng_.f() * kTau) * (24 * std::sqrt(rng_.f()));
+        const SidePal& P = p.f.side[nside];
+        const V4 c = P.acc[rng_.i(2)];
+        Burst b{};
+        b.pos = {a.x, 0.8f, a.y, 3.5f}, b.vel = {0, 1, 0, 2}, b.speed = {0.1f, 0.6f, 3.5f, 8}, b.look = {0.028f, kDust, 0, float(nside)};
+        b.n[1] = u32(maxv(8.0f, 70 * eye_.quality)), b.n[3] = rng_.next();
+        b.col[0] = packRgba8({c.x, c.y, c.z}, 0.28f), b.col[1] = packRgba8(lerp({c.x, c.y, c.z}, {1, 1, 1}, 0.5f), 0.20f);
+        p.d.bursts.add(b);
+    }
+    p.d.excite = clampv(0.25f + 0.45f * me.hype + 0.35f * m_.level + (w_->dropping ? 0.5f : 0.0f) - 0.35f * stage_.calm, 0.0f, 1.2f);
+    p.d.sway = stage_.calm;
+    p.d.barsTall = 2.0f + 1.4f * me.hype + (w_->dropping ? 1.6f : 0.0f);
+    p.ground.dt = dt * (screen_ == Screen::Pause ? 0.06f : (rewind_ > 0 ? 0.5f : 1.0f));
+    p.ground.suck = build * build * 1.1f;
+    p.ground.dyeFade = w_->dropping ? 0.45f : 0.62f;
+
+    // The lens.
+    Post& o = p.post;
+    const float fl = eye_.flash * (save_.calm ? 0.25f : 1.0f);
+    o.exposure = 1 + 0.65f * fl - 0.28f * build;
+    o.split = (eye_.split + 0.0025f * m_.kick + 0.010f * build) * (save_.calm ? 0.4f : 1.0f);
+    o.vignette = (nside ? 0.22f : 0.38f) + 0.35f * build;
+    o.saturation = 1.06f - 0.55f * eye_.hurt * 0.6f - (rewind_ > 0 ? 0.65f : 0.0f) + 0.10f * (w_->dropping ? 1.0f : 0.0f);
+    o.tint = lerp(V3{1, 1, 1}, V3{1.25f, 0.62f, 0.66f}, 0.55f * eye_.hurt);
+    o.bloom = nside ? 0.34f : 0.62f;
+    if (screen_ == Screen::Pause || (screen_ == Screen::Settings && back_ == Screen::Pause)) o.exposure *= 0.55f, o.saturation = 0.75f;
+    if (screen_ == Screen::Over) o.saturation = 0.25f, o.exposure *= 0.7f;
+    if (rewind_ > 0) o.split = 0.03f + 0.02f * std::sin(time_ * 40);
+    fade_ = damp(fade_, 0, 2.6f, dt);
+    o.fade = sat(fade_);
+    if (build > 0.8f) o.fade = maxv(o.fade, (build - 0.8f) * 1.4f);
+
+    // What the hands feel: the kick, faintly, while the beat is dropped.
+    if (w_->dropping && screen_ == Screen::Play && save_.haptics && int(std::floor(clock_)) != hapticBeat_) hapticBeat_ = int(std::floor(clock_)), platform::haptic(1);
+
+    if (args_.shot[0] && std::getenv("RV_TRACE")) RV_LOG("beat %.2f clock %.2f phase %d", w_->beat, clock_, int(w_->phase));
+    if (screen_ == Screen::Play && w_->phase == Phase::Over && rewind_ <= 0) {
+        finishRecord(w_->won);
+        if (w_->won) go(Screen::Result);
+        else audio_.speed(0, 0.9f), audio_.shot(S::NeedleLift, 0.8f), go(Screen::Over);
+    }
+    if (!args_.noHud) drawUi(p, dt);
+}
+
+}  // namespace rv

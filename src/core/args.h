@@ -1,0 +1,24 @@
+#pragma once
+// Arguments: argv on the desktop, the `args` extra of the intent on Android (debuggable builds only).
+#include "core/base.h"
+namespace rv {
+struct Args {
+    char scene[32] = "game";      // game | look | sheet | bench
+    char shot[260] = "";          // a picture: written at frame --frames
+    int frames = 0, strip = 1, stripStep = 6;
+    int w = 2400, h = 1080;
+    int record = 0, side = 0, tier = -1;
+    float speed = 1, seconds = 0;
+    bool offscreen = false, silent = false, noAudio = false, validate = false, fixed = false, fresh = false, noHud = false;
+    char bot[16] = "";
+    char pick[64] = "";           // what the scene shows, its own words
+    i64 seed = -1;
+    char audio[260] = "";         // render the mix into this file
+    int stage = 0;
+    float at = 0;                 // beats played before the first frame shown
+    char phase[16] = "";          // play on, unseen, to: part1 pick1 part2 pick2 bossin boss drop runout
+    char screen[16] = "";         // open on: title crate settings pause result over
+    char cuts[200] = "";          // a build to start with: "harmony:3,splash:2" or "random:8"
+};
+bool parseArgs(int argc, char** argv, Args& a);
+}  // namespace rv

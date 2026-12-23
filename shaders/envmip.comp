@@ -1,0 +1,14 @@
+#version 450
+// The light probe's next, rougher copy: a tent over four by four texels.
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(set = 0, binding = 10, rgba16f) uniform readonly image2D iIn;
+layout(set = 0, binding = 11, rgba16f) uniform writeonly image2D iOut;
+void main() {
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy), n = imageSize(iIn) - 1, s = imageSize(iOut);
+    if (p.x >= s.x || p.y >= s.y) return;
+    const float w[4] = float[4](0.125, 0.375, 0.375, 0.125);
+    vec3 c = vec3(0.0);
+    for (int y = 0; y < 4; ++y)
+        for (int x = 0; x < 4; ++x) c += imageLoad(iIn, clamp(p * 2 + ivec2(x, y) - 1, ivec2(0), n)).rgb * w[x] * w[y];
+    imageStore(iOut, p, vec4(c, 1.0));
+}

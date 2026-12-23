@@ -1,0 +1,963 @@
+#include "sim/world.h"
+
+#include <cstring>
+
+namespace rv::sim {
+
+namespace {
+float ab(float x) { return x < 0 ? -x : x; }
+constexpr float kFlipR = 8.5f, kMixR = 12.0f;
+}  // namespace
+
+// ---- Small things --------------------------------------------------------------------------------------------------------
+
+void World::emit(Ev t, V2 at, V2 d, float v, float w, int a, int b2, int side, double bt) {
+    if (evs >= kEvents) return;
+    Event& e2 = ev[evs++];
+    e2.type = t, e2.pos = at, e2.dir = d, e2.v = v, e2.w = w, e2.a = u8(a), e2.b = u8(b2), e2.side = u8(side), e2.beat = bt < 0 ? beat : bt;
+}
+
+float World::needleAt(int side, double bt) const {
+    // Two bars a turn. Side B's runs back from the other end.
+    const double t = bt / 8;
+    const float f = float(t - std::floor(t)) * kTau;
+    return (side ? kPi - f : f) + boss.needleShift[side];
+}
+float World::needle(int side) const { return needleAt(side, beat); }
+
+bool World::seen(int side) const {
+    for (int i = 0; i < players; ++i)
+        if (p[i].here && !p[i].down && p[i].side == side) return true;
+    return false;
+}
+float World::hard() const { return setup.level == 0 ? 0.72f : (setup.level == 2 ? 1.25f : 1.0f); }
+float World::hpScale() const {
+    const float r = float(setup.record) + 1.6f * float(setup.stage);
+    return (1 + 0.15f * r) * (setup.level == 0 ? 0.8f : (setup.level == 2 ? 1.2f : 1.0f)) * (players > 1 ? 1.35f : 1.0f);
+}
+V2 World::inside(V2 q, float r) const {
+    const float l = len(q);
+    return l > r ? q * (r / l) : q;
+}
+
+const Player& World::closest(V2 at, int side) const {
+    const Player* best = &p[0];
+    float d = 1e9f;
+    for (int i = 0; i < players; ++i) {
+        const Player& q = p[i];
+        if (!q.here || q.down) continue;
+        const float x = len2(q.pos - at) + (side < 2 && q.side != side && !dropping ? 900.0f : 0.0f);
+        if (x < d) d = x, best = &q;
+    }
+    return *best;
+}
+
+V2 World::where(int t) const {
+    if (t < 0) return {};
+    if (t >= kMaxEnemies) return boss.part[t - kMaxEnemies].pos;
+    return e[t].pos;
+}
+
+int World::nearest(V2 at, int side, float within, bool withBoss) const {
+    int best = -1;
+    float d = within * within;
+    for (int i = 0; i < enemies; ++i) {
+        const Enemy& x = e[i];
+        if (!x.on || x.birth > 0.4f || !(dropping || x.side == 2 || x.side == side)) continue;
+        if (x.type == Foe::ArpBody && x.link >= 0) continue;  // the head leads
+        float q = len2(x.pos - at);
+        if (x.type == Foe::Note) q *= 1.25f;                   // what walks at you comes before what sits still
+        if (q < d) d = q, best = i;
+    }
+    if (withBoss && boss.on && !boss.dead) {
+        float bd = 1e9f;
+        int bp = -1;
+        for (int i = 0; i < boss.parts; ++i) {
+            const BossPart& q = boss.part[i];
+            if (!q.on || !(dropping || q.side == 2 || q.side == side) || (q.hpMax > 0 && q.hp <= 0)) continue;
+            const float x = len2(q.pos - at) * (q.open ? 1.0f : 9.0f);
+            if (x < bd) bd = x, bp = i;
+        }
+        if (bp >= 0 && (best < 0 || d > 36.0f) && bd < 45.0f * 45.0f * 9) best = kMaxEnemies + bp;
+    }
+    return best;
+}
+
+Enemy* World::spawn(Foe f, V2 at, int side, float birth) {
+    int slot = -1;
+    for (int i = 0; i < enemies; ++i)
+        if (!e[i].on) {
+            slot = i;
+            break;
+        }
+    if (slot < 0) {
+        if (enemies >= kMaxEnemies) return nullptr;
+        slot = enemies++;
+    }
+    Enemy& x = e[slot];
+    x = Enemy{};
+    const FoeDef& d = kFoe[int(f)];
+    x.on = true;
+    x.type = f, x.side = u8(side);
+    x.pos = x.home = inside(at);
+    x.hp = x.hpMax = d.hp * hpScale();
+    if (f == Foe::Stereo) x.hp2 = x.hp = x.hpMax * 0.5f;
+    x.birth = birth;
+    x.id = nextId++;
+    x.height = rng.f(0.15f, 0.95f);
+    x.k = rng.f();
+    x.spin = rng.f(0, kTau);
+    for (V2& t : x.trail) t = x.pos;
+    emit(Ev::Spawn, x.pos, {}, birth, d.r, int(f), 0, side);
+    return &x;
+}
+
+void World::fire(V2 at, V2 v, int side, int kind, float r) {
+    if (building || dropping) return;  // the drop is ours
+    for (int i = 0; i < kMaxBullets; ++i) {
+        const int k = i < bullets ? i : bullets;
+        if (i < bullets && b[i].on) continue;
+        if (k >= kMaxBullets) return;
+        if (k == bullets) ++bullets;
+        Bullet& q = b[k];
+        q = Bullet{};
+        q.on = true, q.side = u8(side), q.kind = u8(kind), q.pos = at, q.r = r;
+        q.vel = v * (kRecord[setup.record].bulletSpeed * (setup.level == 0 ? 0.78f : 1.0f));
+        q.life = 9;
+        return;
+    }
+}
+void World::fan(V2 at, float ang, int n, float spread, float speed, int side, int kind) {
+    for (int i = 0; i < n; ++i) {
+        const float a = ang + (n > 1 ? (float(i) / float(n - 1) - 0.5f) * spread : 0);
+        fire(at, ddir(a) * speed, side, kind);
+    }
+}
+void World::ringOf(V2 at, int n, float speed, int side, float turn, int kind) {
+    for (int i = 0; i < n; ++i) fire(at, ddir(turn + kTau * float(i) / float(n)) * speed, side, kind);
+}
+Beam* World::line(V2 a, V2 b2, float w, float warn, float live, int side, int owner) {
+    for (Beam& q : beam)
+        if (!q.on) {
+            q = Beam{};
+            q.on = true, q.a = a, q.b = b2, q.w = w, q.warn = q.warn0 = warn, q.live = live, q.side = u8(side), q.owner = i16(owner);
+            q.len = len(b2 - a), q.ang = angleOf(b2 - a);
+            emit(Ev::BeamWarn, a, b2, warn, w, 0, 0, side);
+            return &q;
+        }
+    return nullptr;
+}
+void World::burst(V2 at, float r, float warn, int side) {
+    for (Blast& q : blast)
+        if (!q.on) {
+            q = Blast{};
+            q.on = true, q.pos = at, q.r = r, q.warn = q.warn0 = warn, q.side = u8(side);
+            emit(Ev::BlastWarn, at, {}, warn, r, 0, 0, side);
+            return;
+        }
+}
+Ring* World::wave(V2 at, float speed, float w, int side, float gap, float gapW, float mx) {
+    for (Ring& q : ring)
+        if (!q.on) {
+            q = Ring{};
+            q.on = true, q.pos = at, q.speed = speed, q.w = w, q.side = u8(side), q.gap = gap, q.gapW = gapW, q.max = mx;
+            emit(Ev::Ring, at, {}, speed, mx, 0, 0, side);
+            return &q;
+        }
+    return nullptr;
+}
+Shot* World::shoot(int who, int kind, V2 at, V2 v, float dmg, float r, float life, int pierce) {
+    for (int i = 0; i < kMaxShots; ++i) {
+        const int k = i < shots ? i : shots;
+        if (i < shots && s[i].on) continue;
+        if (k >= kMaxShots) return nullptr;
+        if (k == shots) ++shots;
+        Shot& q = s[k];
+        q = Shot{};
+        q.on = true, q.owner = u8(who), q.side = p[who].side, q.kind = u8(kind), q.pos = at, q.vel = v, q.dmg = dmg, q.r = r, q.life = life, q.pierce = pierce;
+        return &q;
+    }
+    return nullptr;
+}
+
+void World::addHype(int i, float v) {
+    Player& q = p[i];
+    if (dropping || building) return;
+    const float was = q.hype;
+    q.hype = sat(q.hype + v * (1 + 0.25f * float(q.lv(Cut::HypeMan))));
+    q.bestHype = maxv(q.bestHype, q.hype);
+    if (was < 1 && q.hype >= 1) emit(Ev::HypeFull, q.pos, {}, 0, 0, i);
+}
+
+// ---- Harm -------------------------------------------------------------------------------------------------------------------------
+
+void World::kill(int i, int who) {
+    Enemy& x = e[i];
+    if (!x.on) return;
+    x.on = false;
+    const FoeDef& d = kFoe[int(x.type)];
+    Player& q = p[who];
+    const bool air = x.y > 0.35f;
+    ++q.kills;
+    q.sinceKill = 0;
+    q.score += i64(d.score) * q.mult() * (air ? 2 : 1) * (dropping ? 2 : 1) / ((x.flags & kRush) ? 4 : 1);
+    addHype(who, d.hype * (air ? 1.5f : 1.0f));
+    emit(Ev::Kill, x.pos, x.vel, d.r, x.y, int(x.type), (air ? 1 : 0) | (x.height > 0.5f ? 2 : 0), x.side);
+    if (x.type == Foe::Wobble)
+        for (int k = 0; k < 3; ++k) {
+            const V2 v = ddir(x.spin + kTau * float(k) / 3);
+            if (Enemy* c = spawn(Foe::Wob2, x.pos + v * 0.6f, x.side, 0)) c->vel = v * 9.0f;
+        }
+    if (x.type == Foe::Peak && x.state < 2) area(x.pos, 3.4f, 5.0f * hpScale(), x.side, who, 7), emit(Ev::Blast, x.pos, {}, 3.4f, 1, 1, 0, x.side);
+    if (x.type == Foe::ArpHead)  // the next in line takes over
+        for (int k = 0; k < enemies; ++k)
+            if (e[k].on && e[k].type == Foe::ArpBody && e[k].link == i) {
+                e[k].type = Foe::ArpHead;
+                e[k].hp = e[k].hpMax = kFoe[int(Foe::ArpHead)].hp * 0.5f * hpScale();
+                e[k].link = -1;
+                break;
+            }
+    if (x.type == Foe::ArpBody)
+        for (int k = 0; k < enemies; ++k)
+            if (e[k].on && e[k].link == i && e[k].type == Foe::ArpBody) e[k].link = x.link;  // the chain closes up
+    if (const int f = q.lv(Cut::Feedback); f > 0 && !(x.flags & 128)) {
+        V2 from = x.pos;
+        int left = f;
+        for (int k = 0; k < enemies && left > 0; ++k) {
+            Enemy& y = e[k];
+            if (!y.on || y.birth > 0.3f || !(dropping || y.side == x.side || y.side == 2) || len2(y.pos - from) > 36) continue;
+            y.flags |= 128;  // a spark's own kill does not spark
+            emit(Ev::Zap, from, y.pos, 0, 0, 0, 0, x.side);
+            hurt(k, 2.0f, from, who);
+            y.flags &= 127;
+            --left;
+        }
+    }
+}
+
+void World::hurt(int i, float dmg, V2 from, int who, bool) {
+    Enemy& x = e[i];
+    if (!x.on || x.birth > 0.4f) return;
+    if (x.y > 0.35f) dmg *= 2;
+    x.flash = 1;
+    if (x.type == Foe::Stereo) {  // two bodies, one on each side
+        float& h = p[who].side ? x.hp2 : x.hp;
+        float& o = p[who].side ? x.hp : x.hp2;
+        h -= dropping ? dmg * 0.6f : dmg;
+        if (dropping) o -= dmg * 0.6f;
+        emit(Ev::Hit, x.pos, x.pos - from, dmg, x.y, int(x.type), 0, x.side);
+        if (x.hp <= 0 && x.hp2 <= 0) kill(i, who);
+        return;
+    }
+    x.hp -= dmg;
+    emit(Ev::Hit, x.pos, x.pos - from, dmg, x.y, int(x.type), 0, x.side);
+    if (x.hp <= 0) kill(i, who);
+}
+
+void World::hurtBoss(int k, float dmg, V2 at, int who) {
+    if (!boss.on || boss.dead) return;
+    BossPart& q = boss.part[k];
+    if (boss.state == 0) return;  // still arriving
+    const float d = q.open ? dmg : dmg * 0.25f;
+    q.flash = q.open ? 1.0f : 0.35f;
+    if (q.hpMax > 0 && q.hp > 0) {
+        q.hp -= d;
+        if (q.hp <= 0) emit(Ev::BossPart, q.pos, {}, q.r, 0, k, boss.id, q.side);
+    }
+    boss.hp -= d;
+    boss.flash = maxv(boss.flash, q.open ? 0.6f : 0.2f);
+    p[who].score += i64(d * 6 * float(p[who].mult()));
+    addHype(who, d * 0.0009f);
+    emit(Ev::BossHurt, at, at - q.pos, d, q.y, k, q.open, q.side);
+    if (boss.hp <= 0) bossDie();
+}
+
+void World::area(V2 at, float r, float dmg, int side, int who, float push) {
+    for (int i = 0; i < enemies; ++i) {
+        Enemy& x = e[i];
+        if (!x.on || x.birth > 0.4f || !(dropping || side == 2 || x.side == 2 || x.side == side)) continue;
+        const V2 d = x.pos - at;
+        const float l = len(d), rr = r + kFoe[int(x.type)].r;
+        if (l > rr) continue;
+        if (push != 0 && x.type != Foe::Sub) x.vel += norm(d) * (push * (1 - 0.6f * l / rr));
+        hurt(i, dmg, at, who);
+    }
+    if (boss.on && !boss.dead)
+        for (int k = 0; k < boss.parts; ++k) {
+            const BossPart& q = boss.part[k];
+            if (q.on && (dropping || side == 2 || q.side == 2 || q.side == side) && len(q.pos - at) < r + q.r) hurtBoss(k, dmg, at, who);
+        }
+}
+
+void World::hurtPlayer(int i, V2 from, Why why) {
+    Player& q = p[i];
+    if (!q.here || q.down || q.safe > 0 || dropping || building || phase == Phase::RunOut || setup.mode == Mode::Listen) return;
+    ++q.hits;
+    --q.cells;
+    q.safe = 2.0f;
+    q.hype *= 0.5f;
+    q.vel += norm(q.pos - from) * 9.0f;
+    emit(Ev::Hurt, q.pos, q.pos - from, float(q.cells), 0, i, int(why), q.side);
+    for (int k = 0; k < bullets; ++k)  // the panic clears the air
+        if (b[k].on && b[k].side == q.side && len2(b[k].pos - q.pos) < 90) b[k].on = false, emit(Ev::Clear, b[k].pos, {}, 0, 0, 0, 0, b[k].side);
+    area(q.pos, 6.5f, 1.5f, q.side, i, 13);
+    if (q.cells > 0) return;
+    if (q.rewinds > 0 && players == 1) {
+        --q.rewinds;
+        q.cells = 0;
+        emit(Ev::RewindUse, q.pos, {}, 0, 0, i);
+        return;
+    }
+    q.down = true;
+    emit(Ev::Down, q.pos, {}, 0, 0, i, 0, q.side);
+    bool any = false;
+    for (int k = 0; k < players; ++k) any = any || (p[k].here && !p[k].down);
+    if (!any) over = true, won = false, phaseTo(Phase::Over);
+}
+
+void World::clearAll(bool reward) {
+    for (int i = 0; i < bullets; ++i)
+        if (b[i].on) b[i].on = false, emit(Ev::Clear, b[i].pos, {}, 0, 0, 0, 0, b[i].side);
+    for (Beam& q : beam) q.on = false;
+    for (Blast& q : blast) q.on = false;
+    for (Ring& q : ring) q.on = false;
+    for (int i = 0; i < enemies; ++i)
+        if (e[i].on) {
+            if (reward) p[0].score += kFoe[int(e[i].type)].score;
+            e[i].on = false;
+            emit(Ev::Pop, e[i].pos, {}, kFoe[int(e[i].type)].r, 0, int(e[i].type), 0, e[i].side);
+        }
+}
+
+// ---- Beginning and phases ----------------------------------------------------------------------------------------------------------
+
+void World::begin(const Setup& st, const Player* carry, int n, double from) {
+    std::memset(static_cast<void*>(this), 0, sizeof *this);
+    setup = st;
+    rng.reseed(st.seed * 977 + u64(st.record) * 31 + u64(st.stage) * 7919, 11);
+    players = clampv(n, 1, kPlayers);
+    slow = 1;
+    boss = Boss{};
+    nextId = 1;
+    beat = start = from;
+    dBeat = st.bpm / (60.0f * kTick);
+    for (int i = 0; i < kPlayers; ++i) {
+        p[i] = carry ? carry[i] : Player{};
+        Player& q = p[i];
+        q.here = i < players, q.down = false;
+        q.pos = {players > 1 ? (i ? 3.0f : -3.0f) : 0.0f, 9.0f};
+        q.vel = {};
+        q.safe = 2.5f;
+        q.side = u8(players > 1 ? i : 0);
+        q.flipWait = 0, q.fresh = 0, q.charge = 0, q.muted = 0;
+        for (V2& v : q.past) v = q.pos;
+        if (carry && q.cells < q.cellsMax) ++q.cells;
+        q.cells = maxv(q.cells, 3);
+    }
+    for (Enemy& x : e) x = Enemy{};
+    if (st.mode == Mode::Listen) {
+        phase = Phase::Part1, phaseEnd = 1e12;
+        return;
+    }
+    phase = Phase::LeadIn;
+    phaseEnd = from + 16;
+    emit(Ev::Phase, {}, {}, 0, 0, int(phase));
+}
+
+void World::phaseTo(Phase ph) {
+    phase = ph;
+    start = beat;
+    const double bar = std::floor(beat / 4 + 1e-9) * 4;
+    switch (ph) {
+        case Phase::Part1:
+            phaseEnd = bar + 80;
+            dir = Director{};
+            dir.nextAt = bar;
+            dir.cellAt = bar + 60;
+            break;
+        case Phase::Pick1:
+        case Phase::Pick2:
+            clearAll(true);
+            phaseEnd = 1e12;
+            offerCuts();
+            break;
+        case Phase::Part2:
+            phaseEnd = bar + 96;
+            dir.nextAt = bar;
+            dir.cellAt = bar + 48;
+            break;
+        case Phase::BossIn:
+            phaseEnd = bar + 8;
+            bossBegin();
+            break;
+        case Phase::Boss: phaseEnd = 1e12; break;
+        case Phase::RunOut: phaseEnd = bar + 20; break;
+        case Phase::Over: phaseEnd = 1e12; break;
+        default: break;
+    }
+    emit(Ev::Phase, {}, {}, 0, 0, int(ph));
+}
+
+void World::offerCuts() {
+    for (int i = 0; i < players; ++i) {
+        chosen[i] = false;
+        // Three different ones: held cuts come back sooner, and one of the three is always for a weapon.
+        float w[kCuts];
+        for (int k = 0; k < kCuts; ++k) {
+            const CutDef& c = kCut[k];
+            const int lv = p[i].cut[k];
+            w[k] = lv >= c.max ? 0 : c.weight * (lv > 0 ? 2.1f : 1.0f);
+            if (Cut(k) == Cut::Rewind && (players > 1 || p[i].rewinds >= 3)) w[k] = 0;
+            if (Cut(k) == Cut::Headphones && p[i].cells <= 2) w[k] *= 3;
+        }
+        for (int n = 0; n < 3; ++n) {
+            float sum = 0;
+            for (int k = 0; k < kCuts; ++k) sum += (n == 0 && kCut[k].side == 2) ? 0 : w[k];
+            float r = rng.f() * sum;
+            int got = -1;
+            for (int k = 0; k < kCuts; ++k) {
+                const float x = (n == 0 && kCut[k].side == 2) ? 0 : w[k];
+                if (x <= 0) continue;
+                got = k;
+                if ((r -= x) <= 0) break;
+            }
+            offer[i][n] = got;
+            if (got >= 0) w[got] = 0;
+        }
+        for (int n = 0; n < 2; ++n) {  // the weapon's card should not always lie first
+            const int m = n + rng.i(3 - n);
+            const int t = offer[i][n];
+            offer[i][n] = offer[i][m], offer[i][m] = t;
+        }
+    }
+    emit(Ev::Choice, {}, {}, 0, 0);
+    bool none = true;  // everything is already in the crate: straight on
+    for (int i = 0; i < players; ++i) {
+        const bool empty = offer[i][0] < 0 && offer[i][1] < 0 && offer[i][2] < 0;
+        chosen[i] = empty;
+        none = none && empty;
+    }
+    if (none) phaseEnd = std::floor(beat / 4 + 1e-9) * 4 + 8;
+}
+
+void World::take(int i, int n) {
+    const int c = offer[i][n];
+    if (c < 0 || chosen[i]) return;
+    chosen[i] = true;
+    Player& q = p[i];
+    if (q.cut[c] < kCut[c].max) ++q.cut[c];
+    if (Cut(c) == Cut::Headphones) q.cellsMax = minv(q.cellsMax + 1, 8), q.cells = q.cellsMax;
+    if (Cut(c) == Cut::Rewind) ++q.rewinds;
+    emit(Ev::Taken, q.pos, {}, 0, 0, i, c);
+    bool all = true;
+    for (int k = 0; k < players; ++k) all = all && (chosen[k] || !p[k].here);
+    if (all) phaseEnd = std::floor(beat / 4 + 1e-9) * 4 + (beat - std::floor(beat / 4) * 4 > 2.5 ? 8 : 4);  // on with it at the next bar line but not at once
+}
+
+// ---- The ship -----------------------------------------------------------------------------------------------------------------------------
+
+void World::doFlip(int i, bool onBeat) {
+    Player& q = p[i];
+    q.side ^= 1;
+    ++q.flips;
+    const int cf = q.lv(Cut::Crossfade);
+    const float r = (onBeat ? kMixR : kFlipR) * (1 + 0.24f * float(cf));
+    const float dmg = (onBeat ? 3.0f : 2.0f) * (1 + 0.7f * float(cf));
+    q.safe = maxv(q.safe, 0.5f);
+    q.fresh = onBeat ? 6.0f : 4.0f;
+    q.flipWait = onBeat ? 0.45f : 2.0f;
+    if (onBeat) ++q.mixes, addHype(i, 0.045f);
+    emit(Ev::Flip, q.pos, {}, r, onBeat ? 1.0f : 0.0f, i, q.side, q.side);
+    if (onBeat) emit(Ev::Mix, q.pos, {}, r, 0, i);
+    int tossed = 0;
+    for (int k = 0; k < enemies; ++k) {
+        Enemy& x = e[k];
+        if (!x.on || x.birth > 0.6f || !(dropping || x.side == 2 || x.side == q.side)) continue;
+        const V2 d = x.pos - q.pos;
+        const float l = len(d);
+        if (l > r + kFoe[int(x.type)].r) continue;
+        const bool heavy = x.type == Foe::Sub;
+        x.stun = heavy ? 0.5f : 1.25f;
+        if (!heavy) x.vy = 7.6f, x.y = maxv(x.y, 0.05f), x.vel = norm(d) * (9.0f * (1 - 0.5f * l / r));
+        x.state = 0, x.t = 0;
+        ++tossed;
+        hurt(k, dmg, q.pos, i);
+    }
+    if (tossed) emit(Ev::Toss, q.pos, {}, float(tossed), 0, i);
+    const int sm = q.lv(Cut::Sampler);
+    for (int k = 0; k < bullets; ++k) {
+        Bullet& x = b[k];
+        if (!x.on || x.side != q.side || len2(x.pos - q.pos) > r * r) continue;
+        x.on = false;
+        emit(Ev::Clear, x.pos, {}, 0, 0, 0, 0, x.side);
+        if (sm) shoot(i, 5, x.pos, norm(x.pos - q.pos) * 22.0f, 1.6f * float(sm), 0.34f, 1.6f, 0);
+    }
+    if (boss.on && !boss.dead)
+        for (int k = 0; k < boss.parts; ++k)
+            if (boss.part[k].on && (boss.part[k].side == 2 || boss.part[k].side == q.side) && len(boss.part[k].pos - q.pos) < r + boss.part[k].r) hurtBoss(k, dmg * 2, q.pos, i);
+    if (const int bs = q.lv(Cut::Backspin))
+        for (Whirl& w : whirl)
+            if (!w.on) {
+                w = {true, q.side, q.pos, 0, bs, bs >= 3 ? 2 : 1};
+                break;
+            }
+}
+
+void World::doDrop(int i) {
+    Player& q = p[i];
+    building = true;
+    dropBy = i;
+    dropFrom = (std::floor((beat + 3.0) / 4) + 1) * 4;
+    ++q.drops;
+    dir.floodAt = -1;
+    for (int k = 0; k < bullets; ++k)
+        if (b[k].on) b[k].on = false, emit(Ev::Clear, b[k].pos, {}, 0, 0, 0, 0, b[k].side);
+    for (Beam& x : beam) x.on = false;
+    for (Blast& x : blast) x.on = false;
+    for (Ring& x : ring) x.on = false;
+    emit(Ev::BuildStart, q.pos, {}, float(dropFrom - beat), 0, i, 0, 2, dropFrom);
+}
+
+void World::weapons(int i, bool on16, i64 n16) {
+    Player& q = p[i];
+    // Whom to shoot at: the stick decides where, or the ship finds the nearest itself.
+    const int side = q.side;
+    V2 dirv = q.aimAt;
+    q.target = i16(nearest(q.pos, side, 23, true));
+    const float speed = side ? 25.0f : 36.0f;
+    auto lead = [&](int t) {
+        const V2 at = where(t), v = t < kMaxEnemies ? e[t].vel : boss.vel;
+        const float d = len(at - q.pos);
+        return norm(at + v * minv(d / speed, 0.5f) - q.pos, q.aimAt);
+    };
+    if (q.aimed) {
+        // A little help: within nine degrees the shot goes where it was meant.
+        float best = 0.988f;
+        for (int k = 0; k < enemies; ++k) {
+            const Enemy& x = e[k];
+            if (!x.on || x.birth > 0.4f || !(dropping || x.side == 2 || x.side == side)) continue;
+            const V2 d = x.pos - q.pos;
+            const float l = len(d);
+            if (l < 0.5f || l > 24) continue;
+            const float c = dot(d, q.aimAt) / l;
+            if (c > best) best = c, dirv = lead(k);
+        }
+        q.firing = true;
+    } else if (q.target >= 0) {
+        dirv = lead(q.target);
+        q.aimAt = norm(lerp(q.aimAt, dirv, 0.35f), dirv);
+        q.firing = true;
+    } else {
+        q.firing = false;
+    }
+    if (setup.mode == Mode::Listen) q.firing = q.aimed;
+    if (phase == Phase::Pick1 || phase == Phase::Pick2 || phase == Phase::RunOut || phase == Phase::LeadIn) q.firing = q.firing && q.aimed;
+    if (q.muted > 0 && !dropping) q.firing = false;
+    if (building) q.firing = false;
+
+    const float boost = (q.fresh > 0 ? 1.5f : 1.0f) * (dropping ? 1.6f : 1.0f);
+    const bool useA = side == 0 || dropping, useB = side == 1 || dropping;
+    const float rate = (1 + 0.34f * float(q.lv(Cut::Sequencer))) * (q.charge > 0 ? 2.0f : 1.0f);
+    const i64 n32 = i64(std::floor(beat * 8 + 1e-9)), was32 = i64(std::floor((beat - double(dBeat)) * 8 + 1e-9));
+    if (q.firing && useA && n32 != was32) {
+        // Credit on the 1/32 grid: one shot a sixteenth, more as the sequencer speeds up.
+        const float a = float(n32) * rate * 0.5f, z = float(n32 - 1) * rate * 0.5f;
+        const int shotsNow = int(std::floor(a + 0.001f) - std::floor(z + 0.001f));
+        if (shotsNow > 0) {
+            const int h = q.lv(Cut::Harmony);
+            const int lanes = h == 0 ? 1 : (h == 1 ? 2 : (h == 2 ? 3 : 5));
+            const int pierce = q.lv(Cut::Sustain) == 0 ? 0 : (q.lv(Cut::Sustain) == 1 ? 1 : (q.lv(Cut::Sustain) == 2 ? 3 : 99));
+            for (int k = 0; k < lanes; ++k) {
+                const float o = float(k) - float(lanes - 1) * 0.5f;
+                const V2 d = lanes == 5 ? rot(dirv, o * 0.085f) : dirv;
+                const V2 at = q.pos + d * 1.1f + perp(dirv) * (o * (lanes == 5 ? 0.22f : 0.42f));
+                if (Shot* x = shoot(i, 0, at, d * 36.0f, (lanes == 5 ? 0.85f : 1.0f) * boost, 0.30f, 0.66f, pierce)) x->side = dropping ? u8(2) : u8(0);
+            }
+            emit(Ev::Shoot, q.pos + dirv * 1.2f, dirv, float(lanes), 0, i, int(n16 & 15), 0);
+            if (const int dl = q.lv(Cut::Delay))
+                for (int k = 1; k <= dl; ++k) {
+                    const int back = int(float(k) * 0.5f / dBeat);
+                    if (back >= 96) break;
+                    const int at = (q.pastAt - back + 96 * 2) % 96;
+                    if (Shot* x = shoot(i, 4, q.past[at] + q.pastAim[at] * 0.8f, q.pastAim[at] * 32.0f, 0.5f * boost, 0.28f, 0.6f, pierce)) x->side = dropping ? u8(2) : u8(0);
+                }
+        }
+    }
+    const i64 n8 = i64(std::floor(beat * 2 * (q.charge > 0 ? 2 : 1) + 1e-9)), was8 = i64(std::floor((beat - double(dBeat)) * 2 * (q.charge > 0 ? 2 : 1) + 1e-9));
+    if (q.firing && useB && n8 != was8) {
+        const float wide = 0.80f * (1 + 0.34f * float(q.lv(Cut::WideBrush)));
+        const float dmg = 2.5f * (1 + 0.42f * float(q.lv(Cut::HeavyInk))) * boost;
+        if (Shot* x = shoot(i, 1, q.pos + dirv * 1.2f, dirv * 25.0f, dmg, wide, 0.62f, 3)) x->side = dropping ? u8(2) : u8(1);
+        emit(Ev::Brush, q.pos + dirv * 1.2f, dirv, wide, 0, i, int(n8 & 7), 1);
+    }
+    if (!on16) return;
+    const bool beatNow = (n16 & 3) == 0;
+    const i64 nb = n16 >> 2;
+    if (dropping && beatNow) {  // the beat itself is a weapon while it is dropped
+        area(q.pos, 4.4f, 2.0f, 2, i, 9);
+        emit(Ev::Ring, q.pos, {}, 18, 4.6f, 1, 1, 2);
+    }
+    if (const int qn = q.lv(Cut::Quills); qn && useB && beatNow && q.target >= 0)
+        for (int k = 0; k < qn * 2; ++k)
+            if (Shot* x = shoot(i, 2, q.pos, rot(dirv, (float(k) - float(qn) + 0.5f) * 0.55f + kPi * 0.0f) * 13.0f, 1.5f * boost, 0.32f, 2.2f, 0)) x->side = dropping ? u8(2) : u8(1);
+    if (const int lz = q.lv(Cut::Laser); lz && useA && beatNow && q.firing) {
+        const i64 every = lz == 1 ? 4 : (lz == 2 ? 2 : 1);
+        if (nb % every == 0) {
+            const V2 end = q.pos + dirv * 34.0f;
+            emit(Ev::Laser, q.pos, end, 0.55f, 0, i, 0, 0);
+            for (int k = 0; k < enemies; ++k) {
+                Enemy& x = e[k];
+                if (!x.on || x.birth > 0.4f || !(dropping || x.side == 2 || x.side == 0)) continue;
+                const V2 d = x.pos - q.pos;
+                if (dot(d, dirv) > 0 && ab(cross(dirv, d)) < 0.6f + kFoe[int(x.type)].r) hurt(k, 4.0f * boost, q.pos, i);
+            }
+            if (boss.on && !boss.dead)
+                for (int k = 0; k < boss.parts; ++k) {
+                    const BossPart& x = boss.part[k];
+                    const V2 d = x.pos - q.pos;
+                    if (x.on && (dropping || x.side == 2 || x.side == 0) && dot(d, dirv) > 0 && ab(cross(dirv, d)) < 0.5f + x.r) hurtBoss(k, 4.0f * boost, x.pos, i);
+                }
+        }
+    }
+    if (const int bl = q.lv(Cut::Blot); bl && useB && beatNow && nb % (bl == 1 ? 8 : 4) == 0) {
+        for (int n = 0; n < (bl == 3 ? 2 : 1); ++n) {
+            int best = -1, most = 0;  // where they stand thickest
+            for (int k = 0; k < 14; ++k) {
+                const int c = enemies ? rng.i(enemies) : 0;
+                if (!enemies || !e[c].on || !(dropping || e[c].side == 1 || e[c].side == 2)) continue;
+                int near = 0;
+                for (int m = 0; m < enemies; ++m) near += e[m].on && len2(e[m].pos - e[c].pos) < 16;
+                if (near > most) most = near, best = c;
+            }
+            V2 at = best >= 0 ? e[best].pos : (boss.on ? boss.part[0].pos : q.pos + dirv * 8.0f);
+            if (best >= 0 || boss.on)
+                if (Shot* x = shoot(i, 3, at, {}, 9.0f * boost, 3.6f, 0.42f, 99)) x->side = dropping ? u8(2) : u8(1);
+        }
+    }
+    if (const int sc = q.lv(Cut::Sidechain); sc && beatNow && !building) {
+        const float r = 3.2f + 1.3f * float(sc - 1);
+        area(q.pos, r, sc == 1 ? 0.0f : 1.0f * float(sc - 1), side, i, 11 + 2.0f * float(sc));
+        emit(Ev::Ring, q.pos, {}, 14, r, 1, 1, side);
+    }
+}
+
+void World::stepPlayer(int i, const In& in) {
+    Player& q = p[i];
+    if (!q.here || q.down) return;
+    const float db = dBeat;
+    q.safe = maxv(0.0f, q.safe - kDt);
+    q.flipWait = maxv(0.0f, q.flipWait - db);
+    q.fresh = maxv(0.0f, q.fresh - db);
+    q.charge = maxv(0.0f, q.charge - db);
+    q.muted = maxv(0.0f, q.muted - kDt);
+    q.sinceKill += kDt;
+    if (q.sinceKill > 5 && !dropping && !building && q.hype < 1) q.hype = maxv(0.0f, q.hype - 0.012f * kDt);
+    // Moving: quick to answer, a little glide.
+    V2 want = in.move;
+    if (len2(want) > 1) want = norm(want);
+    const float top = 11.6f * (1 + 0.12f * float(q.lv(Cut::Slipmat))) * (dropping ? 1.12f : 1.0f);
+    const float k = len2(want) > 0.0004f ? 17.0f : 8.5f;
+    q.vel += (want * top - q.vel) * (k * kDt);
+    q.pos += q.vel * kDt;
+    const float l = len(q.pos);
+    if (l > kEdge) {
+        const V2 n = q.pos * (1 / l);
+        q.pos = n * kEdge;
+        const float out = dot(q.vel, n);
+        if (out > 0) q.vel -= n * out;
+    }
+    if (l < kSpindle + 0.45f) q.pos = norm(q.pos, {0, 1}) * (kSpindle + 0.45f);
+    q.aimed = len2(in.aim) > 0.04f;
+    if (q.aimed) q.aimAt = norm(in.aim, q.aimAt);
+    q.ang = q.firing ? angleOf(q.aimAt) : (len2(q.vel) > 1 ? angleOf(q.vel) : q.ang);
+    q.pastAt = (q.pastAt + 1) % 96;
+    q.past[q.pastAt] = q.pos, q.pastAim[q.pastAt] = q.aimAt;
+
+    if (in.flip) {
+        if (q.flipWait <= 0 && !building) {
+            const float ph = float(beat - std::floor(beat)), off = minv(ph, 1 - ph) / dBeat * kDt;
+            doFlip(i, off < 0.095f);
+        } else {
+            emit(Ev::FlipDeny, q.pos, {}, 0, 0, i);
+        }
+    }
+    if (in.drop && q.hype >= 1 && !building && !dropping && phase != Phase::Over && phase != Phase::RunOut && !(phase == Phase::BossIn)) doDrop(i);
+    if (in.pick >= 0 && in.pick < 3 && (phase == Phase::Pick1 || phase == Phase::Pick2)) take(i, in.pick);
+
+    const i64 n16 = i64(std::floor(beat * 4 + 1e-9)), w16 = i64(std::floor((beat - double(dBeat)) * 4 + 1e-9));
+    weapons(i, n16 != w16, n16);
+
+    // The needle's gift.
+    if (const int nr = q.lv(Cut::NeedleRider)) {
+        const float d = ab(wrapPi(angleOf(q.pos) - needle(q.side)));
+        if (d < 0.10f && len(q.pos) > 3 && q.charge <= 0) q.charge = nr == 1 ? 2.0f : (nr == 2 ? 3.0f : 5.0f), emit(Ev::Shielded, q.pos, {}, 1, 0, i, 1, q.side);
+    }
+    if (const int hh = q.lv(Cut::HiHats)) {
+        const int n = hh == 1 ? 2 : (hh == 2 ? 3 : 5);
+        q.hatAng += kTau / 2 * db;
+        const bool cutNow = n16 != w16;
+        for (int k2 = 0; k2 < n; ++k2) {
+            const V2 at = q.pos + ddir(q.hatAng + kTau * float(k2) / float(n)) * 2.5f;
+            for (int m = 0; m < bullets; ++m)
+                if (b[m].on && b[m].side == q.side && b[m].kind != 2 && len2(b[m].pos - at) < 0.5f) b[m].on = false, emit(Ev::Clear, b[m].pos, {}, 0, 0, 0, 0, q.side);
+            if (cutNow) area(at, 0.7f, 1.1f, q.side, i, 0);
+        }
+    }
+}
+
+// ---- What flies ------------------------------------------------------------------------------------------------------------------------------
+
+void World::stepShots() {
+    // A grid of four-metre cells over the enemies.
+    constexpr int G = 14;
+    static_assert(G * 4 >= 54);
+    i16 head[G * G], next[kMaxEnemies];
+    for (i16& h : head) h = -1;
+    auto cellOf = [&](V2 q) { return clampv(int((q.y + 28) * 0.25f), 0, G - 1) * G + clampv(int((q.x + 28) * 0.25f), 0, G - 1); };
+    for (int i = 0; i < enemies; ++i) {
+        if (!e[i].on || e[i].birth > 0.4f) continue;
+        const int c = cellOf(e[i].pos);
+        next[i] = head[c], head[c] = i16(i);
+    }
+    while (shots > 0 && !s[shots - 1].on) --shots;
+    for (int i = 0; i < shots; ++i) {
+        Shot& q = s[i];
+        if (!q.on) continue;
+        q.t += kDt;
+        q.life -= kDt;
+        if (q.kind == 3) {  // a blot, falling
+            if (q.life <= 0) {
+                q.on = false;
+                area(q.pos, q.r, q.dmg, q.side, q.owner, 5);
+                emit(Ev::Blast, q.pos, {}, q.r, 1, 3, 0, q.side == 2 ? 1 : q.side);
+            }
+            continue;
+        }
+        if (q.kind == 2 || q.kind == 5) {  // they look for someone
+            const int t = nearest(q.pos, q.side == 2 ? p[q.owner].side : q.side, 13, true);
+            if (t >= 0) {
+                const V2 d = norm(where(t) - q.pos);
+                const float sp = minv(len(q.vel) + 26 * kDt, 24.0f);
+                q.vel = norm(lerp(norm(q.vel), d, minv(11.0f * kDt * (1 + q.t * 2), 1.0f)), d) * sp;
+            }
+        }
+        if (q.kind == 1) q.vel = q.vel * (1 - 1.5f * kDt);
+        q.pos += q.vel * kDt;
+        if (q.life <= 0 || len2(q.pos) > 27.5f * 27.5f) {
+            q.on = false;
+            continue;
+        }
+        const int cx = clampv(int((q.pos.x + 28) * 0.25f), 0, G - 1), cy = clampv(int((q.pos.y + 28) * 0.25f), 0, G - 1);
+        const float st = p[q.owner].lv(Cut::Stereo) == 0 ? 0 : 0.12f + 0.24f * float(p[q.owner].lv(Cut::Stereo));
+        for (int y = maxv(cy - 1, 0); y <= minv(cy + 1, G - 1) && q.on; ++y)
+            for (int x = maxv(cx - 1, 0); x <= minv(cx + 1, G - 1) && q.on; ++x)
+                for (int k = head[y * G + x]; k >= 0 && q.on; k = next[k]) {
+                    Enemy& v = e[k];
+                    if (!v.on) continue;
+                    const bool same = dropping || q.side == 2 || v.side == 2 || v.side == q.side;
+                    if (!same && st <= 0) continue;
+                    const float rr = q.r + kFoe[int(v.type)].r;
+                    if (len2(v.pos - q.pos) > rr * rr) continue;
+                    if (q.last[0] == v.id || q.last[1] == v.id || q.last[2] == v.id) continue;
+                    q.last[2] = q.last[1], q.last[1] = q.last[0], q.last[0] = v.id;
+                    if (v.type != Foe::Sub && v.type != Foe::Siren && v.type != Foe::Note) v.vel += norm(q.vel) * (q.kind == 1 ? 3.6f : 1.1f);
+                    hurt(k, same ? q.dmg : q.dmg * st, q.pos - norm(q.vel) * 0.5f, q.owner);
+                    if (q.kind == 1)
+                        if (const int sp = p[q.owner].lv(Cut::Splash); sp && !q.last[1]) {
+                            const float r = 1.9f + 0.75f * float(sp - 1);
+                            area(q.pos, r, 1.4f + 0.7f * float(sp), q.side, q.owner, 4);
+                            emit(Ev::Blast, q.pos, {}, r, 1, 2, 0, 1);
+                        }
+                    if (--q.pierce < 0) q.on = false;
+                }
+        if (q.on && boss.on && !boss.dead)
+            for (int k = 0; k < boss.parts && q.on; ++k) {
+                const BossPart& v = boss.part[k];
+                if (!v.on || !(dropping || q.side == 2 || v.side == 2 || v.side == q.side) || (v.hpMax > 0 && v.hp <= 0)) continue;
+                const float rr = q.r + v.r;
+                if (len2(v.pos - q.pos) > rr * rr) continue;
+                const u16 id = u16(60000 + k);
+                if (q.last[0] == id || q.last[1] == id) continue;
+                q.last[1] = q.last[0], q.last[0] = id;
+                hurtBoss(k, q.dmg, q.pos, q.owner);
+                if ((q.pierce -= 2) < 0) q.on = false;
+            }
+    }
+}
+
+void World::stepHazards() {
+    const float db = dBeat;
+    while (bullets > 0 && !b[bullets - 1].on) --bullets;
+    for (int i = 0; i < bullets; ++i) {
+        Bullet& q = b[i];
+        if (!q.on) continue;
+        const bool live = active(q.side) || q.side == 2;
+        const float pace = live ? 1.0f : 0.25f;
+        float drag = 1;
+        for (int k = 0; k < players; ++k)
+            if (const int sw = p[k].lv(Cut::Subwoofer); sw && p[k].side == q.side && len2(p[k].pos - q.pos) < 30) drag = minv(drag, sw == 1 ? 0.62f : (sw == 2 ? 0.44f : 0.28f));
+        q.t += kDt * pace;
+        q.life -= kDt * pace;
+        q.pos += q.vel * (kDt * pace * drag);
+        if (q.life <= 0 || len2(q.pos) > 28 * 28) {
+            q.on = false;
+            continue;
+        }
+        if (!live) continue;
+        for (int k = 0; k < players; ++k) {
+            Player& v = p[k];
+            if (!v.here || v.down || (q.side != 2 && v.side != q.side)) continue;
+            const float rr = q.r * 0.85f + 0.30f;
+            if (len2(v.pos - q.pos) < rr * rr) {
+                if (v.safe <= 0) q.on = false;
+                hurtPlayer(k, q.pos, Why::Bullet);
+            }
+        }
+    }
+    for (Beam& q : beam) {
+        if (!q.on) continue;
+        const bool live = active(q.side) || q.side == 2;
+        const float pace = live ? 1.0f : 0.25f;
+        if (q.owner >= 0 && q.owner < kMaxEnemies && !e[q.owner].on) {
+            q.on = false;
+            continue;
+        }
+        if (q.spin != 0) q.ang += q.spin * db * pace, q.b = q.a + ddir(q.ang) * q.len;
+        if (q.warn > 0) {
+            q.warn -= db * pace;
+            if (q.warn <= 0) {
+                if (q.kind == 1) q.on = false;  // it only told where something will go
+                else emit(Ev::Beam, q.a, q.b, q.live, q.w, q.kind, 0, q.side);
+            }
+            continue;
+        }
+        q.live -= db * pace;
+        if (q.live <= 0) {
+            q.on = false;
+            continue;
+        }
+        if (!live) continue;
+        for (int k = 0; k < players; ++k) {
+            Player& v = p[k];
+            if (!v.here || v.down || (q.side != 2 && v.side != q.side)) continue;
+            const V2 d = q.b - q.a, w = v.pos - q.a;
+            const float t = sat(dot(w, d) / maxv(len2(d), 1e-4f));
+            const V2 near = q.a + d * t;
+            if (len2(v.pos - near) < sq(q.w + 0.26f)) hurtPlayer(k, near, Why::Beam);
+        }
+    }
+    for (Blast& q : blast) {
+        if (!q.on) continue;
+        const bool live = active(q.side) || q.side == 2;
+        q.warn -= db * (live ? 1.0f : 0.25f);
+        if (q.warn > 0) continue;
+        q.on = false;
+        emit(Ev::Blast, q.pos, {}, q.r, 0, 0, 0, q.side);
+        if (!live) continue;
+        for (int k = 0; k < players; ++k)
+            if (p[k].here && !p[k].down && (q.side == 2 || p[k].side == q.side) && len2(p[k].pos - q.pos) < sq(q.r + 0.15f)) hurtPlayer(k, q.pos, Why::Blast);
+    }
+    for (Ring& q : ring) {
+        if (!q.on) continue;
+        const bool live = active(q.side) || q.side == 2;
+        q.rad += q.speed * kDt * (live ? 1.0f : 0.25f);
+        if (q.rad > q.max) {
+            q.on = false;
+            continue;
+        }
+        if (!live || q.kind) continue;
+        for (int k = 0; k < players; ++k) {
+            Player& v = p[k];
+            if (!v.here || v.down || (q.side != 2 && v.side != q.side)) continue;
+            const V2 d = v.pos - q.pos;
+            if (ab(len(d) - q.rad) > q.w + 0.2f) continue;
+            if (q.gapW > 0 && ab(wrapPi(angleOf(d) - q.gap)) < q.gapW) continue;
+            hurtPlayer(k, q.pos, Why::Ring);
+        }
+    }
+    for (Whirl& w : whirl) {
+        if (!w.on) continue;
+        w.t += db;
+        const float r = 5.5f + 1.2f * float(w.lv);
+        for (int i = 0; i < enemies; ++i) {
+            Enemy& x = e[i];
+            if (!x.on || !(dropping || x.side == 2 || x.side == w.side)) continue;
+            const V2 d = w.pos - x.pos;
+            const float l = len(d);
+            if (l < r && l > 0.4f) x.vel += (norm(d) * 34.0f + perp(norm(d)) * 16.0f) * kDt, x.stun = maxv(x.stun, 0.1f);
+        }
+        if (w.t >= 2) {
+            area(w.pos, r * 0.72f, 3.0f + 1.5f * float(w.lv), w.side, 0, 12);
+            emit(Ev::Blast, w.pos, {}, r * 0.72f, 1, 1, 0, w.side);
+            if (--w.bursts <= 0) w.on = false;
+            w.t = 0;
+        }
+    }
+    for (Pickup& q : pick) {
+        if (!q.on) continue;
+        q.t += db;
+        if (q.t > 32) q.on = false;
+        for (int k = 0; k < players && q.on; ++k) {
+            Player& v = p[k];
+            if (!v.here || v.down) continue;
+            const V2 d = v.pos - q.pos;
+            const float l = len(d);
+            if (l < 4.5f) q.pos += norm(d) * ((4.8f - l) * 5.0f * kDt);
+            if (l < 1.1f) {
+                q.on = false;
+                if (q.kind == 0) v.cells = minv(v.cells + 1, v.cellsMax), emit(Ev::Cell, v.pos, {}, float(v.cells), 0, k);
+                else addHype(k, 0.12f);
+                emit(Ev::Pickup, q.pos, {}, 0, 0, q.kind);
+            }
+        }
+    }
+}
+
+// ---- One step ---------------------------------------------------------------------------------------------------------------------------------------
+
+void World::step(const In* in) {
+    ++tick;
+    beat += double(dBeat);
+    if (phase == Phase::Over) return;
+    alive[0] = alive[1] = 0;
+    for (int i = 0; i < enemies; ++i)
+        if (e[i].on) ++alive[e[i].side == 1 ? 1 : 0];
+    // The drop comes and goes on its bars.
+    if (building && beat >= dropFrom) {
+        building = false, dropping = true;
+        dropTo = dropFrom + 32 + 8 * double(p[dropBy].lv(Cut::Encore));
+        emit(Ev::DropStart, p[dropBy].pos, {}, float(dropTo - dropFrom), 0, dropBy, 0, 2, dropTo);
+        area(p[dropBy].pos, 60, 3.0f, 2, dropBy, 16);
+    }
+    if (dropping && beat >= dropTo) {
+        area(p[dropBy].pos, 16, 8.0f, 2, dropBy, 18);
+        dropping = false;
+        p[dropBy].hype = 0;
+        for (int i = 0; i < players; ++i) p[i].safe = maxv(p[i].safe, 1.5f);
+        emit(Ev::DropEnd, p[dropBy].pos, {}, 0, 0, dropBy);
+    }
+    for (int i = 0; i < players; ++i) stepPlayer(i, in[i]);
+    stepDirector();
+    stepEnemies();
+    stepShots();
+    if (boss.on) bossStep();
+    stepHazards();
+    while (enemies > 0 && !e[enemies - 1].on) --enemies;
+}
+
+u64 World::hash() const {
+    u64 h = 1469598103934665603ull;
+    auto mix = [&](const void* d, size_t n) {
+        const u8* c = static_cast<const u8*>(d);
+        for (size_t i = 0; i < n; ++i) h = (h ^ c[i]) * 1099511628211ull;
+    };
+    mix(&beat, sizeof beat);
+    for (int i = 0; i < players; ++i) mix(&p[i].pos, sizeof(V2)), mix(&p[i].score, 8), mix(&p[i].cells, 4);
+    for (int i = 0; i < enemies; ++i)
+        if (e[i].on) mix(&e[i].pos, sizeof(V2)), mix(&e[i].hp, 4);
+    for (int i = 0; i < bullets; ++i)
+        if (b[i].on) mix(&b[i].pos, sizeof(V2));
+    return h;
+}
+
+}  // namespace rv::sim

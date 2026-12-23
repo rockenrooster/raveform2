@@ -1,0 +1,18 @@
+#version 450
+// The record's skin: a wave equation. r height (metres), g its speed.
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(set = 0, binding = 10, rg16f) uniform readonly image2D iIn;
+layout(set = 0, binding = 11, rg16f) uniform writeonly image2D iOut;
+layout(push_constant) uniform PC { float uDt; float uC2; float uDamp; float uN; float uEdge; };
+void main() {
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy), n = ivec2(int(uN) - 1);
+    vec2 c = imageLoad(iIn, p).rg;
+    float l = imageLoad(iIn, max(p - ivec2(1, 0), ivec2(0))).r, r = imageLoad(iIn, min(p + ivec2(1, 0), n)).r;
+    float d = imageLoad(iIn, max(p - ivec2(0, 1), ivec2(0))).r, u = imageLoad(iIn, min(p + ivec2(0, 1), n)).r;
+    float lap = l + r + d + u - 4.0 * c.r;
+    vec2 q = (vec2(p) + 0.5) / uN - 0.5;
+    float out_ = smoothstep(uEdge * 0.93, uEdge * 1.05, length(q));  // it dies at the record's edge
+    float v = (c.g + lap * uC2 * uDt) * exp(-uDt * (uDamp + out_ * 40.0));
+    float h = (c.r + v * uDt) * exp(-uDt * (0.35 + out_ * 30.0));
+    imageStore(iOut, p, vec4(clamp(h, -2.0, 2.0), clamp(v, -40.0, 40.0), 0.0, 0.0));
+}
