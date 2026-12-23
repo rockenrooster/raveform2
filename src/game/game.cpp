@@ -634,10 +634,17 @@ void Game::event(const sim::Event& e) {
         case Ev::Kill: {
             ++killsNow_;
             if (killsNow_ > 5) break;  // many at once are one sound
-            const bool big = e.v > 0.9f;
-            const float step[5] = {0, 3, 5, 7, 10};
-            sfx(big ? S::PopBig : S::Pop, big ? 0.62f : 0.36f / (1 + 0.25f * float(killsNow_ - 1)), step[killsNow_ % 5] - (big ? 3.0f : 0.0f) + (e.side == 1 ? 4.0f : 0.0f));
-            if (e.w > 0.3f) sfx(S::Glass, 0.22f, step[(killsNow_ * 2) % 5]);
+            // One after the other they climb the song's own scale and come down again; the thicker they fall, the softer each.
+            const bool big = e.v > 0.9f, major = S::song(rec_ + 1).scale[2] == 4;
+            static const float kStep[2][5] = {{0, 3, 5, 7, 10}, {0, 2, 4, 7, 9}};
+            killRun_ = w_->beat - killBeat_ < 2.0 && w_->beat >= killBeat_ ? killRun_ + 1 : 0;
+            killBeat_ = w_->beat;
+            const int at = killRun_ % 18 < 10 ? killRun_ % 18 : 18 - killRun_ % 18;
+            const float note = kStep[major][at % 5] + (at >= 5 ? 12.0f : 0.0f);
+            if (big) sfx(S::PopBig, 0.55f, -3);
+            sfx(S::Pop, (big ? 0.34f : 0.30f) / (1 + 0.45f * killHeat_), note);
+            killHeat_ = minv(killHeat_ + 1, 8.0f);
+            if (e.w > 0.3f) sfx(S::Glass, 0.20f, 0);
             break;
         }
         case Ev::Hit: if (e.v >= 2 && rng_.chance(0.5f)) sfx(S::Spark, 0.12f, rng_.f(-4, 4)); break;
@@ -651,7 +658,7 @@ void Game::event(const sim::Event& e) {
             audio_.side(e.b);
             buzz(3);
             if (behind) break;
-            if (e.w > 0.5f) sfx(S::Glass, 0.35f, 5);
+            if (e.w > 0.5f) sfx(S::Glass, 0.32f, 0);
             save_.taught |= 1 << 2;
             hintT_ = minv(hintT_, 0.2f);
             break;
@@ -692,9 +699,9 @@ void Game::event(const sim::Event& e) {
             break;
         case Ev::DropEnd: sfx(S::Boom, 0.75f), audio_.crowd(0.035f), buzz(2); break;
         case Ev::Blast: sfx(e.w > 0.5f ? (e.v > 3 ? S::Boom : S::PopBig) : S::PopBig, minv(0.20f + 0.10f * e.v, 0.7f), 3 - e.v); break;
-        case Ev::Beam: sfx(S::Zap, 0.42f, -5); break;
-        case Ev::Laser: sfx(S::Zap, 0.38f, 2); break;
-        case Ev::Zap: if (rng_.chance(0.6f)) sfx(S::Zap, 0.14f, 9); break;
+        case Ev::Beam: sfx(S::Zap, 0.34f, -5); break;
+        case Ev::Laser: sfx(S::Zap, 0.30f, 0); break;
+        case Ev::Zap: if (rng_.chance(0.6f)) sfx(S::Zap, 0.13f, 7); break;
         case Ev::Slam: sfx(e.a >= 200 ? S::Boom : S::Thud, minv(0.16f + 0.14f * e.v, 0.75f), e.a >= 200 ? -2.0f : 0.0f); if (e.a >= 200 && e.v > 3) buzz(1); break;
         case Ev::Dash: if (e.v > 0.5f && here) sfx(S::Whoosh, 0.26f, 5); break;
         case Ev::Teleport: sfx(S::Zap, 0.13f, 12); break;
@@ -706,7 +713,7 @@ void Game::event(const sim::Event& e) {
             break;
         case Ev::BossIn: say(sim::kRecord[w_->setup.record].boss, "HEADLINER", 3.2f, true); break;
         case Ev::BossPhase: if (e.a > 0) sfx(S::Impact, 0.7f), sfx(S::CheerL, 0.35f), buzz(2); break;
-        case Ev::BossPart: sfx(S::Boom, 0.7f, 2), sfx(S::Glass, 0.5f, -7); break;
+        case Ev::BossPart: sfx(S::Boom, 0.7f, 2), sfx(S::Glass, 0.45f, -12); break;
         case Ev::BossHurt: if (rng_.chance(e.b ? 0.28f : 0.10f)) sfx(e.b ? S::Spark : S::Rim, 0.16f, e.b ? rng_.f(0, 5) : -6.0f); break;
         case Ev::BossDead:
             sfx(S::Impact, 1.0f), sfx(S::Boom, 0.9f, -3);
@@ -935,7 +942,7 @@ void Game::frame(float dt, Picture& p) {
     p.d.rate = clampv(dt * 60, 0.2f, 2.0f);
     boothPump(dt);
     hear(dt);
-    killsNow_ = 0;
+    killsNow_ = 0, killHeat_ = damp(killHeat_, 0, 3, dt);
     if (screen_ == Screen::Crate) {  // the record in the middle is the one that plays
         const int mid = clampv(int(std::floor(crate_ + 0.5f)), 0, 9);
         if (mid != crateMid_) crateMid_ = mid, audio_.shot(S::Wood, 0.16f, 0, float(mid) - 3), audio_.shot(S::NeedleLift, 0.10f), save_.haptics ? platform::haptic(0) : void();

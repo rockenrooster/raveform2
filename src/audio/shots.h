@@ -18,6 +18,8 @@ enum Shot : u8 {
     kShots
 };
 
+int shotNote(int id);  // the pitch class it was drawn on, -1 for what has none
+
 struct Sample {
     std::vector<float> l, r;  // r empty: mono
     int loop = -1;            // where it loops from

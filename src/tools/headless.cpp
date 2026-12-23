@@ -397,6 +397,17 @@ int main(int argc, char** argv) {
         }
         return 0;
     }
+    if (!std::strcmp(op, "shots") && argc >= 4 && !std::strcmp(argv[2], "each")) {  // shots each dir: one file for each, numbered as in shots.h
+        for (int i = 0; i < kShots; ++i) {
+            if (i == Crackle) continue;
+            e.shot(i, 0.8f);
+            char f[400];
+            std::snprintf(f, sizeof f, "%s/shot%02d.wav", argv[3], i);
+            wav(f, render(e, i >= CheerS ? 2.5f : 1.0f));
+            render(e, 3);  // (let it die away before the next)
+        }
+        return 0;
+    }
     if (!std::strcmp(op, "shots") && argc >= 3) {
         std::vector<float> x;
         for (int i = 0; i < kShots; ++i) {

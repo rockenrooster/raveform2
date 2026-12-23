@@ -207,14 +207,14 @@ void scratch(Sample& s, const Buf& src, float len, float peak, float (*pos)(floa
     s.l.resize(size_t(n));
     float last = pos(0) * kSr;
     u32 sd = 9;
-    Filter2 h;
+    Filter2 h, soft;
     for (int i = 0; i < n; ++i) {
         const float t = float(i) / float(n), at = clampv(pos(t) * kSr, 0.0f, float(src.size() - 2));
         const int k = int(at);
         const float v = src[size_t(k)] + (src[size_t(k + 1)] - src[size_t(k)]) * (at - float(k));
         const float sp = minv(std::fabs(at - last), 6.0f);
         last = at;
-        s.l[size_t(i)] = (v * minv(sp * 1.6f, 1.0f) + h.high(noise(sd), 2500) * 0.05f * sp) * cut(t);
+        s.l[size_t(i)] = soft.low((v * minv(sp * 1.6f, 1.0f) + h.high(noise(sd), 1800) * 0.03f * sp) * cut(t), 3600);
     }
     peakTo(s, peak);
 }
@@ -294,6 +294,15 @@ void crowd(Sample& s, float len, int people, float peak, int kind, u32 seed) {  
 
 }  // namespace
 
+// The note a one-shot was drawn on, as a pitch class (0 = C), or -1: noise and drums. The engine moves it into the song's key.
+int shotNote(int id) {
+    switch (id) {
+        case Zap: case Pop: case Glass: case Charge: return 9;
+        case Shield: case Pickup: return 4;
+        default: return -1;
+    }
+}
+
 void Bank::build(int part, int parts) {
     static Buf st;
     if (part == 0 && st.empty()) stab(st);
@@ -361,9 +370,9 @@ void Bank::build(int part, int parts) {
                 const float hz = 2500 + 5000 * u;
                 l = a.high(noise(n1), hz) * e, r = b.high(noise(n2), hz) * e;
             }); break;
-            case Whoosh: draw(s, 0.75f, 0.8f, [&](float t, float& l, float& r) {  // the flip's wave going out
-                const float u = t / 0.75f, e = std::sin(std::pow(u, 0.42f) * kPi) * (1 - 0.3f * u), hz = 260 + 5200 * std::sin(std::pow(u, 0.55f) * kPi);
-                l = a.band(noise(n1), hz, 0.55f) * e * (1.25f - 0.6f * u), r = b.band(noise(n2), hz * 1.12f, 0.55f) * e * (0.65f + 0.6f * u);
+            case Whoosh: draw(s, 0.75f, 0.8f, [&](float t, float& l, float& r) {  // the flip's wave going out: air, no hiss
+                const float u = t / 0.75f, e = std::sin(std::pow(u, 0.42f) * kPi) * (1 - 0.3f * u), hz = 240 + 2000 * std::sin(std::pow(u, 0.55f) * kPi);
+                l = c.low(a.band(noise(n1), hz, 0.60f), 3400) * e * (1.25f - 0.6f * u), r = d.low(b.band(noise(n2), hz * 1.12f, 0.60f), 3400) * e * (0.65f + 0.6f * u);
             }); break;
             case Scratch1: scratch(s, st, 0.30f, 0.75f, [](float t) { return 0.05f + 0.19f * std::sin(t * kPi * 2.0f) * std::sin(t * kPi); }, [](float t) { return t < 0.94f ? 1.0f : 0.0f; }); break;
             case Scratch2: scratch(s, st, 0.42f, 0.75f, [](float t) { return 0.04f + 0.24f * std::fabs(std::sin(t * kPi * 1.5f)); },
@@ -389,15 +398,14 @@ void Bank::build(int part, int parts) {
                 s.loop = 0;
                 break;
             }
-            case Zap: draw(s, 0.16f, 0.6f, [&](float t, float& l, float& r) {
-                p += (420 + 5200 * ex(t, 0.022f)) * kInvSr;
-                l = r = dist(fastSin(p + 0.6f * fastSin(p * 2.01f)) * 1.3f) * ex(t, 0.035f);
+            case Zap: draw(s, 0.24f, 0.6f, [&](float t, float& l, float& r) {  // a beam: a drop of light that lands on a note
+                p += (440 + 1400 * ex(t, 0.016f)) * kInvSr;
+                l = r = (fastSin(p) + 0.28f * fastSin(p * 2) * ex(t, 0.030f) + 0.10f * fastSin(p * 3) * ex(t, 0.015f)) * up(t, 0.0015f) * ex(t, 0.055f);
             }); break;
-            case Pop: draw(s, 0.22f, 0.8f, [&](float t, float& l, float& r) {  // the smallest thing breaking
-                p += (190 + 520 * ex(t, 0.012f)) * kInvSr;
-                const float b0 = dist(fastSin(p) * 1.6f) * ex(t, 0.035f);
-                const float x = a.high(noise(n1), 2600) * ex(t, 0.020f), y = b.high(noise(n2), 2600) * ex(t, 0.020f);
-                l = b0 + x * 0.6f, r = b0 + y * 0.6f;
+            case Pop: draw(s, 0.28f, 0.8f, [&](float t, float& l, float& r) {  // the smallest thing breaking: a bubble that bursts on a note
+                p += 440 * (1 + 1.1f * ex(t, 0.007f)) * kInvSr, q += (120 + 170 * ex(t, 0.010f)) * kInvSr;
+                const float x = (fastSin(p) + 0.22f * fastSin(p * 2) * ex(t, 0.02f)) * up(t, 0.001f) * ex(t, 0.055f) + 0.55f * fastSin(q) * ex(t, 0.030f);
+                l = x + a.band(noise(n1), 1900, 0.5f) * ex(t, 0.010f) * 0.5f, r = x + b.band(noise(n2), 2100, 0.5f) * ex(t, 0.010f) * 0.5f;
             }); break;
             case PopBig: draw(s, 0.7f, 0.95f, [&](float t, float& l, float& r) {
                 p += (52 + 240 * ex(t, 0.028f)) * kInvSr;
@@ -405,22 +413,21 @@ void Bank::build(int part, int parts) {
                 l = b0 + a.low(noise(n1), hz) * ex(t, 0.11f) * 0.9f, r = b0 + b.low(noise(n2), hz) * ex(t, 0.11f) * 0.9f;
             }); break;
             case Thud: tone(s, 74, 1.4f, 0.018f, 0.070f, 0.28f, 0.5f, 700, 2.0f, 0.2f); break;
-            case Glass: draw(s, 0.55f, 0.6f, [&](float t, float& l, float& r) {
+            case Glass: draw(s, 0.9f, 0.55f, [&](float t, float& l, float& r) {  // a handful of little bells: octaves and fifths
+                static const float kF[5] = {880, 1318.5f, 1760, 2637, 3520};
                 float x = 0, y = 0;
-                static const float kF[7] = {2310, 3170, 4090, 5230, 6410, 7730, 9170};
-                for (int k = 0; k < 7; ++k) {
-                    const float t0 = 0.012f * float((k * 5) % 7), v = t > t0 ? fastSin(t * kF[k]) * ex(t - t0, 0.05f + 0.012f * float(7 - k)) : 0;
-                    ((k & 1) ? x : y) += v;
+                for (int k = 0; k < 5; ++k) {
+                    const float at = t - 0.024f * float((k * 4) % 5);
+                    if (at > 0) ((k & 1) ? x : y) += (fastSin(at * kF[k]) + 0.16f * fastSin(at * kF[k] * 2.76f) * ex(at, 0.018f)) * up(at, 0.0015f) * ex(at, 0.23f - 0.03f * float(k)) * (1 - 0.13f * float(k));
                 }
-                const float n0 = a.high(noise(n1), 5000) * ex(t, 0.03f);
-                l = x + 0.3f * y + n0, r = y + 0.3f * x + n0;
+                l = x + 0.35f * y, r = y + 0.35f * x;
             }); break;
-            case Spark: draw(s, 0.10f, 0.4f, [&](float t, float& l, float& r) { l = a.band(noise(n1), 6500, 0.6f) * ex(t, 0.012f), r = b.band(noise(n2), 7400, 0.6f) * ex(t, 0.012f); }); break;
+            case Spark: draw(s, 0.10f, 0.4f, [&](float t, float& l, float& r) { l = a.band(noise(n1), 3100, 0.6f) * ex(t, 0.011f), r = b.band(noise(n2), 3500, 0.6f) * ex(t, 0.011f); }); break;
             case Hurt: draw(s, 0.9f, 0.95f, [&](float t, float& l, float& r) {  // the needle jumps
                 p += (60 + 400 * ex(t, 0.05f)) * kInvSr, q += (97 + 150 * ex(t, 0.11f)) * kInvSr;
-                const float x = dist((fastSin(p) + 0.8f * (fract(q) * 2 - 1)) * 2.4f) * ex(t, 0.16f);
-                const float hz = 900 + 5200 * ex(t, 0.05f);
-                l = x + a.band(noise(n1), hz, 0.4f) * ex(t, 0.10f) * 1.4f, r = x + b.band(noise(n2), hz * 1.1f, 0.4f) * ex(t, 0.10f) * 1.4f;
+                const float x = dist((fastSin(p) + 0.5f * (fract(q) * 2 - 1)) * 2.0f) * ex(t, 0.16f);
+                const float hz = 700 + 3000 * ex(t, 0.05f);
+                l = x + a.band(noise(n1), hz, 0.4f) * ex(t, 0.10f) * 1.0f, r = x + b.band(noise(n2), hz * 1.1f, 0.4f) * ex(t, 0.10f) * 1.0f;
             }); break;
             case Shield: draw(s, 0.5f, 0.6f, [&](float t, float& l, float& r) {
                 p += 660 * (1 + 0.5f * sat(t * 9)) * kInvSr;
@@ -453,7 +460,7 @@ void Bank::build(int part, int parts) {
             case Pickup: draw(s, 0.5f, 0.6f, [&](float t, float& l, float& r) {
                 const float f = t < 0.07f ? 987.8f : 1318.5f, t0 = t < 0.07f ? t : t - 0.07f;
                 p += f * kInvSr;
-                const float x = (fastSin(p) + 0.35f * fastSin(p * 3)) * ex(t0, 0.10f) * up(t0, 0.002f);
+                const float x = (fastSin(p) + 0.16f * fastSin(p * 3)) * ex(t0, 0.13f) * up(t0, 0.002f);
                 l = x, r = x;
             }); break;
             case Deny: tone(s, 150, -0.2f, 0.04f, 0.06f, 0.2f, 0.1f, 500, 2.2f, 0.6f); break;

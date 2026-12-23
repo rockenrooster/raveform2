@@ -203,7 +203,9 @@ private:
     int picked_ = -1;
     float scoreShown_ = 0;
     int hapticBeat_ = -1;
-    int killsNow_ = 0;
+    int killsNow_ = 0, killRun_ = 0;  // this frame; one after the other without a pause
+    double killBeat_ = -99;
+    float killHeat_ = 0;              // how thick they come
     float dropGlow_ = 0;
     float skyLift_ = 0.4f, dust_ = 0;
     bool kicked_ = false;

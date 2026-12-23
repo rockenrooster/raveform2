@@ -150,7 +150,7 @@ void Engine::clearVoices() {
 }
 
 void Engine::load(int n) {
-    song_ = &song(n);
+    song_ = &song(n), songAt_ = n;
     parts_.clear();
     parts_.resize(song_->parts.size());
     for (size_t i = 0; i < parts_.size(); ++i) {
@@ -420,7 +420,13 @@ void Engine::run(const Cmd& c) {
             break;
         }
         case OpShot: {
-            hit(-1, c.i, c.a * volFx_, c.b, c.t > beat_ ? int((c.t - beat_) / perBlock_ * kBlock) : 0, c.c);
+            // What has a note of its own is moved to the song's key, the short way round.
+            float key = 0;
+            if (const int note = shotNote(c.i); note >= 0 && song_) {
+                const int d = ((song_->key - note) % 12 + 12) % 12;
+                key = float(d > 6 ? d - 12 : d);
+            }
+            hit(-1, c.i, c.a * volFx_, c.b, c.t > beat_ ? int((c.t - beat_) / perBlock_ * kBlock) : 0, c.c + key);
             break;
         }
         case OpSpeed:
@@ -542,6 +548,15 @@ void Engine::block(St& out) {
             shared.l[i] += l, shared.r[i] += r;
             sHall.l[i] += l * 0.30f, sHall.r[i] += r * 0.30f;
             sEcho.l[i] += l * 0.35f, sEcho.r[i] += r * 0.35f;
+        }
+    }
+    // Each side as clear as the other, and a little clearer while few play.
+    for (int s = 0; s < 2; ++s) {
+        clear_[s] += (kPresence[clampv(songAt_, 0, 10)][s] + (lv_ <= 2 ? 1.5f : 0.0f) - clear_[s]) * 0.01f;
+        clearLo_[s].set(2500, clear_[s] * 1.3f), clearHi_[s].set(7500, clear_[s] * -1.5f);
+        for (int i = 0; i < kBlock && !raw; ++i) {
+            const f4 x = clearHi_[s].highs(clearLo_[s].highs(f4{side[s].l[i], side[s].r[i], 0, 0}));
+            side[s].l[i] = x[0], side[s].r[i] = x[1];
         }
     }
     // Which side is on the speakers. Highs change over at once, then the middle, the bass last and fast.
@@ -676,7 +691,7 @@ void Engine::mix(float* o, int frames) {
         dc_.hz(30);
         glue_.run(b, -17, 2.0f, 14, 150, 0);
         exLow_.set(115, 0.2f), exBand_.set(260, 0.12f);
-        air_.set(2800, 6.5f), shine_.set(9000, -2.0f), top_.set(16500, 0.30f);  // clear, but no hiss: nothing much lives above 16 kHz
+        air_.set(2800, 6.5f), shine_.set(9000, -4.0f), top_.set(16500, 0.30f);  // clear, but no hiss: nothing much lives above 16 kHz
         for (int i = 0; i < kBlock; ++i) {
             f4 x = dc_.high(f4{b.l[i], b.r[i], 0, 0});
             // What a small speaker cannot play it can suggest: the bass's own overtones, added back above it.

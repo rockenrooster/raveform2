@@ -136,6 +136,9 @@ private:
 
     // The sound card's side.
     const Song* song_ = nullptr;
+    int songAt_ = 0;
+    float clear_[2] = {};        // presence of side A and B, decibels
+    Shelf clearLo_[2], clearHi_[2];
     std::vector<Track> parts_;
     Voice v_[96];
     Line strings_[16];
