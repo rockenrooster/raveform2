@@ -6,7 +6,8 @@ $old = Join-Path (Split-Path $RV_ROOT) 'Raveform\third_party'
 New-Item -ItemType Directory -Force $tp | Out-Null
 $pins = @(
     @('SDL', 'https://github.com/libsdl-org/SDL.git', 'release-3.4.20', 'f00dc919ca35b9756316e86c4777392de442f9b2', 'include\SDL3\SDL.h'),
-    @('volk', 'https://github.com/zeux/volk.git', 'vulkan-sdk-1.4.363.0', '54fc0d7a72887cbfc5b030d26897b2b40ac53fb8', 'volk.c')
+    @('volk', 'https://github.com/zeux/volk.git', 'vulkan-sdk-1.4.363.0', '54fc0d7a72887cbfc5b030d26897b2b40ac53fb8', 'volk.c'),
+    @('enet', 'https://github.com/lsalzman/enet.git', 'v1.3.18', '2662c0de09e36f2a2030ccc2c528a3e4c9e8138a', 'include\enet\enet.h')
 )
 foreach ($p in $pins) {
     $name, $url, $tag, $commit, $probe = $p

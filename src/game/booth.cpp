@@ -245,7 +245,7 @@ void Game::ahead(sim::Player& q) const {
     for (i64 s = w_->tick + 1; s <= link_.mine(); ++s) w_->glide(q, link_.get(s, me_).move);
 }
 
-// The guest's music leans toward the host's: by half a percent, which nobody hears.
+// The guest's music leans toward the host's: by half a percent, which nobody hears; harder while a record starts or when far off.
 void Game::followHost(double now) {
     double his;
     if (now < speedAt_ || braked_ || screen_ != Screen::Play || !link_.hostBeat(now, his)) return;
@@ -258,7 +258,7 @@ void Game::followHost(double now) {
         speedNow_ = 1;
         return;
     }
-    const float most = camT_ < 3 ? 0.030f : 0.006f, v = 1 + clampv(float(off) * 0.10f, -most, most);
+    const float most = camT_ < 3 || std::fabs(off) > 0.15 ? 0.030f : 0.006f, v = 1 + clampv(float(off) * 0.10f, -most, most);
     if (std::fabs(v - speedNow_) > 0.0004f) speedNow_ = v, audio_.speed(v, 0.1f);
 }
 

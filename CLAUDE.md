@@ -8,12 +8,14 @@ music, sounds, icon. The engines are this project's own: LACQUER (Vulkan 1.1 ren
 
 | Task | Command |
 |---|---|
-| Platform libraries at pinned commits (SDL3, volk, Vulkan headers) | `scripts\fetch-deps.ps1` |
+| Platform libraries at pinned commits (SDL3, volk, ENet, Vulkan headers) | `scripts\fetch-deps.ps1` |
 | Build the desktop game and tools (`dev` = RelWithDebInfo). Do not pipe it through `Select -Last`: errors get lost | `scripts\build.ps1 [-Target raveform2,raveform2_headless,raveform2_forge]` |
 | One picture (`captures\name.jpg`), or a strip | `scripts\shot.ps1 name -NoBuild -A '--scene play --record 3 --phase boss --at 12 --bot steady --seed 5' -Frames 60 [-Strip 9 -Step 14]` |
 | Every screen | `scripts\shots.ps1 [-Names title,crate,drop] [-Record 5]`; side by side: `sh tools/sheet.sh out.jpg columns width a.jpg b.jpg ...` |
 | Play it on the PC (a window, sound: only when the owner asks) | `build\dev\raveform2.exe` |
 | Balance: bots play every record | `build\dev\raveform2_headless.exe sim [--record n] [--seeds n] [--skill -1..2] [--level 0..2] [--set] [--why] [--trace]` |
+| B2B on this PC: two copies with bots over the loopback network; `-Extra '--net-lag 45'` makes it uneven | `scripts\two.ps1 [-Seconds 60]`; what both see: `scripts\two-shot.ps1` |
+| A whole set through every screen, automatically | `build\dev\raveform2.exe --offscreen --silent --fixed --fresh --bot steady --flow` |
 | Determinism | `build\dev\raveform2_headless.exe same` |
 | Sound into files (the PC stays silent) | `raveform2_headless.exe song n A\|B\|drop level seconds out.wav`, `demo n out.wav`, `medley out.wav`, `shots out.wav`; `python -I -B tools\hear.py x.wav --png x.png` |
 | Loudness trims after a change to a song or a voice | `raveform2_headless.exe levels src\audio\trims.inc`, then rebuild |
@@ -27,7 +29,7 @@ Arguments (argv; on Android the `args` extra of debuggable builds): `--scene gam
 part1|pick1|part2|pick2|bossin|boss|drop|runout`, `--at beats`, `--screen title|crate|settings|pause|result|over`, `--cuts
 harmony:3,splash:1|random:8|hype`, `--bot steady|child|new`, `--seed n`, `--tier 0..3`, `--seconds n` (measure, log `RVBENCH`),
 `--side A|B`, `--shot x.png --frames n`, `--strip n --strip-step n`, `--res WxH`, `--fixed`, `--fresh`, `--no-hud`, `--no-audio`,
-`--silent`, `--offscreen`, `--validate`.
+`--silent`, `--offscreen`, `--validate`, `--flow`, `--net host|join:a.b.c.d`, `--net-lag ms`.
 
 ## Owner's rules
 
