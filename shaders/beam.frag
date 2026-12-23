@@ -1,7 +1,7 @@
 #version 450
 #extension GL_GOOGLE_include_directive : require
 #include "common.glsl"
-layout(location = 0) in vec2 vUV;
+layout(location = 0) in vec3 vUV;
 layout(location = 1) flat in vec4 vCol;
 layout(location = 2) flat in vec4 vMisc;
 layout(location = 3) in vec3 vPos;
@@ -31,7 +31,7 @@ void main() {
         core = smoothstep(0.62, 0.25, d);
         a = smoothstep(1.0, 0.45, d) * 0.8 + core * 0.6;
     }
-    a *= here;
+    a *= here * vUV.z;
     if (a < 0.003) discard;
     vec3 c = vCol.rgb;
     vec4 A = vec4(mix(c, vec3(max3(c)) * 1.15, core * 0.75) * a, 0.0);

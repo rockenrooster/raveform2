@@ -78,7 +78,7 @@ private:
     gpu::Pipe gSkyLow_[3], gSkyCopy_[2];
     int wv_ = 2;            // the world of this frame
     u32 skip_ = 0;
-    gpu::Pipe gDown_, gUp_, gComp_, gPresent_, gUi_;  // (light tiers: gComp_ grades at the scene's size, gPresent_ fills the screen)
+    gpu::Pipe gDown_, gUp_, gComp_, gPresent_[2], gUi_;  // (light tiers: gComp_ grades at the scene's size, gPresent_ fills the screen, [1] smoothing the edges)
     // Per frame.
     struct Range { u32 off; int n; };
     Range meshR_[3][3][kModels];  // by world, by pass

@@ -10,7 +10,7 @@ struct Beam {
     vec4 misc;  // x kind (0 cone, 1 laser, 2 lethal, 3 bolt), y side (0, 1, 2 both), z noise, w fade toward the end
 };
 layout(set = 0, binding = 1, std430) readonly buffer Recs { Beam beam[]; };
-layout(location = 0) out vec2 vUV;     // x along 0..1, y across -1..1
+layout(location = 0) out vec3 vUV;     // x along 0..1, y across -1..1, z how much of its light is left when it had to be widened
 layout(location = 1) flat out vec4 vCol;
 layout(location = 2) flat out vec4 vMisc;
 layout(location = 3) out vec3 vPos;
@@ -33,12 +33,13 @@ void main() {
     vec3 s = cross(ax, uEye.xyz - w);
     s *= inversesqrt(max(dot(s, s), 1e-6));
     float rad = mix(B.a.w, B.b.w, u);
-    float px = length(uEye.xyz - w) * uScreen.w * 0.9;      // never thinner than about a pixel
+    float px = length(uEye.xyz - w) * uScreen.w * 0.9;      // never thinner than about a pixel; a laser's core is a sixth of it
+    if (B.misc.x > 0.5 && B.misc.x < 1.5) px *= 3.2;
     float r2 = max(rad, px);
     w += s * q.y * r2;
     if (B.misc.x > 2.5) w += ax * (u < 0.5 ? -r2 : r2) * (u == 0.0 || u == 1.0 ? 1.0 : 0.0);
-    vUV = vec2(u, q.y);
-    vCol = vec4(B.col.rgb * min(rad / r2, 1.0), B.col.a);
+    vUV = vec3(u, q.y, min(rad / r2, 1.0));
+    vCol = B.col;
     vMisc = B.misc;
     gl_Position = project(w);
 }

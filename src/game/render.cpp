@@ -291,8 +291,8 @@ void Renderer::makePipes() {
     auto gfx = [&](Pipe& p, const GfxDesc& d) { jobs.push_back({&p, nullptr, d}); };
     GfxDesc f;
     f.vs = "full.vert", f.pass = &presentPass(), f.fs = tier_.small() ? "present.frag" : "composite.frag", f.spec[0] = 1;
-    if (tier_.small()) f.spec[1] = tier_.smooth;
-    (tier_.small() ? gPresent_ : gComp_) = makeGfx(f);
+    (tier_.small() ? gPresent_[0] : gComp_) = makeGfx(f);
+    if (tier_.small()) f.spec[1] = 1, gPresent_[1] = makeGfx(f);
     GfxDesc u;
     u.vs = "ui.vert", u.fs = "ui.frag", u.pass = &presentPass(), u.blend = Blend::Premul;
     gUi_ = makeGfx(u);
@@ -412,7 +412,7 @@ bool Renderer::splash(DrawList& d, float time) {
 
 void Renderer::dropPipes() {
     for (Pipe* p : {&cRipple_, &cCurl_, &cVort_, &cDiv_, &cPress_, &cFlow_, &cDye_, &cEmit_, &cParts_, &cEnvMip_, &gSplatV_, &gSplatD_, &gSplatR_, &gSplatL_, &gEnv_, &gSkyCopy_[0],
-                    &gSkyCopy_[1], &gDown_, &gUp_, &gComp_, &gPresent_, &gUi_})
+                    &gSkyCopy_[1], &gDown_, &gUp_, &gComp_, &gPresent_[0], &gPresent_[1], &gUi_})
         destroy(*p);
     for (int w = 0; w < 3; ++w) {
         destroy(gDisc_[w]), destroy(gGhost_[w]), destroy(gSkyLow_[w]);
@@ -517,6 +517,7 @@ void Renderer::skyTiles(const FrameU& f, const DrawList& d) {
     struct Look { i8 world; bool hidden; };
     static Look look[kSkyY * kSub + 1][kSkyX * kSub + 1];
     const V3 eye{f.eye.x, f.eye.y, f.eye.z};
+    const float hangC = std::cos(f.label.y), hangS = std::sin(f.label.y);
     for (int y = 0; y <= kSkyY * kSub; ++y)
         for (int x = 0; x <= kSkyX * kSub; ++x) {
             const V4 q = mul(f.invVp, V4{float(x) / float(kSkyX * kSub) * 2 - 1, float(y) / float(kSkyY * kSub) * 2 - 1, 0, 1});
@@ -532,6 +533,7 @@ void Renderer::skyTiles(const FrameU& f, const DrawList& d) {
                     was = g, g = {eye.x + dir.x * t, eye.z + dir.z * t};
                     const float far = maxv(len(g - V2{f.focus.x, f.focus.z}) - 5.0f, 0.0f);
                     sunk = f.focus.w * far * far;
+                    if (len(g) > kDiscR) break;  // past the edge already
                 }
                 L.hidden = len(g) < kDiscR - 1.5f && len(g - was) < 0.5f;
             }
@@ -539,9 +541,9 @@ void Renderer::skyTiles(const FrameU& f, const DrawList& d) {
                 L.world = i8(wv_);
                 continue;
             }
-            const float el = std::asin(clampv(dir.y, -1.0f, 1.0f)) + f.label.y;  // (as in sky.frag)
+            const float up = dir.y * hangC + std::sqrt(maxv(1 - dir.y * dir.y, 0.0f)) * hangS;  // (hung lower, as in sky.frag)
             const V2 h = V2{dir.x, dir.z} * (1.0f / maxv(len(V2{dir.x, dir.z}), 1e-4f));
-            const V2 sp = V2{f.focus.x, f.focus.z} + h * (42.0f + 130.0f * maxv(std::sin(el), 0.0f));
+            const V2 sp = V2{f.focus.x, f.focus.z} + h * (42.0f + 130.0f * maxv(up, 0.0f));
             L.world = i8(worldOf(f, sp, 0.5f, 20.0f));
         }
     for (int y = 0; y < kSkyY; ++y)
@@ -937,7 +939,7 @@ bool Renderer::render(FrameU& f, DrawList& d, const Post& post, const Ground& g)
         const float pp[8] = {turn[0], turn[1], turn[2], turn[3], 0, 5.588238f * float(std::fmod(double(f.eye.w) * 60, 64.0)), (float(vw) - 0.5f) / float(sceneW_), (float(vh) - 0.5f) / float(sceneH_)};
         Binds g;
         g.tex[0] = {&graded_, Samp::Clamp};
-        bind(gPresent_, g, 0, pp, sizeof pp);
+        bind(gPresent_[tier_.smooth > 1 || (tier_.smooth == 1 && wv_ < 2 && breath_ > 0.95f)], g, 0, pp, sizeof pp);
         draw(3);
     } else {
         beginPresent();

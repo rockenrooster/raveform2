@@ -250,7 +250,7 @@ Tier App::how(int level) const {
     Tier t = Tier::of(level);
     if (noMsaa_) t.msaa = 1;
     if (args_.msaa) t.msaa = args_.msaa;
-    if (args_.smooth >= 0) t.smooth = args_.smooth > 0;
+    if (args_.smooth >= 0) t.smooth = args_.smooth;
     if (args_.mirror >= 0) t.reflect = args_.mirror;
     if (args_.full) t.lite = args_.full < 0, t.skyDiv = t.lite ? maxv(t.skyDiv, 2) : 1;
     return t;
