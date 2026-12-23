@@ -469,6 +469,15 @@ void World::doFlip(int i, bool onBeat) {
     if (onBeat) ++q.mixes, addHype(i, 0.045f);
     emit(Ev::Flip, q.pos, {}, r, onBeat ? 1.0f : 0.0f, i, q.side, q.side);
     if (onBeat) emit(Ev::Mix, q.pos, {}, r, 0, i);
+    q.flipAt = onBeat ? beat : -99;
+    if (players > 1 && onBeat && !dropping) {  // both on the same beat: back to back
+        Player& o = p[i ^ 1];
+        if (o.here && !o.down && beat - o.flipAt < 0.5) {
+            q.flipAt = o.flipAt = -99;
+            for (int k = 0; k < 2; ++k) area(p[k].pos, 11, 5.0f, 2, k, 15), addHype(k, 0.16f), p[k].safe = maxv(p[k].safe, 1.0f);
+            emit(Ev::Together, (q.pos + o.pos) * 0.5f, {}, len(q.pos - o.pos), 0, i);
+        }
+    }
     int tossed = 0;
     for (int k = 0; k < enemies; ++k) {
         Enemy& x = e[k];
@@ -705,6 +714,18 @@ void World::stepPlayer(int i, const In& in) {
     }
 }
 
+void World::stepTwo() {
+    for (int i = 0; i < 2; ++i) {
+        Player &q = p[i], &o = p[i ^ 1];
+        if (!q.here || !q.down) continue;
+        const bool by = o.here && !o.down && (dropping || o.side == q.side) && len2(o.pos - q.pos) < sq(3.4f);
+        q.revive = by ? q.revive + dBeat : maxv(0.0f, q.revive - 0.5f * dBeat);
+        if (q.revive < 4 && phase != Phase::Pick1 && phase != Phase::Pick2) continue;
+        q.down = false, q.revive = 0, q.cells = 3, q.safe = 3, q.vel = {};
+        emit(Ev::Revive, q.pos, {}, 0, 0, i, 0, q.side);
+    }
+}
+
 // ---- What flies ------------------------------------------------------------------------------------------------------------------------------
 
 void World::stepShots() {
@@ -937,6 +958,7 @@ void World::step(const In* in) {
         emit(Ev::DropEnd, p[dropBy].pos, {}, 0, 0, dropBy);
     }
     for (int i = 0; i < players; ++i) stepPlayer(i, in[i]);
+    if (players > 1) stepTwo();
     stepDirector();
     stepEnemies();
     stepShots();

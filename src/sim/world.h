@@ -103,6 +103,8 @@ struct Player {
     float hatAng = 0;
     int quillN = 0;
     float sinceKill = 0;
+    float revive = 0;        // down: beats the partner has stood by (two players)
+    double flipAt = -99;     // the beat of the last flip, when it was in the mix
     V2 past[96];             // where it was (for DELAY), one a tick, ring
     V2 pastAim[96];
     int pastAt = 0;
@@ -113,7 +115,7 @@ struct Player {
 enum class Ev : u8 {
     Shoot, Brush, Hit, Kill, Pop, Bullet, Play, Ahead, Spawn, Flip, Mix, FlipDeny, Hurt, Shielded, Down, RewindUse, Cell, HypeFull, BuildStart, DropStart, DropEnd, Blast,
     BlastWarn, Beam, BeamWarn, Ring, Laser, Zap, Toss, Dash, Teleport, Phase, Cue, Pickup, BossIn, BossPart, BossPhase, BossHurt, BossDead, Clear, Choice, Taken, Slam, Mute, SideFlood, Shard,
-    Over, Count
+    Over, Revive, Together, Count
 };
 enum class Why : u8 { Body, Bullet, Beam, Blast, Ring, Boss, Flood, Count };  // what hurt a player
 struct Event {
@@ -254,6 +256,7 @@ struct World {
     V2 inside(V2 q, float r = 25.0f) const;
 
     void stepPlayer(int i, const In& in);
+    void stepTwo();                            // what two players have between them
     void doFlip(int i, bool onBeat);
     void doDrop(int i);
     void weapons(int i, bool on16, i64 n16);

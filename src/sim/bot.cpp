@@ -97,6 +97,7 @@ In Bot::play(const World& w, int who) {
             }
             for (const Pickup& c : w.pick)
                 if (c.on) cost += len(c.pos - at) * 0.10f;
+            if (w.players > 1 && w.p[who ^ 1].here && w.p[who ^ 1].down) cost += minv(len(w.p[who ^ 1].pos - at), 12.0f) * 0.45f;
             if (k < 16) cost -= dot(d, way) * 0.12f;
             else cost += 0.15f, stay = cost;
             cost += rng.f() * (clumsy ? 4.5f : (skill == 0 ? 1.6f : 0.15f));
@@ -116,7 +117,9 @@ In Bot::play(const World& w, int who) {
         const int here = w.alive[q.side], there = w.alive[q.side ^ 1];
         const bool rest = there > here * 1.5f + 6 && q.fresh <= 0;
         const bool scared = react > (skill <= 0 ? 16.0f : 9.0f);
-        if (flood || scared || (rest && (skill < 2 || onBeat))) in.flip = skill < 2 ? true : (onBeat || scared || flood);
+        const Player& o = w.p[who ^ 1];
+        const bool help = w.players > 1 && o.here && o.down && o.side != q.side;
+        if (flood || scared || help || (rest && (skill < 2 || onBeat))) in.flip = skill < 2 ? true : (onBeat || scared || flood);
         if (skill <= 0 && !flood) in.flip = in.flip && rng.chance(skill < 0 ? 0.008f : 0.03f);
     }
     if (q.hype >= 1 && !w.building && !w.dropping) in.drop = skill > 0 || rng.chance(0.004f);

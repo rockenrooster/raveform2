@@ -86,7 +86,7 @@ static sim::Setup setupFor(int record, u64 seed, int level) {
 
 // Bots play records: how far they come, what hurts them, how long the headliners stand.
 static int simulate(int argc, char** argv) {
-    int from = 1, to = 10, seeds = 6, skill = 1, level = 1;
+    int from = 1, to = 10, seeds = 6, skill = 1, level = 1, two = 1;
     bool carry = false, trace = false, causes = false;
     for (int i = 2; i < argc; ++i) {
         if (!std::strcmp(argv[i], "--record")) from = to = std::atoi(argv[++i]);
@@ -94,6 +94,7 @@ static int simulate(int argc, char** argv) {
         else if (!std::strcmp(argv[i], "--skill")) skill = std::atoi(argv[++i]);
         else if (!std::strcmp(argv[i], "--level")) level = std::atoi(argv[++i]);
         else if (!std::strcmp(argv[i], "--set")) carry = true;
+        else if (!std::strcmp(argv[i], "--two")) two = 2;
         else if (!std::strcmp(argv[i], "--trace")) trace = true;
         else if (!std::strcmp(argv[i], "--why")) causes = true;
     }
@@ -122,17 +123,18 @@ static int simulate(int argc, char** argv) {
                         break;
                     }
                 }
-            sim::Player two[2] = {start, sim::Player{}};
+            sim::Player pair[2] = {start, two > 1 ? start : sim::Player{}};
             const int hits0 = start.hits, kills0 = start.kills, drops0 = start.drops, flips0 = start.flips;
-            w.begin(setupFor(r - 1, u64(sd) + 1, level), two, 1, 0);
-            sim::Bot bot;
-            bot.skill = skill, bot.rng.reseed(u64(sd) * 7 + 5);
+            w.begin(setupFor(r - 1, u64(sd) + 1, level), pair, two, 0);
+            sim::Bot bot, mate;
+            bot.skill = mate.skill = skill, bot.rng.reseed(u64(sd) * 7 + 5), mate.rng.reseed(u64(sd) * 13 + 11);
             i64 n = 0;
             double bossFrom = 0;
             sim::Phase last = sim::Phase::Over;
             while (!w.over && n < 120 * 60 * 12) {
                 sim::In in[2];
                 in[0] = bot.play(w, 0);
+                if (two > 1) in[1] = mate.play(w, 1);
                 w.evs = 0;
                 const double t0 = nowSeconds();
                 w.step(in);
