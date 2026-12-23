@@ -92,7 +92,7 @@ set(LANGF $<$<COMPILE_LANGUAGE:CXX>:-fno-exceptions -fno-rtti> -fno-math-errno)
 # The simulation gives the same bits on ARM and x86: no fused multiply-add where its numbers are made. (Only the sound and the
 # forge calculate freely.)
 set(EXACT -ffp-contract=off)
-if(RV_SANITIZE)
+if(RV_SANITIZE OR ANDROID)
   set(LINKF "")
 else()
   set(LINKF -static)

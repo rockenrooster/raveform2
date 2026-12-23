@@ -16,7 +16,7 @@ music, sounds, icon. The engines are this project's own: LACQUER (Vulkan 1.1 ren
 | Balance: bots play every record | `build\dev\raveform2_headless.exe sim [--record n] [--seeds n] [--skill -1..2] [--level 0..2] [--set] [--why] [--trace]` |
 | B2B on this PC: two copies with bots over the loopback network; `-Extra '--net-lag 45'` makes it uneven | `scripts\two.ps1 [-Seconds 60]`; what both see: `scripts\two-shot.ps1` |
 | A whole set through every screen, automatically | `build\dev\raveform2.exe --offscreen --silent --fixed --fresh --bot steady --flow` |
-| Determinism | `build\dev\raveform2_headless.exe same` |
+| Determinism | `build\dev\raveform2_headless.exe same`; the same bits on a phone's ARM: `scripts\same-phone.ps1` (after an APK build) |
 | Sound into files (the PC stays silent) | `raveform2_headless.exe song n A\|B\|drop level seconds out.wav`, `demo n out.wav`, `medley out.wav`, `shots out.wav`; `python -I -B tools\hear.py x.wav --png x.png` |
 | Loudness trims after a change to a song or a voice | `raveform2_headless.exe levels src\audio\trims.inc`, then rebuild |
 | Models and typefaces after a change in `src\forge` | `build\dev\raveform2_forge.exe assets models\|font` (a third argument names the only models sculpted finely: for drafts) |
@@ -24,12 +24,16 @@ music, sounds, icon. The engines are this project's own: LACQUER (Vulkan 1.1 ren
 | APK (never edit `src`, `shaders`, `assets` while it runs) | `scripts\build-android.ps1 [-Config dev\|release] [-Emulator]` -> `build\apk\` |
 | This project's emulator (off screen, silent) | `scripts\emulator.ps1` / `-Stop`; drive it: `scripts\emu.ps1 -Install -Start -A '...' -Do 'tap 1200 900; wait 2; shot a; log'` |
 | The shared phone | `scripts\phone.ps1 -Install -A '...' -Wait 25 -Shot x`; several measurements in one turn: `scripts\phone-bench.ps1 -Apk build\apk\raveform2-dev.apk -Runs 'name\|args',...` |
+| Real touches on it | `scripts\hands.ps1 -Install -Clear -Start -Hold -Do 'wait 6; shot a; tap 1200 926; swipe 500 800 700 640 1500; key BACK; home; front; log'`; the last call without `-Hold` |
+| B2B between it and this PC (same commit on both) | `scripts\two-phone.ps1 -Seconds 75 [-Apk build\apk\game.apk]` |
 
 Arguments (argv; on Android the `args` extra of debuggable builds): `--scene game|play|look|low|sheet`, `--record 1..10`, `--phase
 part1|pick1|part2|pick2|bossin|boss|drop|runout`, `--at beats`, `--screen title|crate|settings|pause|result|over`, `--cuts
 harmony:3,splash:1|random:8|hype`, `--bot steady|child|new`, `--seed n`, `--tier 0..3`, `--seconds n` (measure, log `RVBENCH`),
 `--side A|B`, `--shot x.png --frames n`, `--strip n --strip-step n`, `--res WxH`, `--fixed`, `--fresh`, `--no-hud`, `--no-audio`,
-`--silent`, `--offscreen`, `--validate`, `--flow`, `--net host|join:a.b.c.d`, `--net-lag ms`.
+`--silent`, `--offscreen`, `--validate`, `--flow`, `--net host|join:a.b.c.d`, `--net-lag ms`, `--net-wrong steps` (a guest that goes
+wrong on purpose). For measuring: `--without disc,sky,crowd,bars,mesh,parts,beams,sprites,liquid,bloom`, `--breath 0.5..1`, `--msaa n`,
+`--smooth 0..2`, `--mirror f`, `--full`, `--lite`.
 
 ## Owner's rules
 
@@ -41,10 +45,21 @@ harmony:3,splash:1|random:8|hype`, `--bot steady|child|new`, `--seed n`, `--tier
 - Never write into a sibling game's folder. Publishing (GitHub, Pages, a release key) needs the owner's yes.
 - You cannot hear or see motion: report measurements, not that something sounds good.
 
+## The renderer on a phone (what it took on an Adreno 619)
+
+- Tiers 0 and 1 are the light path (`disc_lite`, a small sky, chrome from the probe, a grade at the scene's size).
+- Never a multisampled pass on an Adreno (the 619's driver hangs the GPU) and never a constant array indexed by the vertex (its
+  tile renderer drops geometry from whole tiles): `corner()` in `common.glsl`.
+- While both worlds are on the screen, `Renderer::worldOf` sorts the record's patches, the sky's tiles and the models by the world
+  they show; only the strip along the border runs the shaders that know both. Its rules must stay those of `sideB()`/`border()`.
+- `App::breathe` shrinks the scene when frames come late, then goes a tier down and remembers it. `App::guard`: a start that dies
+  early makes the next one more careful.
+
 ## Conventions
 
 C++20, no exceptions, no RTTI, warnings are errors. `src/sim` is deterministic (120 steps a second of song time, own
-trigonometry, no allocation, `World` is one flat struct copied whole for REWIND). `World::evs` is reset by the caller before each
+trigonometry, no allocation, `World` is one flat struct copied whole for REWIND), also between ARM and x86: everything but the
+sound and the forge is built with `-ffp-contract=off`, and shared inline maths is `RV_INLINE`. `World::evs` is reset by the caller before each
 step; the caller performs the rewind on `Ev::RewindUse`. What is poured into the liquid every frame goes through
 `DrawList::pour*` (scaled by frame time); what happens once is added whole. The sound thread never allocates or locks. Text on
 screen: capitals, digits and common punctuation only.

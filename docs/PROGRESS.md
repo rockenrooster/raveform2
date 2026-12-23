@@ -21,12 +21,28 @@ Started 2026-12-22. Version 0.1.0, nothing published, no release key made (both 
 
 - Music: -8.4 to -9.9 LUFS (louder moments), peak -0.4 dB; the kick stands 7 to 13 dB over the bass in the four-to-the-floor songs.
   Against the first game's medley: 235 partials at once instead of 144, wider, brighter, 4 dB louder at the same crest factor.
-- PC (RX 9070 XT, 2400x1080), GPU a frame: tier 0 0.33 ms, tier 1 0.59, tier 2 1.1, tier 3 1.5.
+- **Motorola One 5G Ace** (Adreno 619, 60 Hz, tier 0: 1200x540 filled up to 2400x1080), GPU a frame: 11.7 ms in ordinary play,
+  13.4 in a headliner's fight, 14.8 in a drop with both worlds on the screen (it was 30 to 37 at first). 22 seconds of play through
+  a drop: 59.9 FPS, no late frame. CPU 2.5 ms a frame. Tier 1 there: 38 FPS, so it is not used.
+- Its sound: 0.35 to 0.40 of the time in a drop, a worst buffer of 1.1 bursts with three in reserve, none late; 37 ms from filling a
+  buffer to hearing it, measured and followed by the picture. First start ever: 1.1 s for all pipelines, 1.3 s to the title.
+- PC (RX 9070 XT, 2400x1080), GPU a frame: tier 0 0.25 ms, tier 1 0.4, tier 2 0.8, tier 3 1.3 (in a drop).
 - Balance, 24 runs a record on CLUB, the clumsy bot (slow, sees little, never aims) finishes: 20, 22, 21, 13, 15, 6, 10, 9, 13, 10
   of 24 for records 1 to 10. The steady bot finishes every record and whole sets, on WAREHOUSE too.
 - A whole set through every screen by itself (`--flow`): no fault, GOLD or PLATINUM on all ten.
 - B2B on one PC: 3 to 12 ms between the two musics, hands 83 ms ahead; with an uneven link (13 to 76 ms) and an overloaded PC, a
   whole record and 92 comparisons without a difference.
+
+## Found on the phone and fixed
+
+- The GPU hung in every multisampled pass: none on Adreno, edges are smoothed as the picture is put on the screen (on the lowest
+  tier only while one world is showing).
+- Pieces of the crowd and the bars missing in whole tiles: vertex shaders with constant arrays. Corners are computed now.
+- The drop cost twice as much as ordinary play: every pixel computed both worlds. Patches, tiles and models are sorted by world.
+- Thin lasers broke into dashes; a light cone ended in a hard edge; the score was dark on dark while a flip was still climbing the
+  sky; the crate could name the side that was not playing.
+- B2B against the PC: the worlds drifted apart (ARM fuses multiply and add; the simulation's sine was built without the flag that
+  forbids it), and after a repair ENet threw the hands away for half a minute (its throttle). Both fixed, both have a test.
 
 ## Found on the emulator and fixed
 

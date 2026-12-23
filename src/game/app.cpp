@@ -248,6 +248,8 @@ void App::event(const SDL_Event& e) {
 
 Tier App::how(int level) const {
     Tier t = Tier::of(level);
+    // On a phone HIGH is the light path at a high resolution with everything that lives on it: it holds the display's own rate.
+    if (gpu::caps().mobile && level == 2) t.lite = true, t.half = false, t.skyDiv = 2, t.taps = 3;
     if (noMsaa_) t.msaa = 1;
     if (args_.msaa) t.msaa = args_.msaa;
     if (args_.smooth >= 0) t.smooth = args_.smooth;

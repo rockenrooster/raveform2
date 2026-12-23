@@ -24,6 +24,7 @@ android {
         externalNativeBuild {
             cmake {
                 arguments '-DANDROID_STL=c++_static', '-DRV_BUILD_NUMBER=' + buildNumber
+                targets 'main', 'SDL3-shared'  // (the tools only when a script asks for them)
                 abiFilters(*abis)
             }
         }
