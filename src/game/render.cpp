@@ -228,6 +228,7 @@ void Renderer::makePipes() {
     GfxDesc d;
     d.pass = &pScene_, d.vs = "disc.vert", d.fs = "disc.frag", d.depthTest = d.depthWrite = true, d.mesh = true;
     d.spec[0] = u32(tier_.lamps), d.spec[1] = u32(tier_.taps);
+    d.attrs = 1 | 4;
     gfx(gDisc_, d);  // the longest ones first
     for (int m = 0; m < (tier_.reflect > 0 ? 2 : 1); ++m) {
         const Pass* p = m ? &pRefl_ : &pScene_;
@@ -598,7 +599,7 @@ bool Renderer::render(FrameU& f, DrawList& d, const Post& post, const Ground& g)
     world(f, d, false);
     if (d.disc) {
         Binds b;
-        b.tex[0] = {&refl_, Samp::Clamp}, b.tex[1] = {&dye_[di_], Samp::Clamp}, b.tex[2] = {&ripple_[rip_], Samp::Clamp}, b.tex[3] = {&rad_, Samp::Clamp};
+        b.tex[0] = {tier_.reflect > 0 ? &refl_ : &env_, Samp::Clamp}, b.tex[1] = {&dye_[di_], Samp::Clamp}, b.tex[2] = {&ripple_[rip_], Samp::Clamp}, b.tex[3] = {&rad_, Samp::Clamp};
         b.tex[4] = {&noise_, Samp::Repeat}, b.tex[5] = {&env_, Samp::Clamp};
         bindMesh(discV_, discI_);
         bind(gDisc_, b);

@@ -65,6 +65,7 @@ struct GfxDesc {
     int cull = 0;            // 0 none, 1 back faces, 2 front faces (the mirrored pass)
     bool strip = false;      // triangle strip instead of a list
     bool mesh = false;       // MeshVertex input at binding 0
+    u32 attrs = 7;           // which of its attributes the shader reads: 1 position, 2 normal, 4 material
     bool a2c = false;        // alpha to coverage (needs a multisampled pass)
     u32 spec[4] = {};        // specialization constants 0..3
 };

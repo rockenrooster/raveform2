@@ -844,14 +844,18 @@ Pipe makeGfx(const GfxDesc& d) {
     st[0].pName = st[1].pName = "main";
     st[0].pSpecializationInfo = st[1].pSpecializationInfo = &si;
     const VkVertexInputBindingDescription vb{0, sizeof(MeshVertex), VK_VERTEX_INPUT_RATE_VERTEX};
-    const VkVertexInputAttributeDescription va[3] = {{0, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(MeshVertex, p)},
-                                                     {1, 0, VK_FORMAT_R8G8B8A8_SNORM, offsetof(MeshVertex, n)},
-                                                     {2, 0, VK_FORMAT_R8G8B8A8_UNORM, offsetof(MeshVertex, mat)}};
+    const VkVertexInputAttributeDescription every[3] = {{0, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(MeshVertex, p)},
+                                                        {1, 0, VK_FORMAT_R8G8B8A8_SNORM, offsetof(MeshVertex, n)},
+                                                        {2, 0, VK_FORMAT_R8G8B8A8_UNORM, offsetof(MeshVertex, mat)}};
+    VkVertexInputAttributeDescription va[3];
+    u32 vas = 0;
+    for (u32 i = 0; i < 3; ++i)
+        if (d.attrs & (1u << i)) va[vas++] = every[i];
     VkPipelineVertexInputStateCreateInfo vi{VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
     if (d.mesh) {
         vi.vertexBindingDescriptionCount = 1;
         vi.pVertexBindingDescriptions = &vb;
-        vi.vertexAttributeDescriptionCount = 3;
+        vi.vertexAttributeDescriptionCount = vas;
         vi.pVertexAttributeDescriptions = va;
     }
     VkPipelineInputAssemblyStateCreateInfo ia{VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO};

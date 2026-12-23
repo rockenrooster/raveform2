@@ -48,7 +48,7 @@ void main() {
     vec3 c;
     if (b < 0.5) c = surfaceA(vPos, N, V, vColA.rgb, vColB.rgb, vMat, vColA.a);
     else c = surfaceB(vPos, N, V, vColA.rgb, vColB.rgb, vMat, vColA.a);
-    c = mix(c, mix(vec3(3.2), vec3(1.5, 1.45, 1.4), b), sat(vColB.a));
+    c = mix(c, mix(vec3(3.2), vColB.rgb * 1.35 + 0.22, b), sat(vColB.a) * mix(1.0, 1.25, b));  // a hit: white light in the dark, its own colour on white
     c += edge * mix(vColB.rgb * 4.0 + 0.4, vColB.rgb * 0.8, b);
     float dist = length(uEye.xyz - vWorld);
     float fog = 1.0 - exp(-max(dist - 18.0, 0.0) * mix(uSide[0].haze.w, uSide[1].haze.w, b));

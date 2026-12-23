@@ -2,7 +2,6 @@
 #extension GL_GOOGLE_include_directive : require
 #include "common.glsl"
 layout(location = 0) in vec3 aPos;   // x radius, y height, z angle
-layout(location = 1) in vec4 aNrm;
 layout(location = 2) in vec4 aMat;   // r: 1 on the outer edge's wall
 layout(location = 0) out vec3 vFlat;
 layout(location = 1) out vec3 vWorld;
