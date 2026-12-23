@@ -742,12 +742,12 @@ void Eye::draw(const sim::World& w, DrawList& d, FrameU& f, const SideState& s, 
         const int on = s.split ? s.side ^ int(dot(q.pos, s.normal) > s.offset) : (mine ? s.side : q.side);  // the world under it
         const SidePal& P = pal[on];
         const V2 at = q.pos + q.vel * lead;
-        const V3 own = i ? rgb(P.acc[1]) : rgb(P.acc[3]);
+        const V3 own = rgb(P.acc[djAccent(P, on, i)]);
         const float bank = clampv(cross(ddir(q.ang), q.vel) * 0.045f, -0.55f, 0.55f), speed = len(q.vel);
         const float y = 0.72f + 0.07f * std::sin(time * 3.1f) + 0.05f * m.kick;
         const V4 rot = quatMul(quatYaw(q.ang), quatMul(quatAxis({1, 0, 0}, bank), quatAxis({0, 0, 1}, -0.012f * speed * dot(ddir(q.ang), norm(q.vel)))));
         const bool blink = q.safe > 0 && !w.dropping && !w.building && w.phase != sim::Phase::RunOut && q.hits > 0 && q.fresh <= 0 && std::sin(time * 32) > 0.2f;
-        const V3 shell = on ? V3{0.035f, 0.05f, 0.14f} : V3{0.80f, 0.84f, 0.95f}, heart = on ? rgb(P.acc[1]) : own * 1.1f;
+        const V3 shell = on ? V3{0.035f, 0.05f, 0.14f} : V3{0.80f, 0.84f, 0.95f}, heart = own * (on ? 1.0f : 1.1f);
         const float glow = 0.60f + 0.40f * m.kick + (q.charge > 0 ? 0.9f : 0.0f), white = w.building ? 0.25f + 0.25f * std::sin(time * 40) : 0.0f;
         if (!blink) mesh(Mdl::Ship, ground(at, y + 0.10f), rot, 1.22f, sd, shell, heart, glow, white, 1, 1, 0.5f);
         // Its cells are the ring round it, open in front. It leans into the way it goes; on every beat light runs round it from the back.
@@ -771,7 +771,7 @@ void Eye::draw(const sim::World& w, DrawList& d, FrameU& f, const SideState& s, 
         light(at, 6.5f, own * (on ? 0.10f : 0.75f), 1.3f);
         const V2 back = at - ddir(q.ang) * 1.05f;
         // Its wake: the liquid carries it off.
-        d.pourDye({{back.x, back.y, 0.62f, 0.62f}, {1, 0, kBlob, 0}, v4((on ? rgb(P.acc[1]) : own) * (0.055f + 0.012f * speed), 0)});
+        d.pourDye({{back.x, back.y, 0.62f, 0.62f}, {1, 0, kBlob, 0}, v4(own * (0.055f + 0.012f * speed), 0)});
         d.pourPush({{at.x, at.y, 1.9f, 1.9f}, {1, 0, kBlob, 0}, {q.vel.x * 0.24f, q.vel.y * 0.24f, 0, 0}});
         d.pourRipple({{at.x, at.y, 1.0f, 1.0f}, {1, 0, kBlob, 0}, {0, -0.05f * speed, 0, 0}});
         if (q.fresh > 0) d.floor.add({v4(ground(at, 0.07f), 2.5f + 0.2f * std::sin(time * 20)), v4(rgb(P.acc[1]) * (0.5f * sat(q.fresh)), 0.6f), {kFloorRing, 0, 0.05f, 2}});
@@ -788,7 +788,7 @@ void Eye::draw(const sim::World& w, DrawList& d, FrameU& f, const SideState& s, 
         }
         if (q.aimed && mine) {  // where the thumb points
             const V2 a = at + q.aimAt * 2.6f, b2 = at + q.aimAt * 8.5f;
-            d.beams.add({v4(ground(a, 0.12f), 0.03f), v4(ground(b2, 0.12f), 0.02f), v4(own * 0.7f, 0.5f), {kLaser, 2, 0, 1}});
+            d.beams.add({v4(ground(a, 0.12f), 0.03f), v4(ground(b2, 0.12f), 0.02f), v4((on ? rgb(P.acc[3]) : own) * 0.7f, 0.5f), {kLaser, 2, 0, 1}});
         }
     }
 

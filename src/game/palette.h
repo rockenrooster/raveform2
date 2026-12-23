@@ -14,4 +14,6 @@ struct RecordLook {
 };
 constexpr int kRecords = 10;
 const RecordLook& recordLook(int i);
+// Which of a side's accents a player's ship wears: the first player's own (3 on A, 1 on B); the second's, the one that differs most from it.
+int djAccent(const SidePal& p, int side, int dj);
 }  // namespace rv

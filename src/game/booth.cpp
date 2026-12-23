@@ -376,7 +376,7 @@ void Game::uiPartner() {
     const sim::Player& o = other();
     if (!o.here) return;
     const char* name = me_ ? "DJ 1" : "DJ 2";
-    const V4 col = o.down ? shownDanger() : accent(me_ ? 3 : 1);
+    const V4 col = o.down ? shownDanger() : accent(djAccent(recordLook(w_->setup.record).side[glass_], glass_, me_ ? 0 : 1));
     // A line under the score: cells and side.
     const float x = env_.left + 20 * dp, y = 76 * dp + env_.top;
     ui_.text(name, x, y, 8.5f * dp, kText, ink(1), {kLeft, 0.1f});

@@ -115,6 +115,24 @@ void build() {
 
 }  // namespace
 
+int djAccent(const SidePal& p, int side, int dj) {
+    const int first = side ? 1 : 3;
+    if (!dj) return first;
+    auto hue = [](const V4& c) {
+        const float m = maxv(c.x, maxv(c.y, c.z)) + 1e-4f;
+        return V3{std::sqrt(maxv(c.x, 0.0f) / m), std::sqrt(maxv(c.y, 0.0f) / m), std::sqrt(maxv(c.z, 0.0f) / m)};
+    };
+    auto apart = [&](const V4& a, const V4& b) { const V3 d = hue(a) - hue(b); return dot(d, d); };
+    int best = 0;
+    float far_ = -1;
+    for (int k = 0; k < 3; ++k) {
+        if (k == first) continue;
+        const float d = minv(apart(p.acc[k], p.acc[first]), 2 * apart(p.acc[k], p.danger));  // (nor should it look like danger)
+        if (d > far_) far_ = d, best = k;
+    }
+    return best;
+}
+
 const RecordLook& recordLook(int i) {
     if (!g_ready) build();
     return g_looks[clampv(i, 0, kRecords - 1)];
