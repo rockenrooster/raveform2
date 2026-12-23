@@ -5,6 +5,26 @@ is a signed release `build-<commits>` (first: build-25). The release key is in `
 owner should keep one more elsewhere. The title's UPDATE button downloads a newer release, checks its sum and signer and hands it to
 Android's installer.
 
+## The owner's second verdict (2026-12-23) and the answer (builds 36 to 40)
+
+"Auto fire fires at the same speed as using the thumbstick unlike raveform 1. Flip is in the wrong spot. Bullets and everything else don't
+seem to go with the beat. Did you analyze Raveform 1 well enough to understand what was unique about it?" No: only its music had been
+studied. Its GAME_DESIGN.md holds the owner's play tests; what follows comes from there.
+
+- **Sound broken on the GitHub build (36):** the engine renders 32 samples at a time; a phone that asks for another amount (the Moto: 240) got
+  16 samples of silence through the filters 200 times a second. Every render on the PC had used multiples of 32. `raveform2_headless asks`
+  proves the sound is the same however it is asked for.
+- **Two gears (37):** thumb 4, 6, 8, 12 shots a beat, by itself half of it; every shot is a note, the one on the beat is heavy.
+- **FLIP and DROP (37)** stand above and beside the aiming thumb, not under it.
+- **On the beat (37):** groups land together, what the needle touches fires on the next beat, bullets leap on the beat; the picture is drawn
+  for the moment it reaches the glass (measured with VK_GOOGLE_display_timing: about 50 ms on the Moto, 37 to the ear).
+- **The music you build:** notes, levels, three rings in the field, nine cuts that are instruments, their patterns on the label.
+- **Mashups:** nine, named on the signs of their halves. No cut is a small percentage any more. The tempo climbs from 110.
+- **Balance** (`scripts\balance.ps1`, bots that never aim, CLUB): the clumsy one finishes every record, 3 to 6 hits each; 9 cuts in the first
+  record, 4 in the last; headliners 28 to 52 seconds.
+- With the whole band at two dots all ten songs measure like the first game's (roughness 0.019 to 0.034); effects 6 to 7 dB under the song.
+- On the Moto: 59.9 frames a second, none late, no dropouts, with notes, rings and the label's band.
+
 ## The owner's first verdict (2026-12-23) and the answer (build-27)
 
 - **"Some of the music is pretty harsh and not melodic and pleasant like raveform 1."** Measured against the first game's ten approved

@@ -38,7 +38,7 @@ bool Game::init(const Args& a, const Env& e, const ModelPack&, const FontPack& f
     w_ = new sim::World();
     past_ = new u8[kState * kPast];
     audio_.init(a.offscreen);
-    if (a.film[0]) save_.taught = ~0;  // a film explains nothing
+    if (a.film[0] || a.taught) save_.taught = ~0;  // a film explains nothing
     applyVolumes();
     rng_.reseed(a.seed >= 0 ? u64(a.seed) : u64(SDL_GetPerformanceCounter()), 5);
     botPlays_ = a.bot[0] != 0;
@@ -713,12 +713,12 @@ void Game::event(const sim::Event& e) {
             if (w_->beat - lootBeat_ < 0.12 && w_->beat >= lootBeat_) break;
             lootBeat_ = w_->beat;
             const int at = lootRun_ % 28 < 15 ? lootRun_ % 28 : 28 - lootRun_ % 28;
-            audio_.shot(S::Pickup, 0.085f, pan, kUp[S::song(rec_ + 1).scale[2] == 4][at % 5] + 12.0f * float(at / 5));
+            audio_.shot(S::Pickup, 0.055f, pan, kUp[S::song(rec_ + 1).scale[2] == 4][at % 5] + 12.0f * float(at / 5));
             break;
         }
         case Ev::Level:
             if (behind) break;
-            for (int k = 0; k < 4; ++k) audio_.shot(S::Glass, 0.20f, 0, float(k == 0 ? 0 : (k == 1 ? 7 : (k == 2 ? 12 : 19))), (std::floor(w_->beat * 4) + 1 + double(k)) / 4);
+            for (int k = 0; k < 4; ++k) audio_.shot(S::Glass, 0.13f, 0, float(k == 0 ? 0 : (k == 1 ? 7 : (k == 2 ? 12 : 19))), (std::floor(w_->beat * 4) + 1 + double(k)) / 4);
             buzz(1);
             break;
         case Ev::Choice:
@@ -727,7 +727,7 @@ void Game::event(const sim::Event& e) {
             hint(5, "FLY INTO A RING AND STAY TWO BEATS:|THE CUT IS YOURS. IT IS SAFE IN THERE.", 9);
             break;
         case Ev::Taken:
-            sfx(S::Scratch1, 0.4f), sfx(S::Pickup, 0.4f), sfx(S::NeedleDrop, 0.5f), buzz(1);
+            sfx(S::Scratch1, 0.26f), sfx(S::Pickup, 0.28f), sfx(S::NeedleDrop, 0.35f), buzz(1);
             if (behind) break;
             if (e.b >= sim::kMashAt) {
                 say(sim::kMash[e.b - sim::kMashAt].name, "MASHUP", 2.4f, true);

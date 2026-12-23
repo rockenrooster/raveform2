@@ -346,10 +346,12 @@ void Engine::sixteenth(i64 n) {
             // Every shot is the next note of its line, on the step the ship fires on; the one on the beat is the loud one.
             for (i64 k2 = i64(std::ceil(b * shots - 1e-6)); double(k2) < (b + 0.25) * shots - 1e-6; ++k2) {
                 const int next = gunStep_++ % m;
-                const float loud = k2 % shots == 0 ? 1.25f : (shots > 4 ? 0.62f : 0.80f);
+                // More voices are a wider sound, not a louder one; and at a run of notes each is softer.
+                const int more = gunVoices_.load(std::memory_order_relaxed), deep = gunDeep_.load(std::memory_order_relaxed);
+                const float loud = (k2 % shots == 0 ? 1.25f : (shots > 8 ? 0.45f : (shots > 4 ? 0.60f : 0.80f))) / std::sqrt(1 + 0.30f * float(more) + (deep ? 0.25f + 0.12f * float(deep) : 0.0f));
                 const double when = double(k2) / shots + (shots == 4 ? double(sw) : 0.0);
-                for (int h = 0; h <= gunVoices_.load(std::memory_order_relaxed) && dues_ < 256; ++h) due_[dues_++] = {when, i, next, u8(four), loud * (h ? 0.55f : 1.0f), i8(h == 3 ? 4 : h)};
-                if (const int deep = gunDeep_.load(std::memory_order_relaxed); deep && dues_ < 256) due_[dues_++] = {when, i, next, u8(four), loud * (0.45f + 0.15f * float(deep)), 0, -1};
+                for (int h = 0; h <= more && dues_ < 256; ++h) due_[dues_++] = {when, i, next, u8(four), loud * (h ? 0.55f : 1.0f), i8(h == 3 ? 4 : h)};
+                if (deep && dues_ < 256) due_[dues_++] = {when, i, next, u8(four), loud * (0.45f + 0.15f * float(deep)), 0, -1};
             }
             continue;
         }

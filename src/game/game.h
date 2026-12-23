@@ -197,6 +197,8 @@ private:
     bool sayBig_ = false, sayHuge_ = false;
     char hint_[96] = "";
     float hintT_ = 0;
+    float signs_[2] = {-1e9f, 1e9f};  // the lowest and the highest edge of the signs over the rings, this frame
+    bool hintWaits_ = false;
     float crate_ = 0;              // the carousel's place
     int glass_ = 0;  // the side the words on the glass are coloured for
     int crateAt_ = 0, crateMid_ = 0, crateSide_ = 0, heardRec_ = -1, listenAt_ = 0;

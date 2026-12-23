@@ -16,6 +16,9 @@ music, sounds, icon. The engines are this project's own: LACQUER (Vulkan 1.1 ren
 | Every screen | `scripts\shots.ps1 [-Names title,crate,drop] [-Record 5]`; side by side: `sh tools/sheet.sh out.jpg columns width a.jpg b.jpg ...` |
 | Play it on the PC (a window, sound: only when the owner asks) | `build\dev\raveform2.exe` |
 | Balance: bots play every record | `build\dev\raveform2_headless.exe sim [--record n] [--seeds n] [--skill -1..2] [--level 0..2] [--set] [--why] [--trace]` |
+| Balance in half a minute: both bots on all ten records | `scripts\balance.ps1 [-Seeds 16] [-Level 1] [-Skills -1,0]` |
+| The APK as GitHub builds it, on the phone, before players get it (branch `next`, nothing published) | commit, `scripts\try-release.ps1 -Install`, play it with `hands.ps1`, then `Invoke-RvGit push origin HEAD:main` |
+| A song with the player's whole band at a level; the sound for any size of request | `raveform2_headless.exe song n A 2 9 out.wav band 2`; `raveform2_headless.exe asks` |
 | B2B on this PC: two copies with bots over the loopback network; `-Extra '--net-lag 45'` makes it uneven | `scripts\two.ps1 [-Seconds 60]`; what both see: `scripts\two-shot.ps1` |
 | A whole set through every screen, automatically | `build\dev\raveform2.exe --offscreen --silent --fixed --fresh --bot steady --flow` |
 | Determinism | `build\dev\raveform2_headless.exe same`; the same bits on a phone's ARM: `scripts\same-phone.ps1` (after an APK build) |
@@ -41,8 +44,8 @@ music, sounds, icon. The engines are this project's own: LACQUER (Vulkan 1.1 ren
 
 Arguments (argv; on Android the `args` extra of debuggable builds): `--scene game|play|look|low|sheet`, `--record 1..10`, `--phase
 part1|pick1|part2|pick2|bossin|boss|drop|runout`, `--at beats`, `--screen title|crate|settings|pause|result|over`, `--cuts
-harmony:3,splash:1|random:8|hype`, `--bot steady|child|new`, `--seed n`, `--tier 0..3`, `--seconds n` (measure, log `RVBENCH`),
-`--side A|B`, `--shot x.png --frames n`, `--strip n --strip-step n`, `--res WxH`, `--fixed`, `--fresh`, `--no-hud`, `--no-audio`,
+harmony:3,hi-hats:2,hype_man:1,laser_show|random:8|hype`, `--bot steady|child|new`, `--seed n`, `--tier 0..3`, `--seconds n` (measure, log `RVBENCH`),
+`--taught` (no hints), `--side A|B`, `--shot x.png --frames n`, `--strip n --strip-step n`, `--res WxH`, `--fixed`, `--fresh`, `--no-hud`, `--no-audio`,
 `--silent`, `--offscreen`, `--validate`, `--flow`, `--net host|join:a.b.c.d`, `--net-lag ms`, `--net-wrong steps` (a guest that goes
 wrong on purpose), `--net-freeze ms` (one that stands still once). For measuring: `--without disc,sky,crowd,bars,mesh,parts,beams,sprites,liquid,bloom`, `--breath 0.5..1`, `--msaa n`,
 `--smooth 0..2`, `--mirror f`, `--full`, `--lite`.
@@ -57,6 +60,9 @@ wrong on purpose), `--net-freeze ms` (one that stands still once). For measuring
 - Never write into a sibling game's folder. GitHub releases have the owner's yes (2026-12-23: "Publish it"); Pages, Netlify or a store do
   not. The release key is in `keys\` (ignored by git) and in `..\_backups\Raveform2\keys\`: never a new one, never print it. No personal
   details, addresses or phone serials in what is pushed (serials: `scripts\devices.ps1`, ignored).
+- The first game's play-test rules hold here too: `..\Raveform\docs\GAME_DESIGN.md` (read-only) is the list, `docs/DESIGN.md` 4, 7 and 8 say what
+  was carried over. Above all: by itself the ship fires at half the thumb's rate; everything keeps the beat; upgrades come in the field,
+  are felt at once, seen and heard; the game shows what combines; the tempo starts at 110 BPM and climbs.
 - Music: melodic and pleasant like the first game's, never harsh. The ship: nothing that looks like an airplane.
 - You cannot hear or see motion: report measurements, not that something sounds good.
 
@@ -82,4 +88,5 @@ trigonometry, no allocation, `World` is one flat struct copied whole for REWIND)
 sound and the forge is built with `-ffp-contract=off`, and shared inline maths is `RV_INLINE`. `World::evs` is reset by the caller before each
 step; the caller performs the rewind on `Ev::RewindUse`. What is poured into the liquid every frame goes through
 `DrawList::pour*` (scaled by frame time); what happens once is added whole. The sound thread never allocates or locks. Text on
-screen: capitals, digits and common punctuation only.
+screen: capitals, digits and common punctuation only. A weapon that acts by itself does it on its instrument's steps: one table,
+`src/core/band.cpp`, for the rules, the sound and the label. Marks on the record (`kFloor*` sprites) ride its waves in `sprite.vert`.

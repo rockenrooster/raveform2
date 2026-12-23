@@ -18,6 +18,8 @@ plays, far above the first game, with rendering and sound engines of its own, wr
 | **The Needle** | A blade of light from the spindle to the rim that sweeps round the record once every two bars. What it touches plays: every enemy sounds its note, and shooters fire. The swarm is the score. |
 | **Hype** | What the crowd feels. Kills, flips on the beat and staying alive raise it. |
 | **DROP** | At full hype you drop the beat, when you choose. One bar of build, then both sides at once: the waveform splits the screen, both songs mash up, both weapons fire. |
+| **Your band** | Enemies leave notes. Enough of them open three cuts round the ship, in the middle of the fight. Most cuts are an instrument: it joins the song, its weapon goes off on the notes it plays, and those notes are printed on the record's label for the needle to read. |
+| **Mashup** | Two cuts that go together, with two dots each, can be mixed into one. |
 | **Rewind** | A spare life: the record spins back, the last seconds run backwards, sound and all, and you get another go. |
 
 ## 2. Pillars
@@ -25,8 +27,8 @@ plays, far above the first game, with rendering and sound engines of its own, wr
 1. **Two worlds, one beat.** Light on black against ink on white. A screenshot is recognisable from across a room.
 2. **Nothing is still.** The floor is a fluid, the light is simulated, the crowd dances, 100,000 particles drift in the wake
    of whatever moves.
-3. **You hear what you see.** Every beam is a note, every enemy an instrument. The melody circles your head as the needle
-   turns.
+3. **You hear what you see.** Every shot is the next note of a line, every weapon an instrument, every enemy a sound. The melody
+   circles your head as the needle turns, and by the end of a record the song is half your own.
 4. **You drop the beat.** The song waits for you. The biggest moment in the game is a button you press.
 5. **Easy to be brilliant at.** Auto-aim when the right thumb rests; one thumb can finish the game (the owner's rule from the
    first game). Skill makes it louder, not possible.
@@ -52,14 +54,21 @@ plays, far above the first game, with rendering and sound engines of its own, wr
 - **Hits.** The ship has cells (5, up to 8): the segments of the ring round it. A hit costs one, clears the bullets close by, gives 2 s of safety and halves the
   hype. No cells: a Rewind if one is held, else the needle lifts and the run is over.
 - **Hype** is also the multiplier: x1 to x10. The DROP spends it.
-- **Cuts** (upgrades): a choice of three after each part of a record. Some change the A weapon, some the B weapon, some the
-  ship. They last the run.
+- **Notes and cuts** (upgrades). The fallen leave notes; the ship draws them in from 3.6 m. A full meter earns a cut: on the next bar line
+  three rings open round the ship, wherever the fight is. Nothing can be taken for a beat; then the one you stay in for two beats is yours.
+  Inside a ring you cannot be hurt and bodies are pushed out. After four bars the nearest ring is taken. A level also blows the crowd
+  back at once. Each calm between two parts gives one more. About nine cuts in the first record, four in the last. They last the run.
+- **Mashups.** Two dots on both halves put the gold ring into the next choice. Every sign names what its cut goes together with.
+- **Two hands are better than one.** A thumb on the stick fires twice as often as the ship by itself (4, 6, 8, 12 shots a beat by the
+  SEQUENCER's level, against 2, 4, 6, 8). The shot on the beat is heavier and goes through one more.
 - **Score.** Each record is certified by its score: SILVER, GOLD, PLATINUM, DIAMOND.
 
 ## 5. A record, start to finish (about three minutes)
 
-Lead-in (4 bars, the needle drops) → Part 1 (20 bars) → a cut → Part 2 (24 bars) → a cut → the Headliner (the boss, 40 to
-60 s) → run-out (the certification) → the next record.
+Lead-in (2 bars, the needle drops) → Part 1 (20 bars) → the calm: a cut, your band alone over the chords → Part 2 (24 bars) → the calm →
+the Headliner (the boss, 30 to 50 s) → run-out (the certification) → the next record.
+
+The records climb from 110 BPM (the owner's rule for the first game: start at 110 and scale up).
 
 ## 6. The ten records
 
@@ -88,10 +97,32 @@ that shakes the floor), GLITCH (teleports off the beat), ARP (a snake), PEAK (bu
 **Melody waves.** The record is a circular piano roll: angle is time, radius is pitch. NOTE formations are the song's hook
 written on the disc, and the needle plays them.
 
-## 8. Weapons and cuts
+**On the beat.** A group rises for two beats and lands together. What the needle touches swells, and fires on the next beat (from the
+fourth record on also between two). Bullets leap on the beat and glide until the next. What is shown is what will be heard when the picture
+reaches the glass: the game measures the way to the ear and the way to the eye.
 
-Side A fires light: fast, precise, plays the lead. Side B throws ink: heavy, wide, plays the bass. Cuts improve one, both or
-the ship. The list lives in `src/sim/cuts.h`.
+## 8. Weapons, cuts and the band
+
+Side A fires light: fast, precise, plays the lead. Side B throws ink: heavy, wide, plays the bass. Twenty-four cuts with three dots each
+improve one, both or the ship (`src/sim/defs.cpp`).
+
+**The music you build** was the first game's best idea; here it is pressed onto the record. Nine cuts are instruments with a pattern of
+two bars, one turn of the needle, for each level (`src/core/band.cpp`): HI-HATS shaker, LASER chord stabs, QUILLS plucked runs, BLOT a low
+drum, SIDECHAIN the pump, SPLASH a cymbal, SUBWOOFER sub notes, FEEDBACK bells, HYPE MAN the crowd's shout. One table serves three:
+the rules (the weapon goes off on those steps), the sound (the band plays them, a new one steps forward for two bars) and the picture (a
+ring of dots an instrument on the label, lit as the needle passes). The others change the ship's own instrument: HARMONY more voices, DELAY
+an echo, SUSTAIN longer notes, WIDE BRUSH chords, HEAVY INK an octave below.
+
+**Mashups:** LASER SHOW (LASER + DELAY), DOWNPOUR (BLOT + SPLASH), WALL OF SOUND (SIDECHAIN + SUBWOOFER), SWARM (QUILLS + HEAVY INK),
+TURNTABLISM (CROSSFADE + BACKSPIN), CHAIN REACTION (FEEDBACK + STEREO), ORCHESTRA (HARMONY + SEQUENCER), PLANETARIUM (HI-HATS + NEEDLE
+RIDER), STAGE DIVE (HYPE MAN + ENCORE).
+
+**Rules for a cut** (the owner's, from the first game's play tests): seen and heard within a bar of taking it; felt at once, never a small
+percentage; no trap among them; the game shows what goes together.
+
+**What else came from the first game's play tests:** half the bullets in the first three records, three quarters up to the seventh; the
+crowd is there to be mown down; a cell back at every calm and never a headliner on the last cells; many kills are one sound; every record
+can be finished by auto-aim alone (the bots never aim: `scripts\balance.ps1`).
 
 ## 9. Modes
 

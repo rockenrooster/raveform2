@@ -9,7 +9,7 @@ struct Args {
     int w = 2400, h = 1080;
     int record = 0, side = 0, tier = -1;
     float speed = 1, seconds = 0;
-    bool offscreen = false, silent = false, noAudio = false, validate = false, fixed = false, fresh = false, noHud = false;
+    bool offscreen = false, silent = false, noAudio = false, validate = false, fixed = false, fresh = false, noHud = false, taught = false;  // (taught: no hints)
     char bot[16] = "";
     char pick[64] = "";           // what the scene shows, its own words
     i64 seed = -1;

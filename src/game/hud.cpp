@@ -185,7 +185,7 @@ void Game::drawUi(Picture& p, float dt) {
     hotN_ = 0;
     glass(false);
     sayT_ += dt;
-    hintT_ = maxv(0.0f, hintT_ - dt);
+    if (!hintWaits_) hintT_ = maxv(0.0f, hintT_ - dt);
     (void)p;
     switch (screen_) {
         case Screen::Title: uiTitle(); break;
@@ -462,15 +462,18 @@ void Game::uiPlay() {
         if (w_->phase == Phase::Part1 && in > 33 && q.flips == 0) hint(2, "FLIP THE RECORD TO THE OTHER SIDE.|ON THE BEAT IS BEST.", 14);
         if (w_->phase == Phase::Part1 && q.xp > 6 && q.level == 0) hint(6, "THEY DROP NOTES. GATHER THEM:|ENOUGH OF THEM MAKE A CUT.", 6);
         if (q.hype >= 1 && q.drops == 0) hint(3, "THE CROWD IS READY. PRESS DROP.", 12);
-        if (w_->phase == Phase::Part2 && in > 8) hint(4, "RIGHT THUMB AIMS,|IF YOU WANT TO CHOOSE.", 6);
+        if (w_->phase == Phase::Part2 && in > 8) hint(4, "AIM WITH THE RIGHT THUMB|AND YOU FIRE TWICE AS FAST.", 6);
     }
-    const bool signs = w_->trio[me_].open && !calm;  // then the words stand at the top, out of the signs' way
-    if (hintT_ > 0) {
-        const float a = sat(hintT_ * 2), size = 9 * dp, x = cx - (swap ? -58 : 58) * dp * (signs ? 0.0f : 1.0f);
+    // Below, or above where a sign stands below; with signs in both places they wait (drawUi stops their time).
+    const float hh = 74 * dp, low = H - env_.bottom - hh, high = env_.top + 38 * dp;
+    const bool below = signs_[0] < low - 4 * dp, above = signs_[1] > high + hh;
+    hintWaits_ = !below && !above;
+    if (hintT_ > 0 && !hintWaits_) {
+        const float a = sat(hintT_ * 2), size = 9 * dp, x = cx - (swap ? -58 : 58) * dp;
         char l1[96], l2[96] = "";
         std::snprintf(l1, sizeof l1, "%s", hint_);
         if (char* br = std::strchr(l1, '|')) *br = 0, std::snprintf(l2, sizeof l2, "%s", br + 1);
-        const float w = maxv(ui_.width(l1, size, kText, 0.10f), ui_.width(l2, size, kText, 0.10f)) + 40 * dp, h = (l2[0] ? 48.0f : 32.0f) * dp, y = signs ? env_.top + 42 * dp + h * 0.5f : H - env_.bottom - 16 * dp - h * 0.5f;
+        const float w = maxv(ui_.width(l1, size, kText, 0.10f), ui_.width(l2, size, kText, 0.10f)) + 40 * dp, h = (l2[0] ? 48.0f : 32.0f) * dp, y = below ? H - env_.bottom - 16 * dp - h * 0.5f : high + 6 * dp + h * 0.5f;
         ui_.box(x, y, w, h, 16 * dp, paper(0.74f * a), ink(0.45f * a), 1.2f * dp);
         ui_.text(l1, x, l2[0] ? y - 8.5f * dp : y, size, kText, ink(a), {kMid, 0.10f});
         if (l2[0]) ui_.text(l2, x, y + 8.5f * dp, size, kText, ink(a), {kMid, 0.10f});
@@ -534,6 +537,7 @@ void Game::uiTrio() {
     const float W = float(env_.w), H = float(env_.h), dp = env_.dp, cx = W * 0.5f;
     const bool calm = w_->phase == Phase::Pick1 || w_->phase == Phase::Pick2;
     const sim::Trio& T = w_->trio[me_];
+    signs_[0] = -1e9f, signs_[1] = 1e9f;
     if (calm) {
         const bool wait = w_->chosen[me_] && w_->players > 1 && other().here && !w_->chosen[me_ ^ 1];
         if (wait) ui_.text("THE OTHER DJ IS CHOOSING", cx, 58 * dp + env_.top, 12 * dp, kText, ink(0.9f), {kMid, 0.2f, 0, 2 * dp, paper(0.7f)});
@@ -587,6 +591,7 @@ void Game::uiTrio() {
         const Sign& g = sign[k];
         if (g.c < 0) continue;
         const float x = g.x, s = g.s, sy = g.top + s * 0.5f;
+        signs_[0] = maxv(signs_[0], g.top + g.tall), signs_[1] = minv(signs_[1], g.top);
         ui_.shadow(x, sy + 2 * dp, s, s, 7 * dp, 10 * dp, rgba(0x000000, 0.45f * in));
         sleeve(g.c, x, sy, s, time_ * 1.2f + float(k), in);
         if (!g.mash) {
