@@ -202,6 +202,7 @@ void Game::uiTitle() {
     const float in = easeOutCubic(sat(screenT_ / 0.9f));
     const float size = minv(H * 0.118f, W * 0.050f), y = H * 0.205f - (1 - in) * H * 0.05f;
     // The name, lit from above on one side and inked on the other; the 2 breathes with the kick.
+    glass(true);
     const float wName = ui_.width("RAVEFORM", size, kGroove, 0.02f), two = size * (1.32f + 0.05f * m_.kick), wTwo = ui_.width("2", two, kGroove), gap = size * 0.42f;
     const float x0 = cx - (wName + gap + wTwo) * 0.5f;
     TextOpt o;
@@ -215,6 +216,7 @@ void Game::uiTitle() {
     ui_.text("EVERY RECORD HAS TWO SIDES", cx, y + size * 1.12f, H * 0.021f, kText, ink(in), {kMid, 0.42f, 0, 2 * dp, paper(0.55f * in)});
 
     const float by = H - 62 * dp - env_.bottom, bh = 56 * dp;
+    glass(false);
     button(10, cx, by, 236 * dp, bh, save_.plays ? "PLAY" : "DROP THE NEEDLE", save_.plays ? 20 * dp : 14 * dp, 1);
     button(13, cx + 192 * dp, by, 118 * dp, 42 * dp, "SETTINGS", 10 * dp, 0);
     button(17, cx - 192 * dp, by, 118 * dp, 42 * dp, "B2B", 13 * dp, 0);
