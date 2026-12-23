@@ -2,6 +2,7 @@
 /captures/
 /third_party/
 /keys/
+/scripts/devices.ps1
 /android/.gradle/
 /android/build/
 /android/app/build/

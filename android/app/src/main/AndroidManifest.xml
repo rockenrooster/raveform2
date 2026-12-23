@@ -6,7 +6,8 @@
     <uses-feature android:name="android.hardware.bluetooth" android:required="false" />
     <uses-feature android:name="android.hardware.usb.host" android:required="false" />
     <uses-permission android:name="android.permission.VIBRATE" />
-    <!-- Two players on one Wi-Fi: UDP on the local network, its broadcasts, a radio that stays awake. Nothing leaves it. -->
+    <!-- Two players on one Wi-Fi: UDP on the local network, its broadcasts, a radio that stays awake; nothing of it leaves the network.
+         A release also asks GitHub once a launch for the newest release's number. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />

@@ -129,6 +129,8 @@ bool App::start() {
     render_.breathe(args_.breath);
     gpu::savePipelineCache();
     RV_LOG("lacquer: ready in %.0f ms", (nowSeconds() - t0) * 1000);
+    if (args_.newest) platform::newest(args_.newest);
+    else if (windowed_ && RV_BUILD_NUMBER > 0) platform::checkForUpdate();
     const bool look = !std::strcmp(args_.scene, "look") || !std::strcmp(args_.scene, "low") || !std::strcmp(args_.scene, "sheet");
     content_ = look ? makeLook() : makeGame();
     if (!content_->init(args_, env_, models_, font_)) return false;

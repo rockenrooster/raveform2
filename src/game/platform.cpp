@@ -2,6 +2,7 @@
 
 #include <SDL3/SDL.h>
 
+#include <atomic>
 #include <condition_variable>
 #include <cstdio>
 #include <mutex>
@@ -19,7 +20,13 @@ namespace {
 std::mutex g_mutex;
 std::condition_variable g_cond;
 bool g_held = false;
+std::atomic<int> g_newest{0};
+std::atomic<float> g_loaded{-1};
 }  // namespace
+
+int updateFound() { return g_newest.load(); }
+void newest(int build) { g_newest = build; }
+float updateProgress() { return g_loaded.load(); }
 
 void surfaceHeld() {
     std::lock_guard<std::mutex> l(g_mutex);
@@ -47,7 +54,7 @@ void dataPath(const char* name, char* out, size_t n) {
 
 namespace {
 jclass g_class = nullptr;
-jmethodID g_haptic = nullptr, g_rate = nullptr, g_ask = nullptr, g_cutout = nullptr, g_wifi = nullptr;
+jmethodID g_haptic = nullptr, g_rate = nullptr, g_ask = nullptr, g_cutout = nullptr, g_wifi = nullptr, g_check = nullptr, g_update = nullptr;
 JNIEnv* env() { return static_cast<JNIEnv*>(SDL_GetAndroidJNIEnv()); }
 void clear(JNIEnv* e) {
     if (e->ExceptionCheck()) e->ExceptionClear();
@@ -78,6 +85,8 @@ void init(SDL_Window*) {
     g_ask = e->GetStaticMethodID(g_class, "requestRefreshRate", "(F)V");
     g_cutout = e->GetStaticMethodID(g_class, "cutout", "()[I");
     g_wifi = e->GetStaticMethodID(g_class, "wifi", "(Z)V");
+    g_check = e->GetStaticMethodID(g_class, "checkForUpdate", "()V");
+    g_update = e->GetStaticMethodID(g_class, "startUpdate", "()V");
     clear(e);
     e->DeleteLocalRef(c);
     e->DeleteLocalRef(a);
@@ -87,6 +96,12 @@ void haptic(int kind) {
 }
 void wifi(bool on) {
     if (JNIEnv* e = env(); e && g_wifi) e->CallStaticVoidMethod(g_class, g_wifi, jboolean(on)), clear(e);
+}
+void checkForUpdate() {
+    if (JNIEnv* e = env(); e && g_check) e->CallStaticVoidMethod(g_class, g_check), clear(e);
+}
+void startUpdate() {
+    if (JNIEnv* e = env(); e && g_update) e->CallStaticVoidMethod(g_class, g_update), clear(e);
 }
 void cutout(float out[4]) {
     out[0] = out[1] = out[2] = out[3] = 0;
@@ -145,6 +160,8 @@ extern "C" JNIEXPORT jboolean JNICALL Java_dev_raveform2_game_RaveformActivity_n
     std::unique_lock<std::mutex> l(g_mutex);
     return g_cond.wait_for(l, std::chrono::milliseconds(ms), [] { return !g_held; });
 }
+extern "C" JNIEXPORT void JNICALL Java_dev_raveform2_game_RaveformActivity_nativeUpdateFound(JNIEnv*, jclass, jint build) { newest(int(build)); }
+extern "C" JNIEXPORT void JNICALL Java_dev_raveform2_game_RaveformActivity_nativeUpdateProgress(JNIEnv*, jclass, jfloat share) { g_loaded = float(share); }
 
 #else
 
@@ -157,6 +174,8 @@ float refreshRate(SDL_Window* w) {
 }
 void requestRefreshRate(float) {}
 void wifi(bool) {}
+void checkForUpdate() {}
+void startUpdate() {}
 void cutout(float out[4]) { out[0] = out[1] = out[2] = out[3] = 0; }
 int pinToFastCores() { return 0; }
 void outputPath(const char* name, char* out, size_t n) { std::snprintf(out, n, "%s", name); }

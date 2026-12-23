@@ -19,7 +19,7 @@ android {
         minSdk 29
         targetSdk 36
         versionCode((buildNumber as int) > 0 ? (buildNumber as int) : 1)
-        versionName '0.1.0'
+        versionName '0.9.0'
         ndk { abiFilters.addAll(abis) }
         externalNativeBuild {
             cmake {
@@ -60,7 +60,14 @@ android {
         }
     }
     sourceSets {
-        main { java.srcDirs += ['../../third_party/SDL/android-project/app/src/main/java'] }
+        main {
+            java.srcDirs += ['../../third_party/SDL/android-project/app/src/main/java']
+            assets.srcDirs += ['../../docs/licenses']  // the libraries' notices travel with the game
+        }
+        // A release on GitHub (it has a build number) carries the updater.
+        if ((buildNumber as int) > 0) {
+            release { manifest.srcFile 'src/github/AndroidManifest.xml' }
+        }
     }
     lint { abortOnError false }
 }

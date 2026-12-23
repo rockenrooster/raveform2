@@ -22,6 +22,7 @@ struct Args {
     float breath = 1;             // the share of the scene's size drawn, held (pictures, measurements)
     char without[80] = "";        // measurements: parts of the picture left out
     int music = -1, effects = -1; // volumes, 0..100: films and measurements
+    int newest = 0;               // pictures: pretend that this build number is the newest release
     int smooth = -1;              // smoothed edges: 0 never, 1 in calm frames, 2 always
     int msaa = 0, full = 0;       // measurements: samples a pixel; the full shaders on a small tier (or -1 the light ones on a big one)
     float mirror = -1;            // measurements: the mirror's size

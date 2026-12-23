@@ -207,6 +207,76 @@ public class RaveformActivity extends SDLActivity {
 
     static native boolean nativeWaitSurfaceReleased(int ms);
 
+    // ---- The updater ----------------------------------------------------------------------------------------------------------
+    // A release reads the newest release's tag (build-<n>) on GitHub once a launch; the title shows UPDATE while n is higher than its
+    // own number. Nothing is sent but the request; no answer means no button.
+    private static final String REPO = "rockenrooster/raveform2", ASSET = "raveform2.apk";
+
+    static native void nativeUpdateFound(int build);
+
+    /** 0..1 while the new release is downloaded, -1 when it is not. */
+    static native void nativeUpdateProgress(float share);
+
+    static void checkForUpdate() {
+        new Thread(() -> {
+            int build = 0;
+            java.net.HttpURLConnection c = null;
+            try {
+                c = (java.net.HttpURLConnection) new java.net.URL("https://api.github.com/repos/" + REPO + "/releases/latest").openConnection();
+                c.setConnectTimeout(8000);
+                c.setReadTimeout(8000);
+                c.setRequestProperty("Accept", "application/vnd.github+json");
+                c.setRequestProperty("User-Agent", "raveform2-updater");
+                if (c.getResponseCode() == 200) {
+                    java.io.ByteArrayOutputStream body = new java.io.ByteArrayOutputStream();
+                    try (java.io.InputStream in = c.getInputStream()) {
+                        byte[] b = new byte[8192];
+                        for (int n; (n = in.read(b)) > 0 && body.size() < (1 << 20); ) {
+                            body.write(b, 0, n);
+                        }
+                    }
+                    String tag = new org.json.JSONObject(body.toString("UTF-8")).optString("tag_name", "");
+                    if (tag.startsWith("build-")) {
+                        build = Integer.parseInt(tag.substring(6));
+                    }
+                }
+            } catch (Exception e) {
+                Log.w(TAG, "update: the newest release could not be read: " + e);
+            } finally {
+                if (c != null) {
+                    c.disconnect();
+                }
+            }
+            Log.i(TAG, "update: the newest release is build " + build);
+            try {
+                nativeUpdateFound(build);
+            } catch (Throwable t) {  // (it must never take the game down)
+                Log.w(TAG, "update: " + t);
+            }
+        }, "raveform2-update").start();
+    }
+
+    /** The title's UPDATE button: download it, check it, open Android's own installer. */
+    static void startUpdate() {
+        final Activity a = mSingleton;
+        if (a == null) {
+            return;
+        }
+        a.runOnUiThread(() -> ApkUpdater.downloadAndInstall(a, REPO, ASSET, new ApkUpdater.Listener() {
+            @Override
+            public void onProgress(float share) {
+                nativeUpdateProgress(share);
+            }
+
+            @Override
+            public void onFailed(String reason) {
+                Log.w(TAG, "update: not installed: " + reason);
+                nativeUpdateProgress(-1);
+                android.widget.Toast.makeText(a, "Update not installed: " + reason, android.widget.Toast.LENGTH_LONG).show();
+            }
+        }));
+    }
+
     /** Once surfaceDestroyed() returns nobody may touch the surface: wait until the game has let go of it. */
     static class Surface2 extends SDLSurface {
         Surface2(Context context) {

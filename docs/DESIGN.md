@@ -5,8 +5,8 @@ record and the whole world flips with it.
 
 The first RAVEFORM was light on black: thin neon lines, a warping grid, one song that played itself. The sequel keeps the
 heart (a twin-stick shooter where the music is the game) and changes everything else. It is 3D, it is liquid, and it has two
-worlds. The bar: it has to wow, far above the first game,
-with engines of its own, written from scratch.
+worlds. The bar: it has to wow in what it shows and what it
+plays, far above the first game, with rendering and sound engines of its own, written from scratch.
 
 ## 1. The idea
 

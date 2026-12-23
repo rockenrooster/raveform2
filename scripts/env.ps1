@@ -93,14 +93,10 @@ function Invoke-RvGit {
     if ($LASTEXITCODE -ne 0) { throw "git $($args -join ' ') failed ($LASTEXITCODE)" }
 }
 
-# Known test devices: a name and the hardware serials it may be; the first attached wins.
-$RV_DEVICES = @{
-    moto    = @('serial')                                 # Motorola One 5G Ace, 60 Hz: the contract's floor
-    moto2   = @('serial')
-    tablet  = @('serial', 'serial', 'serial')  # Galaxy Tab A11+, 90 Hz
-    op12r   = @('serial')                                   # OnePlus 12R, 120 Hz (usually over Wi-Fi)
-    fire    = @('serial')                           # Fire 7 (2022): report only
-}
+# Test devices by name (moto, tablet, ...): scripts\devices.ps1, git-ignored, fills this map with their hardware serials. Without it
+# the device scripts take a serial.
+$RV_DEVICES = @{}
+if (Test-Path "$PSScriptRoot\devices.ps1") { . "$PSScriptRoot\devices.ps1" }
 
 # The hardware serial (ro.serialno) behind an adb serial (USB serials are already hardware serials).
 $RV_DEVICE_IDS = @{}

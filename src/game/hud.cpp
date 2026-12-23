@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <cstring>
 
+#include "build_stamp.h"
 #include "game/game.h"
 #include "game/platform.h"
 
@@ -102,6 +103,9 @@ void Game::tap(int id) {
             break;
         }
         case 13: go(Screen::Settings); break;
+        case 18:
+            if (platform::updateProgress() < 0) platform::startUpdate();
+            break;
         case 14:
             leaveBooth(nullptr);
             go(Screen::Title);
@@ -227,6 +231,15 @@ void Game::uiTitle() {
         std::snprintf(s, sizeof s, "BEST SET  %s", n);
         ui_.text(s, env_.left + 20 * dp, H - 18 * dp - env_.bottom, 8 * dp, kText, ink(0.7f), {kLeft, 0.12f});
     }
+    if (platform::updateFound() > RV_BUILD_NUMBER) {  // a newer release: one tap downloads, checks and offers it
+        const float got = platform::updateProgress(), x = W - env_.right - 64 * dp, y = 28 * dp + env_.top;
+        char n[32];
+        if (got >= 0) std::snprintf(n, sizeof n, "%d%%", int(got * 100));
+        glass(true);
+        button(18, x, y, 100 * dp, 36 * dp, got >= 0 ? n : "UPDATE", 9.5f * dp, 1);
+        if (got >= 0) ui_.box(x - 44 * dp * (1 - got), y + 25 * dp, maxv(88 * dp * got, 2.0f), 3 * dp, 1.5f * dp, accent(1));
+        glass(false);
+    }
     ui_.text("HEADPHONES ON", W - env_.right - 20 * dp, H - 18 * dp - env_.bottom, 8 * dp, kText, ink(0.7f), {kRight, 0.12f});
 }
 
@@ -293,6 +306,9 @@ void Game::uiSettings() {
     const float W = float(env_.w), H = float(env_.h), dp = env_.dp, cx = W * 0.5f;
     ui_.box(cx, H * 0.5f, W, H, 0, paper(0.62f));
     ui_.text("SETTINGS", cx, 40 * dp + env_.top, 20 * dp, kGroove, ink(1));
+    char build[40];
+    std::snprintf(build, sizeof build, "%s  BUILD %d", RV_VERSION, RV_BUILD_NUMBER);
+    ui_.text(build, W - env_.right - 20 * dp, 34 * dp + env_.top, 8 * dp, kText, ink(0.6f), {kRight, 0.12f});
     // Two columns: what is heard and felt, what is seen and done.
     const float gap = 44 * dp, cw = minv((W - env_.left - env_.right - 48 * dp - gap) * 0.5f, 380 * dp);
     float x0 = cx - gap * 0.5f - cw, y = 112 * dp;

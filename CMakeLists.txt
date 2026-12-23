@@ -1,7 +1,7 @@
 # RAVEFORM 2: one tree for the Windows development build and Android's libmain.so.
 # Desktop: scripts/build.ps1 (CMake, Ninja, llvm-mingw clang). Android: android/ points here (SDK CMake 3.22.1, NDK r29).
 cmake_minimum_required(VERSION 3.22)
-project(raveform2 VERSION 0.1.0 LANGUAGES C CXX ASM)
+project(raveform2 VERSION 0.9.0 LANGUAGES C CXX ASM)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)

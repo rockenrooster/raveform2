@@ -10,6 +10,12 @@ float refreshRate(SDL_Window* w);
 void cutout(float ltrb[4]);         // pixels the camera takes at each edge
 void wifi(bool on);                    // two players: broadcasts get in, the radio stays awake
 void requestRefreshRate(float hz);
+// Releases: the newest one's build number (0: not known), the share of it downloaded (-1: not under way), and go.
+void checkForUpdate();
+int updateFound();
+void newest(int build);                     // it is this one
+float updateProgress();
+void startUpdate();
 void surfaceHeld();                         // the renderer has the surface again
 void surfaceReleased();                     // it let go: Android may destroy it
 int pinToFastCores();                       // this thread onto the big cores; how many there are

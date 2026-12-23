@@ -1,46 +1,58 @@
 <p align="center"><img src="docs/pictures/icon.png" width="132" alt=""></p>
 
-# RAVEFORM 2
+<h1 align="center">RAVEFORM 2</h1>
 
-**Every record has two sides.** You are a light on a giant spinning record. Side A is midnight: black vinyl, neon, lasers. Side B
-is the morning after: pearl, ink, a pale sun. Press **FLIP** and the whole world turns over under you, music included. Press
-**DROP** and both sides happen at once.
+<p align="center">
+  <b>Every record has two sides.</b><br>
+  A rhythm shooter on a giant spinning record. Side A is midnight: black vinyl, neon, lasers. Side B is the morning after:
+  pearl, ink, a pale sun. Press FLIP and the whole world turns over under you, music included. Press DROP and both sides
+  happen at once.
+</p>
 
-A rhythm shooter for Android, the sequel to [RAVEFORM](https://github.com/rockenrooster/raveform).
+<p align="center">
+  <a href="https://github.com/rockenrooster/raveform2/releases/latest/download/raveform2.apk"><img src="https://img.shields.io/badge/Download-Android%20APK-17dee0?style=for-the-badge&logo=android&logoColor=white" alt="Download the Android APK" height="40"></a>
+</p>
 
-![The needle lands](docs/pictures/start.jpg)
+<p align="center">
+  <a href="https://github.com/rockenrooster/raveform2/releases/latest"><img src="https://img.shields.io/github/v/release/rockenrooster/raveform2?label=latest%20build&color=d16bf1" alt="Latest build"></a>
+  <img src="https://img.shields.io/badge/Android-10%2B%20(Vulkan)-3ddc84" alt="Android 10 or later with Vulkan">
+  <img src="https://img.shields.io/badge/C%2B%2B20-Vulkan%201.1%20%C2%B7%20SDL3-5c7cff" alt="C++20, Vulkan 1.1, SDL3">
+</p>
 
-## Playing
+<p align="center"><img src="docs/pictures/drop.jpg" width="860" alt="The drop: the dark side and the bright side of the record at once, a torn border between them"></p>
+
+## Play
+
+Download **[raveform2.apk](https://github.com/rockenrooster/raveform2/releases/latest/download/raveform2.apk)** on your phone and open it
+(Android asks once to allow installs from your browser). Android 10 or later, 64-bit ARM, Vulkan 1.1. Headphones on. When there is a
+newer build, the title shows an UPDATE button.
+
+It is the sequel to [RAVEFORM](https://github.com/rockenrooster/raveform).
+
+## How to play
 
 - **Left thumb flies.** The ship fires by itself, on the beat, in tune with the song. Aim with the right thumb if you want to choose.
 - **The Needle** sweeps round the record and plays it. What it touches sounds, and fires. Each side has its own Needle.
-- **FLIP** (tap, or press Space): the crowd near you is thrown in the air, the bullets round you are gone. On the beat it is **in
-  the mix**: wider, harder, and ready again at once.
+- **FLIP**: the crowd near you is thrown in the air, the bullets round you are gone. On the beat it is **in the mix**: wider, harder, and
+  ready again at once.
 - Fill the crowd's hype and press **DROP**: the world holds its breath, the border tears across the record, and for eight bars
   everything is yours.
 - Two **cuts** a record make your ship: twenty-four of them, for side A, side B, or both.
 - Out of cells? **REWIND**: the record spins back three seconds, once.
 
-![The drop](docs/pictures/drop.jpg)
-
-Ten records, each with a song in two arrangements, a place, a cast and a headliner:
-
-| | | | |
-|---|---|---|---|
-| 1 FIRST PRESS | melodic techno / piano house | 6 DUBPLATE | 140 bass / rain liquid |
-| 2 WARPED | acid / desert house | 7 PICTURE DISC | electro / future pop |
-| 3 DEEP CUT | dub techno / island | 8 ACETATE | drum and bass / harp and breaks |
-| 4 LOCKED GROOVE | hard groove / glitch | 9 GOLDEN RECORD | trance / sun choir |
-| 5 WHITE LABEL | disco noir / French house | 10 RUN-OUT | the void / the blank |
-
-**THE SET** goes through all ten. **AFTERHOURS** never ends. **LISTEN** is the record alone, with you flying over it. **B2B** is two
-players on one Wi-Fi, each on a side: flip on the same beat and you play *back to back*.
-
-| ![](docs/pictures/b.jpg) | ![](docs/pictures/boss.jpg) |
+| ![](docs/pictures/start.jpg) | ![](docs/pictures/b.jpg) |
 |---|---|
-| ![](docs/pictures/choir.jpg) | ![](docs/pictures/5.jpg) |
+| ![](docs/pictures/boss.jpg) | ![](docs/pictures/choir.jpg) |
 
-It runs at 60 frames a second on a Motorola One 5G Ace, a budget phone of 2021 (this is its screen, in the middle of a drop):
+## What's in it
+
+- **Ten records**, each with a song in two arrangements, a place, a cast and a headliner: FIRST PRESS, WARPED, DEEP CUT, LOCKED GROOVE,
+  WHITE LABEL, DUBPLATE, PICTURE DISC, ACETATE, GOLDEN RECORD, RUN-OUT.
+- **THE SET** goes through all ten. **AFTERHOURS** never ends. **LISTEN** is the record alone, with you flying over it.
+- **B2B**: two players on one Wi-Fi, each on a side. Flip on the same beat and you play *back to back*.
+- **Kind to eyes and thumbs:** a calm light show, swappable sticks, three difficulties, and it can be finished with one thumb.
+
+It runs at 60 frames a second on a Motorola One 5G Ace, a budget phone of 2021. This is its screen, in the middle of a drop:
 
 ![](docs/pictures/moto.jpg)
 
@@ -50,10 +62,24 @@ Everything is made in code, by this repository: no samples, no textures, no mode
 
 - **LACQUER**, the renderer: Vulkan 1.1. The record is simulated, not drawn: its skin is a wave equation, the light and ink on it a
   fluid, the sparks live on the GPU. Two complete looks exist at every pixel, and a border runs between them.
-- **STYLUS**, the sound: ten songs, the instruments, the drums, the crowd and the scratches are synthesised live, mixed, and
-  mastered for a phone's speaker. The picture follows what your ears hear: the delay to the speaker is measured all the time.
-- The world runs in fixed steps of the song's own time and is the same on every machine, which is how two phones play as one.
+- **STYLUS**, the sound: the songs, the instruments, the drums, the crowd and the scratches are synthesised live, mixed, and mastered for
+  a phone. The picture follows what your ears hear: the delay to the speaker is measured all the time.
+- The world runs in fixed steps of the song's own time and gives the same bits on every machine, which is how two phones play as one.
 - [SDL 3](https://libsdl.org) opens the window and reads the hands, [volk](https://github.com/zeux/volk) loads Vulkan,
-  [ENet](http://enet.bespin.org) carries B2B's packets.
+  [ENet](http://enet.bespin.org) carries B2B's packets ([licences](docs/licenses/THIRD_PARTY.txt)).
 
-Building it: `scripts\fetch-deps.ps1`, then `scripts\build.ps1` (Windows) or `scripts\build-android.ps1`. `CLAUDE.md` lists the rest.
+<details>
+<summary><b>Build from source</b></summary>
+
+Windows, PowerShell 7, CMake, clang and Ninja on `PATH`, the Vulkan SDK, Python 3; for Android the SDK with NDK 29 and JDK 17. The tool
+paths are at the top of `scripts\env.ps1`: change them to match your PC.
+
+```powershell
+scripts\fetch-deps.ps1                      # SDL3, volk, the Vulkan headers and ENet, pinned, into third_party\
+scripts\build.ps1                           # the desktop game (build\dev\raveform2.exe) and the tools
+scripts\build-android.ps1 -Config release   # the APK
+```
+
+Every push to `main` builds the signed APK on GitHub Actions and publishes it as `build-<number>`. `CLAUDE.md` lists the other commands,
+`docs/DESIGN.md` has the design, `docs/PROGRESS.md` what is done and measured.
+</details>
