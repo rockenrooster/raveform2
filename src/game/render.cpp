@@ -93,12 +93,30 @@ bool Renderer::init(const Tier& tier, const ModelPack& m, const u8* fontPx, int 
             dv.push_back(v);
         }
     }
+    // In patches a few cells wide: they can be drawn by different shaders, and neighbours in a patch share their corners.
     const int row = kSegs + 1;
-    for (int r = 0; r + 1 < kRings; ++r)
-        for (int s = 0; s < kSegs; ++s) {
-            const u16 a = u16(r * row + s), b = u16(a + 1), c = u16(a + row), d = u16(c + 1);
-            const u16 q[6] = {a, b, c, b, d, c};
-            di.insert(di.end(), q, q + 6);
+    patches_ = 0;
+    for (int r0 = 0; r0 + 1 < kRings; r0 += kPatchRings)
+        for (int s0 = 0; s0 < kSegs; s0 += kPatchSegs) {
+            const int r1 = minv(r0 + kPatchRings, kRings - 1);
+            Patch& q = patch_[patches_++];
+            q.first = u32(di.size());
+            for (int r = r0; r < r1; ++r)
+                for (int s = s0; s < s0 + kPatchSegs; ++s) {
+                    const u16 a = u16(r * row + s), b = u16(a + 1), c = u16(a + row), e = u16(c + 1);
+                    const u16 t[6] = {a, b, c, b, e, c};
+                    di.insert(di.end(), t, t + 6);
+                }
+            q.n = u32(di.size()) - q.first;
+            const float mid = kTau * (float(s0) + 0.5f * float(kPatchSegs)) / float(kSegs);
+            const float ra = dv[size_t(r0 * row)].p[0], rb = maxv(dv[size_t(r1 * row)].p[0], dv[size_t((r1 - 1) * row)].p[0]);
+            q.at = {0.5f * (ra + rb) * std::cos(mid), 0.5f * (ra + rb) * std::sin(mid)};
+            q.r = 0;
+            for (int r = r0; r <= r1; ++r)
+                for (int s = s0; s <= s0 + kPatchSegs; ++s) {
+                    const MeshVertex& v = dv[size_t(r * row + s)];
+                    q.r = maxv(q.r, len(V2{v.p[0] * std::cos(v.p[2]), v.p[0] * std::sin(v.p[2])} - q.at));
+                }
         }
     discIdx_ = u32(di.size());
     discV_ = makeBuffer(dv.size() * sizeof(MeshVertex), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, false, dv.data());
@@ -273,7 +291,7 @@ void Renderer::makePipes() {
     auto gfx = [&](Pipe& p, const GfxDesc& d) { jobs.push_back({&p, nullptr, d}); };
     GfxDesc f;
     f.vs = "full.vert", f.pass = &presentPass(), f.fs = tier_.small() ? "present.frag" : "composite.frag", f.spec[0] = 1;
-    if (tier_.small()) f.spec[1] = tier_.level >= 1;
+    if (tier_.small()) f.spec[1] = tier_.smooth;
     (tier_.small() ? gPresent_ : gComp_) = makeGfx(f);
     GfxDesc u;
     u.vs = "ui.vert", u.fs = "ui.frag", u.pass = &presentPass(), u.blend = Blend::Premul;
@@ -322,14 +340,14 @@ void Renderer::makePipes() {
             gfx(gPart_[m][wv], b);
             GfxDesc k;
             k.world = u32(wv);
-            k.pass = p, k.vs = "full.vert", k.fs = "sky.frag", k.depthTest = true;
+            k.pass = p, k.vs = m ? "full.vert" : "tiles.vert", k.fs = "sky.frag", k.depthTest = true;
             if (!lite) gfx(gSky_[m][wv], k);
-            k.fs = "skycopy.frag", k.world = 2;
+            k.vs = "full.vert", k.fs = "skycopy.frag", k.world = 2;
             if (lite && wv == 2) gfx(gSkyCopy_[m], k);
         }
         GfxDesc k;
         k.world = u32(wv);
-        k.pass = &pBloom_, k.vs = "full.vert", k.fs = "sky.frag";
+        k.pass = &pBloom_, k.vs = "tiles.vert", k.fs = "sky.frag";
         if (lite) gfx(gSkyLow_[wv], k);
     }
     GfxDesc e;
@@ -440,15 +458,112 @@ void Renderer::calm() {
     makeGround();
 }
 
-void Renderer::meshes(const DrawList&, int pass, bool mirror) {
+void Renderer::meshes(int world, int pass) {
     for (int m = 0; m < kModels; ++m) {
-        const Range& r = meshR_[pass][m];
+        const Range& r = meshR_[world][pass][m];
         if (!r.n) continue;
         const ModelInfo& i = info_[m];
         drawIndexed(i.indices, u32(r.n), i.firstIndex, i.baseVertex, r.off);
         triangles_ += int(i.indices / 3) * r.n;
     }
-    (void)mirror;
+}
+
+// ---- Which world is where -----------------------------------------------------------------------------------------------------------
+// While a flip rolls or a drop splits the record, both worlds are on the screen, but most places show only one of them. A shader
+// that knows a single world is much cheaper, so everything is sorted by what it shows: 0 side A, 1 side B, 2 the border is
+// within `band` metres of the circle at `p` with radius `r`. (The same rules as sideB() and splitField() in common.glsl.)
+int Renderer::worldOf(const FrameU& f, V2 p, float r, float band) const {
+    if (wv_ < 2) return wv_;
+    const float in = f.flip.z - len(p - V2{f.flip.x, f.flip.y});
+    if (f.sides.x != f.sides.y && std::fabs(in) < r + maxv(f.flip.w, band)) return 2;
+    bool b = (in > 0 ? f.sides.x : f.sides.y) > 0.5f;
+    if (f.sides.z > 0) {
+        const V2 n{f.split.x, f.split.y}, t{-n.y, n.x};
+        const float away = dot(p, n) - f.split.z, edge = r + band + 0.05f;
+        float lo = away, hi = away;
+        if (std::fabs(away) < edge + f.split.w * 1.02f) {  // the wave itself decides
+            const float* w = &f.wave[0].x;
+            const float along = dot(p, t);
+            const int i0 = int(std::floor(((along - r) * 0.02f + 0.5f) * 256)) - 1, i1 = int(std::floor(((along + r) * 0.02f + 0.5f) * 256)) + 2;
+            float wl = 0, wh = 0;
+            for (int i = i0; i <= i1; ++i) wl = minv(wl, w[i & 255]), wh = maxv(wh, w[i & 255]);
+            lo += f.split.w * wl, hi += f.split.w * wh;
+        }
+        if (lo - edge < 0 && hi + edge > 0) return 2;
+        if (lo > 0) b = !b;
+    }
+    return b;
+}
+
+void Renderer::discRuns(const FrameU& f) {
+    runN_[0] = runN_[1] = runN_[2] = 0;
+    if (wv_ < 2) {
+        runs_[wv_][runN_[wv_]++] = {0, discIdx_};
+        return;
+    }
+    for (int i = 0; i < patches_; ++i) {
+        const Patch& q = patch_[i];
+        const int w = worldOf(f, q.at, q.r, 0.55f * 4);
+        if (runN_[w] && runs_[w][runN_[w] - 1].first + runs_[w][runN_[w] - 1].n == q.first) runs_[w][runN_[w] - 1].n += q.n;
+        else runs_[w][runN_[w]++] = {q.first, q.n};
+    }
+}
+
+// The sky behind it all, in tiles: none where the record hides it, the others sorted by world.
+void Renderer::skyTiles(const FrameU& f, const DrawList& d) {
+    constexpr int kSub = 3;  // looks a tile and direction
+    static V4 list[3][kSkyX * kSkyY];
+    u32 n[3] = {};
+    struct Look { i8 world; bool hidden; };
+    static Look look[kSkyY * kSub + 1][kSkyX * kSub + 1];
+    const V3 eye{f.eye.x, f.eye.y, f.eye.z};
+    for (int y = 0; y <= kSkyY * kSub; ++y)
+        for (int x = 0; x <= kSkyX * kSub; ++x) {
+            const V4 q = mul(f.invVp, V4{float(x) / float(kSkyX * kSub) * 2 - 1, float(y) / float(kSkyY * kSub) * 2 - 1, 0, 1});
+            const V3 dir = norm(V3{q.x / q.w, q.y / q.w, q.z / q.w} - eye);
+            Look& L = look[y][x];
+            // Where the look meets the record, a little inside its edge, there is no sky to be seen.
+            L.hidden = false;
+            if (d.disc && dir.y < -0.05f && eye.y > 0.5f) {
+                V2 g{}, was{};
+                float sunk = 0;
+                for (int k = 0; k < 5; ++k) {  // where the look meets the curve
+                    const float t = (eye.y + sunk) / -dir.y;
+                    was = g, g = {eye.x + dir.x * t, eye.z + dir.z * t};
+                    const float far = maxv(len(g - V2{f.focus.x, f.focus.z}) - 5.0f, 0.0f);
+                    sunk = f.focus.w * far * far;
+                }
+                L.hidden = len(g) < kDiscR - 1.5f && len(g - was) < 0.5f;
+            }
+            if (wv_ < 2) {
+                L.world = i8(wv_);
+                continue;
+            }
+            const float el = std::asin(clampv(dir.y, -1.0f, 1.0f)) + f.label.y;  // (as in sky.frag)
+            const V2 h = V2{dir.x, dir.z} * (1.0f / maxv(len(V2{dir.x, dir.z}), 1e-4f));
+            const V2 sp = V2{f.focus.x, f.focus.z} + h * (42.0f + 130.0f * maxv(std::sin(el), 0.0f));
+            L.world = i8(worldOf(f, sp, 0.5f, 20.0f));
+        }
+    for (int y = 0; y < kSkyY; ++y)
+        for (int x = 0; x < kSkyX; ++x) {
+            bool hidden = true;
+            int w = look[y * kSub][x * kSub].world;
+            for (int j = 0; j <= kSub; ++j)
+                for (int i = 0; i <= kSub; ++i) {
+                    const Look& L = look[y * kSub + j][x * kSub + i];
+                    hidden = hidden && L.hidden;
+                    if (L.world != w) w = 2;
+                }
+            if (hidden) continue;
+            list[w][n[w]++] = {float(x) / kSkyX, float(y) / kSkyY, float(x + 1) / kSkyX, float(y + 1) / kSkyY};
+        }
+    for (int w = 0; w < 3; ++w) {
+        tileN_[w] = n[w];
+        if (!n[w]) continue;
+        const Slice s = ring(n[w] * sizeof(V4));
+        std::memcpy(s.p, list[w], n[w] * sizeof(V4));
+        tileOff_[w] = s.off;
+    }
 }
 
 // Everything but the record itself: once as it is, once upside down for the mirror.
@@ -457,13 +572,13 @@ void Renderer::world(FrameU&, DrawList& d, bool mirror) {
     const float pc = mirror ? 1.0f : 0.0f;
     Binds mb;
     mb.tex[0] = {&env_, Samp::Clamp}, mb.tex[1] = {&dye_[di_], Samp::Clamp}, mb.tex[2] = {&rad_, Samp::Clamp}, mb.tex[3] = {&noise_, Samp::Repeat};
-    const u32 recs = meshR_[3][0].off;
     bindMesh(vb_, ib_);
-    if (!(skip_ & kNoMesh)) {
-        bind(gMesh_[k][wv_], mb, recs, &pc, 4);
-        meshes(d, 0, mirror);
-        bind(gMeshCut_[k][wv_], mb, recs, &pc, 4);
-        meshes(d, 1, mirror);
+    for (int w = 0; w < 3 && !(skip_ & kNoMesh); ++w) {
+        if (wv_ < 2 && w != wv_) continue;
+        bind(gMesh_[k][w], mb, meshOff_, &pc, 4);
+        meshes(w, 0);
+        bind(gMeshCut_[k][w], mb, meshOff_, &pc, 4);
+        meshes(w, 1);
     }
     if (d.crowd && !(skip_ & kNoCrowd)) {
         Binds cb;
@@ -500,27 +615,42 @@ bool Renderer::render(FrameU& f, DrawList& d, const Post& post, const Ground& g)
     f.tier.y = tier_.reflect > 0 ? 1.0f : 0.0f;
     setFrameUniforms(&f, sizeof f);
 
-    // Records into the ring: meshes sorted by pass and model, the rest as they come.
+    // Records into the ring: meshes sorted by the world they stand in, by pass and by model; the rest as they come.
     {
-        int count[3][kModels] = {};
+        int count[3][3][kModels] = {};
+        struct How { u8 world, solid, ghost; };  // solid: 0 whole, 1 cut or dissolving, 255 not here
+        static How how[decltype(d.mesh)::cap];
         for (int i = 0; i < d.mesh.n; ++i) {
             const MeshRec& r = d.mesh.v[i];
-            if (r.pass == 3) ++count[1][int(r.m)], ++count[2][int(r.m)];
-            else ++count[r.pass][int(r.m)];
+            How& h = how[i];
+            const float scale = r.i.pos.w * maxv(1.0f, maxv(r.i.misc.z, 1.0f / std::sqrt(maxv(r.i.misc.z, 0.05f))));
+            h.world = u8(worldOf(f, {r.i.pos.x, r.i.pos.z}, info_[int(r.m)].radius * scale, 0.1f));
+            h.solid = r.pass == 0 ? 0 : (r.pass == 2 ? 255 : 1), h.ghost = r.pass >= 2;
+            if (h.world < 2 && r.pass) {  // one world all over: it is here or it is not
+                const bool here = r.i.misc.x > 1.5f || (r.i.misc.x > 0.5f) == (h.world == 1);
+                if (here) h.ghost = 0, h.solid = h.solid == 1 && r.i.misc.y >= 0.999f ? 0 : h.solid;
+                else h.solid = 255;
+            }
+            if (h.solid != 255) ++count[h.world][h.solid][int(r.m)];
+            if (h.ghost) ++count[h.world][2][int(r.m)];
         }
         u32 at = 0;
-        u32 fill[3][kModels];
-        for (int p = 0; p < 3; ++p)
-            for (int m = 0; m < kModels; ++m) meshR_[p][m] = {at, count[p][m]}, fill[p][m] = at, at += u32(count[p][m]);
+        u32 fill[3][3][kModels];
+        for (int w = 0; w < 3; ++w)
+            for (int p = 0; p < 3; ++p)
+                for (int m = 0; m < kModels; ++m) meshR_[w][p][m] = {at, count[w][p][m]}, fill[w][p][m] = at, at += u32(count[w][p][m]);
         const Slice s = ring(maxv(at, 1u) * sizeof(Inst));
         Inst* o = static_cast<Inst*>(s.p);
         for (int i = 0; i < d.mesh.n; ++i) {
             const MeshRec& r = d.mesh.v[i];
-            if (r.pass == 3) o[fill[1][int(r.m)]++] = r.i, o[fill[2][int(r.m)]++] = r.i;
-            else o[fill[r.pass][int(r.m)]++] = r.i;
+            const How& h = how[i];
+            if (h.solid != 255) o[fill[h.world][h.solid][int(r.m)]++] = r.i;
+            if (h.ghost) o[fill[h.world][2][int(r.m)]++] = r.i;
         }
-        meshR_[3][0].off = s.off;
+        meshOff_ = s.off;
     }
+    discRuns(f);
+    skyTiles(f, d);
     auto put = [&](const void* v, int n, size_t each) {
         const Slice s = ring(size_t(maxv(n, 1)) * each);
         std::memcpy(s.p, v, size_t(n) * each);
@@ -704,8 +834,8 @@ bool Renderer::render(FrameU& f, DrawList& d, const Post& post, const Ground& g)
     if (tier_.skyDiv > 1 && !(skip_ & kNoSky)) {
         beginPass(pBloom_, fSky_, nullptr, part(sky_.w), part(sky_.hgt));
         const float sp[6] = {1, 0, 0, 1, 0, 0};
-        bind(gSkyLow_[wv_], sky, 0, sp, sizeof sp);
-        draw(3);
+        for (int w = 0; w < 3; ++w)
+            if (tileN_[w]) bind(gSkyLow_[w], sky, tileOff_[w], sp, sizeof sp), draw(6, tileN_[w]);
         endPass();
         mark("sky");
     }
@@ -716,8 +846,11 @@ bool Renderer::render(FrameU& f, DrawList& d, const Post& post, const Ground& g)
         b.tex[0] = {tier_.reflect > 0 ? &refl_ : &env_, Samp::Clamp}, b.tex[1] = {&dye_[di_], Samp::Clamp}, b.tex[2] = {&ripple_[rip_], Samp::Clamp}, b.tex[3] = {&rad_, Samp::Clamp};
         b.tex[4] = {&noise_, Samp::Repeat}, b.tex[5] = {&env_, Samp::Clamp}, b.tex[6] = {&labels_, Samp::Clamp};
         bindMesh(discV_, discI_);
-        bind(gDisc_[wv_], b);
-        drawIndexed(discIdx_, 1, 0, 0);
+        for (int w = 0; w < 3; ++w) {
+            if (!runN_[w]) continue;
+            bind(gDisc_[w], b);
+            for (int i = 0; i < runN_[w]; ++i) drawIndexed(runs_[w][i].n, 1, runs_[w][i].first, 0);
+        }
         triangles_ += int(discIdx_ / 3);
     }
     if (tier_.skyDiv > 1) {
@@ -728,8 +861,8 @@ bool Renderer::render(FrameU& f, DrawList& d, const Post& post, const Ground& g)
         if (!(skip_ & kNoSky)) bind(gSkyCopy_[0], b, 0, sp, sizeof sp), draw(3);
     } else if (!(skip_ & kNoSky)) {
         const float sp[6] = {1, 0, 0, 1, 0, 0};
-        bind(gSky_[0][wv_], sky, 0, sp, sizeof sp);
-        draw(3);
+        for (int w = 0; w < 3; ++w)
+            if (tileN_[w]) bind(gSky_[0][w], sky, tileOff_[w], sp, sizeof sp), draw(6, tileN_[w]);
     }
     const float zero = 0;
     if (d.floor.n && !(skip_ & kNoSprites)) bind(gSprite_[0][wv_], Binds{}, floorOff_, &zero, 4), draw(6, u32(d.floor.n));
@@ -737,8 +870,11 @@ bool Renderer::render(FrameU& f, DrawList& d, const Post& post, const Ground& g)
         Binds mb;
         mb.tex[0] = {&env_, Samp::Clamp}, mb.tex[1] = {&dye_[di_], Samp::Clamp}, mb.tex[2] = {&rad_, Samp::Clamp}, mb.tex[3] = {&noise_, Samp::Repeat};
         bindMesh(vb_, ib_);
-        bind(gGhost_[wv_], mb, meshR_[3][0].off, &zero, 4);
-        meshes(d, 2, false);
+        for (int w = 0; w < 3; ++w) {
+            if (wv_ < 2 && w != wv_) continue;
+            bind(gGhost_[w], mb, meshOff_, &zero, 4);
+            meshes(w, 2);
+        }
     }
     if (!(skip_ & kNoParts)) bind(gPart_[0][wv_], pb, 0, &zero, 4), draw(6 * tier_.particles);
     if (d.beams.n && !(skip_ & kNoBeams)) bind(gBeam_[0][wv_], nz, beamOff_, &zero, 4), draw(72, u32(d.beams.n));

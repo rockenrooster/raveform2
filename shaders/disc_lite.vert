@@ -11,6 +11,8 @@ layout(location = 2) out mediump vec4 vRain;   // rgb the lamps split into colou
 layout(location = 3) out mediump vec4 vSky;    // rgb the sky in the vinyl, w haze
 layout(location = 4) out mediump vec3 vAux;    // x the edge lights' level, y how flat the look is (for the mirror), zw -
 layout(location = 5) out vec2 vRadial;
+layout(location = 6) out vec2 vPolar;          // radius, angle
+layout(location = 7) flat out vec4 vNeedles;   // where the needle points: on our side, on the other
 layout(set = 0, binding = 4) uniform sampler2D uRipple;
 layout(set = 0, binding = 7) uniform sampler2D uEnv;
 layout(constant_id = 0) const int kLamps = 8;
@@ -27,6 +29,8 @@ void main() {
     vec3 N = normalize(vec3(-hx, 2.0 / (uDisc.w * n), -hz));
     float edge = smoothstep(uDisc.x + 0.5, uDisc.x - 2.0, r);
     vP = p.xz;
+    vPolar = vec2(r, a);
+    vNeedles = vec4(cos(uNeedle.x), sin(uNeedle.x), cos(uLabel.z), sin(uLabel.z));
     p.y += h * edge + border(p.xz, 0.55) * 0.75 * edge;
     vec3 q = bend(p);
     gl_Position = project(q);

@@ -100,6 +100,7 @@ void SoundOut::tick() {
     }
     const int x = AAudioStream_getXRunCount(n_->s);
     if (x > n_->xruns) {
+        late_ += x - n_->xruns;
         n_->xruns = x;
         const int cap = AAudioStream_getBufferCapacityInFrames(n_->s);
         if (n_->size + n_->burst <= cap && n_->size < n_->rate / 12) {

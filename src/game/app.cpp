@@ -250,6 +250,7 @@ Tier App::how(int level) const {
     Tier t = Tier::of(level);
     if (noMsaa_) t.msaa = 1;
     if (args_.msaa) t.msaa = args_.msaa;
+    if (args_.smooth >= 0) t.smooth = args_.smooth > 0;
     if (args_.mirror >= 0) t.reflect = args_.mirror;
     if (args_.full) t.lite = args_.full < 0, t.skyDiv = t.lite ? maxv(t.skyDiv, 2) : 1;
     return t;
@@ -375,6 +376,7 @@ void App::measure(double t0, double cpu0, float) {
            args_.scene, render_.tier().level, render_.sceneW(), render_.sceneH(), env_.w, env_.h, fps, double(env_.hz), double(pct(ms_, 0.5f)), double(pct(ms_, 0.95f)),
            double(pct(ms_, 1.0f)), late, ms_.size(), double(pct(cpu_, 0.5f)), double(pct(cpu_, 0.95f)), line, double(sum), render_.triangles());
     content_->report();
+    if (windowed_ && !args_.noAudio) RV_LOG("RVBENCH {\"sound_late\":%d}", sound_.late());
     running_ = false;
 }
 

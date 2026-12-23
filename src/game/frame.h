@@ -113,6 +113,7 @@ struct Tier {
     int crowd = 1800;
     int lamps = 8, taps = 5;
     bool half = true;       // 16-bit float scene (else 11-11-10)
+    bool smooth = true;     // without multisampling: edges are smoothed when the picture is put on the screen
     bool lite = false;      // the light shaders: the record lit at its vertices, the sky drawn small, chrome from the probe
     bool small() const { return lite || msaa <= 1; }  // graded at the scene's size, then put on the screen (with smoothed edges)
     int rip = 256, rad = 384, skyDiv = 1;  // the waves' and the light map's size, how much smaller the sky is drawn

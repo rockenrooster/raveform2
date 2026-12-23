@@ -16,6 +16,7 @@ public:
     void tick();           // the main thread, once a frame: a new output (headphones in or out) means opening again
     void hold(bool away);  // the app is not in front: nothing runs
     void close();
+    int late() const { return late_; }  // buffers that came too late (heard as a gap)
     float latency() const { return latency_.load(std::memory_order_relaxed); }  // seconds from filling a buffer to hearing its first frame
     ~SoundOut() { close(); }
 
@@ -31,6 +32,7 @@ private:
     bool held_ = false;
     [[maybe_unused]] int retry_ = 0;
     std::atomic<float> latency_{0.05f};
+    int late_ = 0;
 };
 
 }  // namespace rv

@@ -36,7 +36,10 @@ private:
     void dropPipes();
     void makeGround();
     void dropGround();
-    void meshes(const DrawList& d, int pass, bool mirror);
+    void meshes(int world, int pass);
+    int worldOf(const FrameU& f, V2 p, float r, float band) const;
+    void discRuns(const FrameU& f);
+    void skyTiles(const FrameU& f, const DrawList& d);
     void world(FrameU& f, DrawList& d, bool mirror);
 
     Tier tier_;
@@ -44,6 +47,14 @@ private:
     // Still things.
     gpu::Buffer vb_, ib_, discV_, discI_, crowdB_, parts_;
     u32 discIdx_ = 0;
+    static constexpr int kPatchRings = 6, kPatchSegs = 4, kPatches = 13 * 64, kSkyX = 20, kSkyY = 12;
+    struct Patch { V2 at; float r; u32 first, n; };
+    Patch patch_[kPatches];                       // the record in pieces: each is drawn by the shader of the world it shows
+    int patches_ = 0;
+    struct Run { u32 first, n; };
+    Run runs_[3][kPatches];
+    int runN_[3] = {};
+    u32 tileOff_[3] = {}, tileN_[3] = {};         // the sky's tiles by world
     ModelInfo info_[kModels];
     gpu::Image noise_, font_, labels_;
     // The ground.
@@ -70,7 +81,8 @@ private:
     gpu::Pipe gDown_, gUp_, gComp_, gPresent_, gUi_;  // (light tiers: gComp_ grades at the scene's size, gPresent_ fills the screen)
     // Per frame.
     struct Range { u32 off; int n; };
-    Range meshR_[4][kModels];
+    Range meshR_[3][3][kModels];  // by world, by pass
+    u32 meshOff_ = 0;
     u32 beamOff_ = 0, floorOff_ = 0, spriteOff_ = 0, barsOff_ = 0;
     u32 head_ = 0;  // the next particle's slot
     int born_ = 0, triangles_ = 0;

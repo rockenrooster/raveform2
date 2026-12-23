@@ -9,6 +9,8 @@ layout(location = 2) in mediump vec4 vRain;
 layout(location = 3) in mediump vec4 vSky;
 layout(location = 4) in mediump vec3 vAux;
 layout(location = 5) in vec2 vRadial;
+layout(location = 6) in vec2 vPolar;
+layout(location = 7) flat in vec4 vNeedles;
 layout(location = 0) out mediump vec4 oCol;
 layout(set = 0, binding = 2) uniform mediump sampler2D uRefl;
 layout(set = 0, binding = 3) uniform mediump sampler2D uDye;
@@ -18,7 +20,7 @@ layout(set = 0, binding = 8) uniform mediump sampler2D uLabels;
 layout(constant_id = 1) const int kMirror = 0;
 
 void main() {
-    float r = length(vP), th = atan(vP.y, vP.x);
+    float r = vPolar.x, th = vPolar.y;
     vec2 uv = domainUv(vP);
     mediump float b, bd = 0.0;
     if (kWorld < 2) {
@@ -53,7 +55,7 @@ void main() {
     // The needle.
     bool own = abs(step(0.5, b) - uSides.x) < 0.5;
     float nA = own ? uNeedle.x : uLabel.z, nDir = own ? uNeedle.y : -uNeedle.y;
-    vec2 nd = vec2(cos(nA), sin(nA));
+    vec2 nd = own ? vNeedles.xy : vNeedles.zw;
     float off = abs(dot(vP, vec2(-nd.y, nd.x))), da = mod((nA - th) * nDir, TAU);
     mediump float trail = exp(-da * uNeedle.w) * smoothstep(uDisc.y * 0.2, uDisc.y, r) * uNeedle.z;
     mediump float blade = dot(vP, nd) > 0.0 ? (1.6 / (1.0 + sq(off * 14.0) * off * 9.0) + 0.35 / (1.0 + sq(off * 3.0))) * uNeedle.z : 0.0;

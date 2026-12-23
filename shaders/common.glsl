@@ -95,13 +95,14 @@ float sideB(vec2 p) {
     if (uSides.z > 0.0) b = mix(b, 1.0 - b, smoothstep(-0.05, 0.05, splitField(p)));
     return b;
 }
-// The border itself: 1 on it, falling away over `w` metres.
+// The border itself: 1 on it, falling away over `w` metres, nothing at all beyond four of them (src/game/render.cpp draws what
+// lies farther away with the shaders that know one world only).
 float border(vec2 p, float w) {
     if (kWorld < 2) return 0.0;
     float g = 0.0;
     if (uSides.w > 0.0 && uSides.x != uSides.y) g = exp(-abs(uFlip.z - length(p - uFlip.xy)) / w) * uSides.w;
     if (uSides.z > 0.0) g = max(g, exp(-abs(splitField(p)) / w));
-    return g;
+    return max(g * 1.019 - 0.019, 0.0);
 }
 // The sky has no ground under it: a direction stands for a far point, farther the higher it looks, so the wave climbs it.
 vec2 skyPoint(vec3 d) {
