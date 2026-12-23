@@ -572,13 +572,14 @@ void Engine::block(St& out) {
     const bool ckOn = crackle_ > 1e-4f && bank_.ready(Crackle), rmOn = bed_ > 1e-4f && bank_.ready(CheerL);
     riserPh_ += float(kBlock) * kInvSr * (180 + 900 * u * u);
     lift_ += ((lv_ == 4 ? 1.26f : 1.0f) - lift_) * 0.03f;
+    fxTop_.set(6500, -4.5f);  // what bursts and breaks is made of noise: less of its top
     for (int i = 0; i < kBlock; ++i) {
         f4 x{side[0].l[i] + side[1].l[i] + shared.l[i] + wet.l[i], side[0].r[i] + side[1].r[i] + shared.r[i] + wet.r[i], 0, 0};
         x *= lift_;
         if (riser_ > 1e-4f) x += riserF_.band(f4{noise(rnd_), noise(rnd_), 0, 0}) * riser_ * volMu_;
         if (lifted) x = hp_[1].high(hp_[0].high(x));
         if (dull) x = master_[1].low(master_[0].low(x));
-        x += f4{fx.l[i], fx.r[i], 0, 0} * 0.62f;
+        x += fxTop_.highs(f4{fx.l[i], fx.r[i], 0, 0}) * 0.62f;
         if (ckOn) {
             const int n = int(ck.l.size()), k = int(crackPos_);
             x += f4{ck.l[size_t(k)], ck.r[size_t(k)], 0, 0} * crackle_;
@@ -674,14 +675,14 @@ void Engine::mix(float* o, int frames) {
         dc_.hz(30);
         glue_.run(b, -17, 2.0f, 14, 150, 0);
         exLow_.set(115, 0.2f), exBand_.set(260, 0.12f);
-        air_.set(2800, 5.0f), shine_.set(9000, 0.8f);
+        air_.set(2800, 5.0f), shine_.set(9000, -3.0f), top_.set(16500, 0.30f);  // clear, but no hiss: nothing much lives above 16 kHz
         for (int i = 0; i < kBlock; ++i) {
             f4 x = dc_.high(f4{b.l[i], b.r[i], 0, 0});
             // What a small speaker cannot play it can suggest: the bass's own overtones, added back above it.
             const f4 low = exLow_.low(set1((x[0] + x[1]) * 0.5f));
             const f4 over = exBand_.band(softClip(low * 6.0f) - low * 1.2f);
             x += over * 0.17f;
-            x = shine_.highs(air_.highs(x));
+            x = top_.low(shine_.highs(air_.highs(x)));
             x = softClip(x * (kMasterGain * 0.62f)) * (1.34f * volM_);
             b.l[i] = x[0], b.r[i] = x[1];
         }

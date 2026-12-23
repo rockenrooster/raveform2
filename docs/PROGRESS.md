@@ -19,8 +19,8 @@ Started 2026-12-22. Version 0.1.0, nothing published, no release key made (both 
 
 ## Measured
 
-- **Real play, with everything that sounds in it** (`film.ps1`, twelve seconds a record): -9.8 to -11.8 LUFS in ordinary play, -9.4 to
-  -9.9 in every record's drop; the bass or the sub is the loudest band in eight of the ten drops (within 2 dB in the other two).
+- **Real play, with everything that sounds in it** (`film.ps1`, twelve seconds a record): -10.1 to -12.0 LUFS in ordinary play, -9.6 to
+  -10.1 in every record's drop, peak -0.4 dB; the bass or the sub is the loudest band in eight of the ten drops (within 2 dB in the other two).
 - Music alone: -8.4 to -9.9 LUFS (louder moments), peak -0.4 dB; the kick stands 7 to 13 dB over the bass in the four-to-the-floor songs.
   Against the first game's medley: 235 partials at once instead of 144, wider, brighter, 4 dB louder at the same crest factor.
 - **Motorola One 5G Ace** (Adreno 619, 60 Hz, tier 0: 1200x540 filled up to 2400x1080), GPU a frame: 13.3 ms in ordinary play with
@@ -28,21 +28,24 @@ Started 2026-12-22. Version 0.1.0, nothing published, no release key made (both 
   screen, a whole record, its headliner and drops: 59.7 FPS, 5 late frames of 19,717, no late sound buffer, memory flat at 185 MB,
   half a degree warmer. CPU 2.0 to 2.9 ms a frame.
 - The other tiers on it, for judging faster phones: LOW 13 ms, MEDIUM 23, HIGH 40, the full path (PC only) 100 and 159.
-- Its sound: 0.35 to 0.40 of the time in a drop, a worst buffer of 1.1 bursts with three in reserve, none late; 37 ms from filling a
+- Its sound: 0.25 to 0.36 of the time in a drop, a worst buffer of 0.9 bursts with three in reserve, none late; 37 ms from filling a
   buffer to hearing it, measured and followed by the picture. First start ever: 1.1 s for all pipelines, 1.3 s to the title.
 - PC (RX 9070 XT, 2400x1080), GPU a frame: tier 0 0.25 ms, tier 1 0.4, tier 2 0.8, tier 3 1.3 (in a drop).
 - Balance, 24 runs a record on CLUB, the clumsy bot (slow, sees little, never aims) finishes: 20, 22, 21, 13, 15, 6, 10, 9, 13, 10
   of 24 for records 1 to 10. The steady bot finishes every record and whole sets, on WAREHOUSE too.
 - A whole set through every screen by itself (`--flow`): no fault, GOLD or PLATINUM on all ten.
 - B2B on one PC: 3 to 12 ms between the two musics, hands 83 ms ahead; with an uneven link (13 to 76 ms) and an overloaded PC, a
-  whole record and 92 comparisons without a difference. Between the Moto and the PC over Wi-Fi: 34 comparisons without a difference,
-  5 to 9 ms apart, 5 waiting frames in 70 seconds.
+  whole record and 92 comparisons without a difference. Between the Moto and the PC over Wi-Fi: 110 seconds, 55
+  comparisons without a difference, 4 to 12 ms apart, one waiting frame on the phone. (Two earlier runs had pauses of one to three
+  seconds that this one did not: the log now says whose silence or whose long frame it was.)
 - The simulation's bits: all ten records from the first beat to the last, with one player and with two, equal on ARM and x86.
 
 ## Found by filming real play and fixed
 
 - In a drop's crowd the notes the needle plays on the enemies stood 8 dB over the song (up to 47 voices) and buried its bass. One of
   each pitch at a time now, softer the more there are, and held 10 dB under the song; the drop itself is 2 dB louder.
+- Noise up to the very top (20 to 24 kHz only 13 dB under the bass): hiss on headphones. The master rolls off above 16 kHz now (35 dB
+  under), bursts lose some of their top, the crackle's pops are round.
 - The title's name turned dark before the sky behind it had turned bright.
 
 ## Found on the phone and fixed

@@ -172,7 +172,8 @@ private:
     Limiter lim_;
     Pole dc_;
     Svf exLow_, exBand_;
-    Shelf air_, shine_;
+    Shelf air_, shine_, fxTop_;
+    Svf top_;
     float volM_ = 1, volMu_ = 1, volFx_ = 1;
     float crackle_ = 0, crackleTo_ = 0, crackPos_ = 0, bed_ = 0, bedTo_ = 0, bedPos_ = 0;
     float riser_ = 0, riserPh_ = 0;

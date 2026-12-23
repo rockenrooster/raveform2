@@ -381,10 +381,10 @@ void Bank::build(int part, int parts) {
                 l = r = x;
             }); break;
             case Crackle: {
-                draw(s, 4.0f, 0.35f, [&](float t, float& l, float& r) {
+                draw(s, 4.0f, 0.17f, [&](float t, float& l, float& r) {  // dust, not needles: round, low pops over a breath
                     (void)t;
                     const float x = noise(n1), y = noise(n2);
-                    l = a.low(x > 0.99965f ? 6.0f * y : 0, 5200) + b.high(y, 2600) * 0.012f, r = c.low(x < -0.99965f ? 6.0f * y : 0, 5200) + d.high(x, 2600) * 0.012f;
+                    l = a.low(x > 0.99965f ? 6.0f * y : 0, 2400) + b.high(y, 2600) * 0.012f, r = c.low(x < -0.99965f ? 6.0f * y : 0, 2400) + d.high(x, 2600) * 0.012f;
                 });
                 s.loop = 0;
                 break;
