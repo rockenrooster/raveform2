@@ -241,11 +241,18 @@ void Renderer::makeSized() {
         sky_ = makeImage(sw, sh, hdr_, kSampled | kColor);
         fSky_ = makeFb(pBloom_, &sky_.view, 1, sw, sh);
     }
+    if (tier_.lite) {
+        PassDesc g;
+        g.color = VK_FORMAT_R8G8B8A8_UNORM, g.clear = false;
+        pGrade_ = makePass(g);
+        graded_ = makeImage(sceneW_, sceneH_, VK_FORMAT_R8G8B8A8_UNORM, kSampled | kColor);
+        fGrade_ = makeFb(pGrade_, &graded_.view, 1, sceneW_, sceneH_);
+    }
     RV_LOG("lacquer: display %ux%u, scene %ux%u x%u, mirror %ux%u, hdr format %d, tier %d", width(), height(), sceneW_, sceneH_, ms, rw, rh, int(hdr_), tier_.level);
 }
 
 void Renderer::dropSized() {
-    destroy(fScene_), destroy(fRefl_), destroy(fSky_), destroy(sky_);
+    destroy(fScene_), destroy(fRefl_), destroy(fSky_), destroy(sky_), destroy(fGrade_), destroy(graded_), destroy(pGrade_);
     for (Fb& f : fDown_) destroy(f);
     for (Fb& f : fUp_) destroy(f);
     destroy(pScene_), destroy(pRefl_), destroy(pBloom_);
@@ -265,13 +272,18 @@ void Renderer::makePipes() {
     auto comp = [&](Pipe& p, const char* cs) { jobs.push_back({&p, cs, {}}); };
     auto gfx = [&](Pipe& p, const GfxDesc& d) { jobs.push_back({&p, nullptr, d}); };
     GfxDesc f;
-    f.vs = "full.vert", f.pass = &presentPass(), f.fs = "composite.frag", f.spec[0] = 1, f.spec[1] = tier_.lite;
-    gComp_ = makeGfx(f);
+    f.vs = "full.vert", f.pass = &presentPass(), f.fs = tier_.lite ? "present.frag" : "composite.frag", f.spec[0] = 1;
+    (tier_.lite ? gPresent_ : gComp_) = makeGfx(f);
     GfxDesc u;
     u.vs = "ui.vert", u.fs = "ui.frag", u.pass = &presentPass(), u.blend = Blend::Premul;
     gUi_ = makeGfx(u);
 
     const u32 lite = tier_.lite;
+    if (lite) {
+        GfxDesc g;
+        g.vs = "full.vert", g.fs = "composite.frag", g.pass = &pGrade_, g.spec[1] = 1;
+        gfx(gComp_, g);
+    }
     for (int wv = 2; wv >= 0; --wv) {
         GfxDesc d;
         d.world = u32(wv);
@@ -381,7 +393,7 @@ bool Renderer::splash(DrawList& d, float time) {
 
 void Renderer::dropPipes() {
     for (Pipe* p : {&cRipple_, &cCurl_, &cVort_, &cDiv_, &cPress_, &cFlow_, &cDye_, &cEmit_, &cParts_, &cEnvMip_, &gSplatV_, &gSplatD_, &gSplatR_, &gSplatL_, &gEnv_, &gSkyCopy_[0],
-                    &gSkyCopy_[1], &gDown_, &gUp_, &gComp_, &gUi_})
+                    &gSkyCopy_[1], &gDown_, &gUp_, &gComp_, &gPresent_, &gUi_})
         destroy(*p);
     for (int w = 0; w < 3; ++w) {
         destroy(gDisc_[w]), destroy(gGhost_[w]), destroy(gSkyLow_[w]);
@@ -761,11 +773,27 @@ bool Renderer::render(FrameU& f, DrawList& d, const Post& post, const Ground& g)
     const V2 ks = share(scene_), kb = share(up_[0]);
     cp.k = {ks.x, ks.y, kb.x, kb.y};
     static_assert(sizeof cp <= 128);
-    beginPresent();
     Binds c;
     c.tex[0] = {&scene_, Samp::Clamp}, c.tex[1] = {&up_[0], Samp::Clamp};
-    bind(gComp_, c, 0, &cp, sizeof cp);
-    draw(3);
+    if (tier_.lite) {
+        const float turn[4] = {cp.rot[0], cp.rot[1], cp.rot[2], cp.rot[3]};
+        cp.rot[0] = cp.rot[3] = 1, cp.rot[1] = cp.rot[2] = 0;
+        beginPass(pGrade_, fGrade_, nullptr, vw, vh);
+        bind(gComp_, c, 0, &cp, sizeof cp);
+        draw(3);
+        endPass();
+        mark("grade");
+        beginPresent();
+        const float pp[8] = {turn[0], turn[1], turn[2], turn[3], 0, 5.588238f * float(std::fmod(double(f.eye.w) * 60, 64.0)), (float(vw) - 0.5f) / float(sceneW_), (float(vh) - 0.5f) / float(sceneH_)};
+        Binds g;
+        g.tex[0] = {&graded_, Samp::Clamp};
+        bind(gPresent_, g, 0, pp, sizeof pp);
+        draw(3);
+    } else {
+        beginPresent();
+        bind(gComp_, c, 0, &cp, sizeof cp);
+        draw(3);
+    }
     if (d.ui.n) {
         const u32 off = put(d.ui.v, d.ui.n, sizeof(UiRec));
         struct {

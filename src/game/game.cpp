@@ -181,6 +181,10 @@ void Game::tooSlow() {
     else if (env_.tier > 0) wantTier_ = save_.autoTier = env_.tier - 1, save_.store();
 }
 
+void Game::report() {
+    RV_LOG("RVBENCH {\"sound_load\":%.3f,\"sound_worst\":%.3f,\"delay_ms\":%.1f}", double(audio_.load()), double(audio_.worstMs()), double(latency_) * 1000);
+}
+
 int Game::wantTier() {
     const int t = wantTier_;
     wantTier_ = -1;

@@ -57,7 +57,7 @@ void main() {
     if (kMirror == 1) refl = textureLod(uRefl, min(gl_FragCoord.xy * uScreen.zw * uTier.w + vRadial * (hash2(gl_FragCoord.xy) - 0.5) * 0.4 * uTier.w, vec2(uTier.w - 0.002)), 0.0).rgb;
 
     mediump vec3 c = vec3(0.0), a = vec3(0.0);
-    if (b < 0.5 || kWorld == 2) {
+    if (kWorld == 0 || (kWorld == 2 && b < 0.99)) {
         #define S uSide[0]
         mediump vec3 base = S.vinyl.rgb;
         if (lab) {
@@ -76,7 +76,7 @@ void main() {
         a += mix(S.acc[0].rgb, S.acc[1].rgb, 0.5 + 0.5 * sin(th * 2.0 + uBeat.z * 0.4)) * (led * (0.5 + 4.0 * vAux.x + 1.5 * uPulse.x));
         #undef S
     }
-    if (b >= 0.5 || kWorld == 2) {
+    if (kWorld == 1 || (kWorld == 2 && b > 0.01)) {
         #define S uSide[1]
         mediump vec3 base = S.vinyl.rgb;
         if (lab) base = mix(S.acc[0].rgb * 0.8, vec3(0.93, 0.90, 0.86), mark);
@@ -96,7 +96,7 @@ void main() {
     }
     c = mix(a, c, b);
     if (vWedge.a > 0.5) c = mix(uSide[0].acc[0].rgb * (0.05 + 0.5 * uPulse.x) + 0.01, uSide[1].vinyl.rgb * 0.45, b);
-    if (kWorld == 2) {  // the border: a bright ridge
+    if (kWorld == 2 && b > 0.0005 && b < 0.9995 || kWorld == 2 && uSides.z > 0.0) {  // the border: a bright ridge
         mediump float bd = border(vP, 0.42);
         c = mix(c, refl * 1.15 + 0.10, smoothstep(0.12, 0.45, bd));
         c += mix(uSide[0].acc[1].rgb, vec3(1.0), 0.5) * (2.2 * bd * bd * bd);

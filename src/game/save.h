@@ -5,6 +5,7 @@ struct Save {
     // Settings.
     int music = 80, effects = 85, haptics = 1, quality = -1, calm = 0, level = 1, swap = 0;
     int autoTier = -1;           // what "auto" has settled on here
+    int noMsaa = 0;              // a start with smoothed edges died here: never again
     int delay = 0;               // milliseconds the sound comes later than measured (some Bluetooth speakers)
     // What has been done.
     int reached = 2;             // the last record that may be chosen (0..9)

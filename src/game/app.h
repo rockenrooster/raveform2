@@ -23,6 +23,8 @@ private:
     static bool SDLCALL watch(void* self, SDL_Event* e);
     static void fill(void* self, float* stereo, int frames);
     void breathe(double now, float interval);
+    void guard(bool up);
+    Tier how(int level) const;      // a tier as this machine can have it
     void picture();
     void measure(double t0, double cpu0, float gpuMs);
 
@@ -48,6 +50,7 @@ private:
     int gpuN_ = 0;
     double measureFrom_ = 0;
     // The load: late frames in the last window, when it last grew, where it could not hold.
+    bool guarded_ = false, noMsaa_ = false;
     int seen_ = 0, late_ = 0, lost_ = 0;
     double calmFrom_ = 0, grewAt_ = 0, ceilingTo_ = 0;
     float ceiling_ = 1;

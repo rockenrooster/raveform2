@@ -54,9 +54,9 @@ private:
     // The picture.
     VkFormat hdr_ = VK_FORMAT_UNDEFINED, depthFmt_ = VK_FORMAT_UNDEFINED;
     u32 sceneW_ = 0, sceneH_ = 0;
-    gpu::Image msColor_, msDepth_, scene_, refl_, reflDepth_, down_[6], up_[5], sky_;
-    gpu::Pass pScene_, pRefl_, pBloom_;
-    gpu::Fb fScene_, fRefl_, fDown_[6], fUp_[5], fSky_;
+    gpu::Image msColor_, msDepth_, scene_, refl_, reflDepth_, down_[6], up_[5], sky_, graded_;
+    gpu::Pass pScene_, pRefl_, pBloom_, pGrade_;
+    gpu::Fb fScene_, fRefl_, fDown_[6], fUp_[5], fSky_, fGrade_;
     // Pipelines.
     float breath_ = 1;
     std::function<void(float)> loading_;
@@ -67,7 +67,7 @@ private:
     gpu::Pipe gSkyLow_[3], gSkyCopy_[2];
     int wv_ = 2;            // the world of this frame
     u32 skip_ = 0;
-    gpu::Pipe gDown_, gUp_, gComp_, gUi_;
+    gpu::Pipe gDown_, gUp_, gComp_, gPresent_, gUi_;  // (light tiers: gComp_ grades at the scene's size, gPresent_ fills the screen)
     // Per frame.
     struct Range { u32 off; int n; };
     Range meshR_[4][kModels];

@@ -10,7 +10,7 @@ namespace rv {
 namespace {
 struct Field { const char* name; int Save::*p; };
 const Field kInts[] = {{"music", &Save::music}, {"effects", &Save::effects}, {"haptics", &Save::haptics}, {"quality", &Save::quality}, {"calm", &Save::calm}, {"level", &Save::level},
-                       {"swap", &Save::swap}, {"delay", &Save::delay}, {"autotier", &Save::autoTier}, {"reached", &Save::reached}, {"stage", &Save::bestStage}, {"plays", &Save::plays}, {"flips", &Save::flips}, {"mixes", &Save::mixes},
+                       {"swap", &Save::swap}, {"delay", &Save::delay}, {"autotier", &Save::autoTier}, {"nomsaa", &Save::noMsaa}, {"reached", &Save::reached}, {"stage", &Save::bestStage}, {"plays", &Save::plays}, {"flips", &Save::flips}, {"mixes", &Save::mixes},
                        {"drops", &Save::drops}, {"kills", &Save::kills}, {"taught", &Save::taught}, {"last", &Save::last}};
 }  // namespace
 

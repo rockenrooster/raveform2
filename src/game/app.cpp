@@ -87,11 +87,21 @@ bool App::start() {
     geometry();
     // Which effects: asked for, else by the kind of machine (the game may change it later).
     int tier = args_.tier;
-    if (tier < 0) {
-        Save kept;
-        if (!args_.fresh) kept.load();
-        tier = kept.quality >= 0 ? kept.quality : (kept.autoTier >= 0 ? kept.autoTier : tierFor(gpu::caps()));
+    Save kept;
+    kept.load();
+    char flag[600];
+    platform::dataPath("starting", flag, sizeof flag);
+    if (FILE* f = std::fopen(flag, "rb"); f && tier < 0) {  // the last start never got through its first seconds
+        std::fclose(f);
+        const int had = kept.quality >= 0 ? kept.quality : (kept.autoTier >= 0 ? kept.autoTier : tierFor(gpu::caps()));
+        if (!kept.noMsaa) kept.noMsaa = 1;
+        else kept.quality = -1, kept.autoTier = maxv(0, had - 1);
+        RV_WARN("the last start died early: %s", kept.noMsaa && kept.autoTier < 0 ? "without smoothed edges now" : "a step lighter now");
+        kept.store();
+    } else if (f) {
+        std::fclose(f);
     }
+    if (tier < 0) tier = kept.quality >= 0 ? kept.quality : (kept.autoTier >= 0 ? kept.autoTier : tierFor(gpu::caps()));
     env_.tier = tier;
     pic_.d.init();
     const double t0 = nowSeconds();
@@ -111,12 +121,10 @@ bool App::start() {
             if (!render_.splash(pic_.d, t)) SDL_Delay(8);
         });
     }
-    Tier how = Tier::of(tier);
-    if (args_.msaa) how.msaa = args_.msaa;
-    if (args_.mirror >= 0) how.reflect = args_.mirror;
-    if (args_.full) how.lite = args_.full < 0, how.skyDiv = how.lite ? maxv(how.skyDiv, 2) : 1;
+    noMsaa_ = kept.noMsaa || std::strstr(gpu::caps().name, "Adreno (TM) 6");  // (the 619's driver hangs in a multisampled pass)
+    guard(true);
     render_.without(args_.without);
-    if (!render_.init(how, models_, font_.px.data(), FontPack::kSize, FontPack::kSize)) return false;
+    if (!render_.init(how(tier), models_, font_.px.data(), FontPack::kSize, FontPack::kSize)) return false;
     render_.whileLoading(nullptr);
     render_.breathe(args_.breath);
     gpu::savePipelineCache();
@@ -162,6 +170,7 @@ bool SDLCALL App::watch(void* self, SDL_Event* e) {
     App* a = static_cast<App*>(self);
     if (e->type == SDL_EVENT_WILL_ENTER_BACKGROUND && !a->away_) {
         a->away_ = true;
+        a->guard(false);
         if (a->content_) a->content_->background(true);
         a->sound_.hold(true);
         gpu::releaseSurface();
@@ -237,6 +246,28 @@ void App::event(const SDL_Event& e) {
     }
 }
 
+Tier App::how(int level) const {
+    Tier t = Tier::of(level);
+    if (noMsaa_) t.msaa = 1;
+    if (args_.msaa) t.msaa = args_.msaa;
+    if (args_.mirror >= 0) t.reflect = args_.mirror;
+    if (args_.full) t.lite = args_.full < 0, t.skyDiv = t.lite ? maxv(t.skyDiv, 2) : 1;
+    return t;
+}
+
+// A file that stands while the first seconds run: found at the next start, it says that this one died.
+void App::guard(bool up) {
+    if (!windowed_ || !platform::android() || up == guarded_) return;
+    guarded_ = up;
+    char flag[600];
+    platform::dataPath("starting", flag, sizeof flag);
+    if (!up) {
+        std::remove(flag);
+    } else if (FILE* f = std::fopen(flag, "wb")) {
+        std::fclose(f);
+    }
+}
+
 // The scene's size follows the load. Not the GPU's own times (they stretch when the phone lowers its clock), but whether frames
 // come in time: late ones make it smaller at once, quiet seconds let it grow a little; where it fails to hold it stays below for a while.
 void App::breathe(double now, float interval) {
@@ -275,10 +306,11 @@ void App::frame() {
     if (!windowed_ && !args_.fixed) SDL_Delay(6);
     if (windowed_ && !args_.noAudio) sound_.tick(), content_->latency(sound_.latency());
     float dt = args_.fixed ? 1.0f / 60 : float(clampv(t0 - last_, 0.0, 0.1));
+    if (guarded_ && frame_ > 240) guard(false);
     breathe(t0, float(t0 - last_));
     dt *= args_.speed;
     last_ = t0;
-    if (const int t = content_->wantTier(); t >= 0 && t != render_.tier().level) render_.setTier(Tier::of(t)), env_.tier = t, content_->resize(env_);
+    if (const int t = content_->wantTier(); t >= 0 && t != render_.tier().level) render_.setTier(how(t)), env_.tier = t, content_->resize(env_);
     if (content_->wantCalm()) render_.calm();
     pic_.d.clear();
     pic_.post = Post{};
@@ -342,10 +374,12 @@ void App::measure(double t0, double cpu0, float) {
            "\"cpu_ms\":[%.2f,%.2f],%s\"gpu_ms\":%.2f,\"triangles\":%d}",
            args_.scene, render_.tier().level, render_.sceneW(), render_.sceneH(), env_.w, env_.h, fps, double(env_.hz), double(pct(ms_, 0.5f)), double(pct(ms_, 0.95f)),
            double(pct(ms_, 1.0f)), late, ms_.size(), double(pct(cpu_, 0.5f)), double(pct(cpu_, 0.95f)), line, double(sum), render_.triangles());
+    content_->report();
     running_ = false;
 }
 
 void App::finish() {
+    guard(false);
     sound_.close();
     if (windowed_) SDL_RemoveEventWatch(watch, this);
     if (!windowed_) {

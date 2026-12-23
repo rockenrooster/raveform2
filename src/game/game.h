@@ -27,6 +27,7 @@ public:
     bool done() const override { return quit_; }
     int wantTier() override;
     void tooSlow() override;
+    void report() override;
     bool wantCalm() override { const bool c = calm_; calm_ = false; return c; }
 
 private:
