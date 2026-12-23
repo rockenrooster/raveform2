@@ -21,6 +21,19 @@ Android's installer.
 - **"The main ship needs to not look like a traditional airplane."** It is a crystal now, cut like a record needle's diamond, floating in a
   ring that is open in front; the ring is its cells.
 
+## Builds 25 to 32 were broken on Adreno phones (found by the owner, fixed in build-34, 2026-12-23)
+
+The owner: "Doesn't look very good on the moto, I think it's artifacting all over the place". Tiles of garbage, streaks, wrong colours on
+the Adreno 619, only in the APKs GitHub built; every build made on the PC was fine there, and the emulator showed nothing. GitHub's NDK
+has a glslc of 2022 whose optimizer folds a*b+c into `Fma`: 496 times in our shaders, and that driver gets it wrong. Proved on the phone
+with three sets of shaders: the NDK's (broken), the same with only `Fma` taken out (right), the PC's (right). APKs embed the compiled
+shaders that were tried on a phone now (`shaders/spv`). The mistake behind it: the APK GitHub had built was never run on a real phone
+before it was called done.
+
+Build-34 from GitHub on the Moto: title, play, flip and the end of a run by real touch, all clean. The same code measured there: 59.9 FPS
+with no late frame of 659 in play, in a drop and on the bright side, GPU 12.8 to 14.7 ms; sound 0.18 to 0.43 of its time, worst buffer 0.89
+with three in reserve, none late.
+
 ## The updater, tested (2026-12-23)
 
 On the emulator (Android 15), with the published APKs: build-27 found build-29, asked once for Android's permission, downloaded,
@@ -93,9 +106,7 @@ player comes back to the game after a while; and it goes on by itself once the p
 ## Open
 
 - The owner's ears and thumbs.
-- Build 32 on real phones: the owner tests it by hand on other phones (2026-12-23), so no phone tests from here unless asked. The Moto
-  has build 32 installed (not started there). On the PC the dearest new song costs what the dearest cost before (11.3 against 11.6
-  million cycles for the worst 20 ms), and the ship is eight small instances.
+- The owner tests by hand on other phones (2026-12-23): no phone tests from here unless asked or to check a reported fault.
 - Fast phones (HIGH and ULTRA, 120 Hz) are estimated from the Moto's numbers, not measured: the OnePlus 12R only when the owner says so.
 - B2B between two real phones (tried: phone and PC, emulator and PC, two PCs).
 - GitHub Pages, Netlify, a store: not asked for.
