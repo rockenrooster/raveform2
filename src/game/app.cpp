@@ -77,6 +77,7 @@ bool App::start() {
     static char cache[600];
     platform::dataPath("pipelines.bin", cache, sizeof cache);
     gpu::Init gi;
+    gi.shaders = args_.spv;
     gi.window = win_;
     gi.width = args_.w, gi.height = args_.h;
     gi.validation = args_.validate;

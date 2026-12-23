@@ -93,6 +93,7 @@ struct Init {
     bool validation = false;
     const char* cachePath = "";    // the pipeline cache's file
     bool wide = false;             // ask for a 10-bit swapchain
+    const char* shaders = "";      // tests: a folder of compiled shaders that replace the embedded ones
 };
 
 struct Caps {

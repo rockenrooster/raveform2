@@ -26,6 +26,7 @@ music, sounds, icon. The engines are this project's own: LACQUER (Vulkan 1.1 ren
 | Play against the song (guns, hits, needle notes) | `scripts\mix.ps1 -Records 1,5 [-Phase drop]`: effects belong 5 dB or more under the song |
 | Models and typefaces after a change in `src\forge` | `build\dev\raveform2_forge.exe assets models\|font` (a third argument names the only models sculpted finely: for drafts) |
 | The app icon | `python -I -B tools\make_icon.py --install` |
+| The compiled shaders the APKs embed, after a change to one | `scripts\shaders.ps1` (commit `shaders\spv` too) |
 | APK (never edit `src`, `shaders`, `assets` while it runs) | `scripts\build-android.ps1 [-Config dev\|release] [-Emulator]` -> `build\apk\` |
 | This project's emulator (off screen, silent) | `scripts\emulator.ps1` / `-Stop`; drive it: `scripts\emu.ps1 -Install -Start -A '...' -Do 'tap 1200 900; wait 2; shot a; log'` |
 | The shared phone | `scripts\phone.ps1 -Install -A '...' -Wait 25 -Shot x`; several measurements in one turn: `scripts\phone-bench.ps1 -Apk build\apk\raveform2-dev.apk -Runs 'name\|args',...` |
@@ -61,6 +62,11 @@ wrong on purpose), `--net-freeze ms` (one that stands still once). For measuring
 
 ## The renderer on a phone (what it took on an Adreno 619)
 
+- APKs embed `shaders/spv`: compiled on this PC by `scripts\shaders.ps1` (build-android.ps1 runs it), committed with the shaders, never
+  compiled by GitHub. Its NDK's glslc of 2022 folds a*b+c into the `Fma` instruction, and an Adreno 619 draws garbage with it: builds 25
+  to 32 were unplayable there while every local build was fine. CMake refuses a stale folder; `--spv folder` tries others on a phone.
+- A release counts as tested when the APK that GitHub built has run on a real phone. The emulator draws with the PC's GPU: it proves
+  nothing about a phone's driver.
 - Tiers 0 and 1 are the light path (`disc_lite`, a small sky, chrome from the probe, a grade at the scene's size).
 - Never a multisampled pass on an Adreno (the 619's driver hangs the GPU) and never a constant array indexed by the vertex (its
   tile renderer drops geometry from whole tiles): `corner()` in `common.glsl`.

@@ -56,7 +56,6 @@ jobs:
           sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           yes | "$sdkmanager" --licenses > /dev/null || true
           "$sdkmanager" --install "ndk;$RV_NDK" "cmake;$RV_CMAKE" "platforms;android-36" > /dev/null
-          test -x "$ANDROID_HOME/ndk/$RV_NDK/shader-tools/linux-x86_64/glslc"
 
       - name: Third-party sources (scripts/fetch-deps.sh, the pinned commits)
         run: bash scripts/fetch-deps.sh

@@ -29,6 +29,7 @@ struct Args {
     int netWrong = 0;             // tests: a guest's world goes another way every so many steps
     int netFreeze = 0;            // tests: a guest stands still once, for so many milliseconds
     int netLag = 0;               // tests: this side looks at the network only every so many milliseconds, unevenly
+    char spv[200] = "";           // tests: compiled shaders from this folder instead of the embedded ones, where it has them
     bool flow = false;            // the bot goes through every screen of a whole set, then the game closes
     char cuts[200] = "";          // a build to start with: "harmony:3,splash:2" or "random:8"
 };

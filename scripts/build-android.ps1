@@ -3,6 +3,7 @@
 # -Number n (with -Config release): as GitHub builds it, that number in it (so it looks for updates) and signed with the release key of keys\.
 param([ValidateSet('dev', 'debug', 'release')][string]$Config = 'dev', [switch]$Emulator, [switch]$Online, [int]$Number = 0)
 . "$PSScriptRoot\env.ps1"
+& "$PSScriptRoot\shaders.ps1"  # (what the APK embeds: compiled again only if a shader has changed)
 $task = ':app:assemble' + $Config.Substring(0, 1).ToUpper() + $Config.Substring(1)
 $errorFile = Join-Path $RV_ROOT 'android\.gradle\hs_err_daemon.log'  # marks this project's own daemon (4 cores)
 New-Item -ItemType Directory -Force (Split-Path $errorFile) | Out-Null

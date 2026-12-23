@@ -157,6 +157,7 @@ void imageBarrier(VkCommandBuffer cb, VkImage img, VkImageAspectFlags aspect, u3
     vkCmdPipelineBarrier(cb, ss, ds, 0, 0, nullptr, 0, nullptr, 1, &b);
 }
 
+char g_shaderDir[260] = "";
 const ShaderBlob* findShader(const char* name) {
     for (const ShaderBlob& s : kShaders)
         if (!std::strcmp(s.name, name)) return &s;
@@ -165,9 +166,19 @@ const ShaderBlob* findShader(const char* name) {
 VkShaderModule makeModule(const char* name) {
     const ShaderBlob* s = findShader(name);
     if (!s) fatal("shader %s is not embedded", name);
-    const size_t n = size_t(s->end - s->data);
+    size_t n = size_t(s->end - s->data);
     std::vector<u32> words(n / 4);
     std::memcpy(words.data(), s->data, n);
+    if (g_shaderDir[0]) {
+        char path[400];
+        std::snprintf(path, sizeof path, "%s/%s.spv", g_shaderDir, name);
+        if (FILE* f = std::fopen(path, "rb")) {
+            std::vector<u32> other(1 << 16);
+            const size_t k = std::fread(other.data(), 4, other.size(), f);
+            std::fclose(f);
+            if (k > 5 && other[0] == 0x07230203u) other.resize(k), words = other, n = k * 4, RV_LOG("vulkan: %s from %s", name, g_shaderDir);
+        }
+    }
     VkShaderModuleCreateInfo c{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
     c.codeSize = n;
     c.pCode = words.data();
@@ -501,6 +512,7 @@ VkFormat pickFormat(std::initializer_list<VkFormat> wanted, VkFormatFeatureFlags
 
 bool init(const Init& d) {
     g_init = d;
+    std::snprintf(g_shaderDir, sizeof g_shaderDir, "%s", d.shaders);
     if (volkInitialize() != VK_SUCCESS) {
         RV_ERR("vulkan: no loader");
         return false;

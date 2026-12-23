@@ -48,6 +48,7 @@ bool parseArgs(int argc, char** argv, Args& a) {
         else if (is("--msaa")) a.msaa = std::atoi(v), ++i;
         else if (is("--mirror")) a.mirror = float(std::atof(v)), ++i;
         else if (is("--full")) a.full = 1;
+        else if (is("--spv")) str(a.spv, sizeof a.spv, v), ++i;
         else if (is("--lite")) a.full = -1;
         else if (is("--breath")) a.breath = float(std::atof(v)), ++i;
         else if (is("--net-wrong")) a.netWrong = std::atoi(v), ++i;
