@@ -65,8 +65,21 @@ inline Patch growl() {
 inline Patch slapBass() {  // disco
     Patch p;
     p.kind = Kind::String;
-    p.ring = 1.6f, p.bright = 0.75f, p.damp = 0.35f, p.pick = 0.22f;
+    p.ring = 1.6f, p.bright = 0.46f, p.damp = 0.35f, p.pick = 0.26f;
     p.a = 0.001f, p.d = 3, p.s = 1, p.r = 0.05f, p.gain = 0.9f;
+    return p;
+}
+
+inline Patch roundBass(float cut = 300) {  // warm and plain: it carries, it does not growl
+    Patch p = analog(Wave::Saw, 1, 0, cut, 1.5f, 0.06f);
+    p.mix2 = 0.5f, p.wave2 = Wave::Tri, p.semi2 = 0, p.spread = 0;
+    p.sub = 0.7f, p.drive = 0.08f, p.track = 0.4f;
+    p.a = 0.004f, p.d = 0.24f, p.s = 0.5f, p.r = 0.07f, p.fd = 0.16f, p.fs = 0.22f, p.fr = 0.07f;
+    return p;
+}
+inline Patch swayBass(float beats = 2, float cut = 260) {  // half-time records: a slow, soft opening and closing
+    Patch p = roundBass(cut);
+    p.uni = 2, p.detune = 0.10f, p.spread = 0.25f, p.lfoBeats = beats, p.lfoCut = 0.9f, p.s = 0.9f, p.r = 0.12f;
     return p;
 }
 
@@ -76,8 +89,13 @@ inline Patch supersaw(float cut = 3800, float env = 1.2f) {
     p.spread = 0.95f, p.a = 0.006f, p.d = 0.5f, p.s = 0.75f, p.r = 0.22f, p.fd = 0.35f, p.fs = 0.45f, p.filt = Filt::Low12;
     return p;
 }
+inline Patch silk(float cut = 1700) {  // many saws with the light turned down
+    Patch p = supersaw(cut * 1.60f, 1.0f);
+    p.uni = 7, p.detune = 0.22f, p.res = 0.04f, p.a = 0.014f, p.s = 0.8f, p.r = 0.32f;
+    return p;
+}
 inline Patch pad(float cut = 900, float attack = 0.7f) {
-    Patch p = analog(Wave::Saw, 6, 0.22f, cut, 0.9f, 0.10f);
+    Patch p = analog(Wave::Saw, 6, 0.18f, cut * 1.35f, 0.9f, 0.08f);
     p.spread = 1, p.a = attack, p.d = 1.5f, p.s = 0.85f, p.r = 1.6f, p.fa = attack * 1.6f, p.fd = 2, p.fs = 0.7f, p.fr = 1.5f;
     p.lfoHz = 0.13f, p.lfoCut = 0.35f;
     return p;
@@ -145,6 +163,22 @@ inline Patch pluck(float cut = 700, float env = 3.2f, float dec = 0.14f) {
     p.spread = 0.7f, p.a = 0.001f, p.d = dec * 1.8f, p.s = 0, p.r = 0.12f, p.fd = dec, p.fs = 0;
     return p;
 }
+inline Patch singArp(float cut = 640, float env = 2.5f, float dec = 0.16f) {  // the running line: a pluck that sits inside the song
+    Patch p = analog(Wave::Saw, 2, 0.07f, cut * 1.30f, env + 0.75f, 0.14f);
+    p.sub = 0.18f, p.spread = 0.5f, p.a = 0.002f, p.d = dec * 2.1f, p.s = 0, p.r = 0.18f, p.fd = dec * 0.75f, p.fs = 0, p.track = 0.5f;
+    return p;
+}
+inline Patch warmLead(float cut = 1250) {  // it sings: slow to speak, slow to leave
+    Patch p = analog(Wave::Saw, 3, 0.09f, cut * 1.70f, 1.5f, 0.08f);
+    p.mix2 = 0.30f, p.wave2 = Wave::Tri, p.semi2 = 0;
+    p.spread = 0.6f, p.a = 0.016f, p.d = 0.5f, p.s = 0.7f, p.r = 0.30f, p.fd = 0.4f, p.fs = 0.5f, p.glide = 0.03f, p.lfoHz = 5.1f, p.lfoPitch = 0.09f, p.lfoDelay = 0.28f, p.track = 0.4f;
+    return p;
+}
+inline Patch toy(float cut = 1500) {  // the arcade, through a wooden door
+    Patch p = analog(Wave::Square, 1, 0, cut * 1.25f, 1.3f, 0.06f);
+    p.mix2 = 0.4f, p.wave2 = Wave::Tri, p.semi2 = 0, p.spread = 0, p.a = 0.002f, p.d = 0.20f, p.s = 0.12f, p.r = 0.10f, p.fd = 0.12f, p.fs = 0.2f, p.track = 0.5f;
+    return p;
+}
 inline Patch softLead(float cut = 1300) {
     Patch p = analog(Wave::Saw, 5, 0.17f, cut, 1.6f, 0.14f);
     p.mix2 = 0.25f, p.wave2 = Wave::Square, p.semi2 = -12;
@@ -188,7 +222,7 @@ inline Patch bell(int body = 0, float ring = 2.2f, float bright = 0.5f) {  // 0 
 }
 inline Patch harp(float ring = 2.6f, float bright = 0.6f) {
     Patch p;
-    p.kind = Kind::String, p.ring = ring, p.bright = bright, p.damp = 0.25f, p.pick = 0.31f;
+    p.kind = Kind::String, p.ring = ring, p.bright = bright * 0.62f, p.damp = 0.30f, p.pick = 0.40f;  // gut, not steel
     p.a = 0.001f, p.d = 6, p.s = 1, p.r = 0.4f, p.gain = 0.9f;
     return p;
 }

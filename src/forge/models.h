@@ -15,6 +15,7 @@ enum class Mdl : u8 {
     HandPalm, HandFinger, Mask, Cone, WhaleHead, WhaleBody, WhaleTail, PendArm, PendBob, MirrorBall, SpeakerFace, SpeakerLeg, Machine, Reel, HarpFrame,
     ChoirHead, Void,
     Stylus, ToneArm,
+    ShipWire, ShipCell5, ShipCell6, ShipCell7, ShipCell8,
     Dancer,
     Count
 };

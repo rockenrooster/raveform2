@@ -261,33 +261,77 @@ int main(int argc, char** argv) {
         std::printf("%s demo: %.1f s, %.1f LUFS\n", song(n).title, double(all.size()) / 96000, double(loudness(all)));
         return wav(argv[3], all) ? 0 : 1;
     }
-    if ((!std::strcmp(op, "levels") && argc >= 3) || (!std::strcmp(op, "parts") && argc >= 3)) {
-        const bool all = op[0] == 'l';
-        // Where each role should sit when it plays alone (LUFS of its louder moments).
-        static const float kWant[int(Role::Count)] = {-15.5f, -20.5f, -29.0f, -27.0f, -18.5f, -21.5f, -26.5f, -25.0f, -19.5f, -22.5f, -23.0f, -20.0f};
+    if ((!std::strcmp(op, "levels") || !std::strcmp(op, "parts")) && argc >= 3) {  // one song (scripts/levels.ps1 runs all ten at once)
+        const bool row = op[0] == 'l';
+        const int n = std::atoi(argv[2]);
+        // Where each role should sit when it plays alone (LUFS of its louder moments): the tune and the chords in front, as in the first
+        // game's approved tracks (tools/pleasant.py).
+        static const float kWant[int(Role::Count)] = {-17.5f, -21.5f, -30.5f, -30.0f, -21.0f, -20.0f, -21.5f, -18.5f, -17.0f, -21.5f, -23.0f, -20.0f};
         static const char* kNames[int(Role::Count)] = {"kick", "snare", "hat", "perc", "bass", "chord", "pad", "arp", "lead", "gun", "needle", "fx"};
-        FILE* f = all ? std::fopen(argv[2], "wb") : nullptr;
-        if (f) std::fprintf(f, "// Written by raveform2_headless levels: what brings each part to its role's loudness (decibels).\ninline float partTrim(int song, int part) {\n    static const float k[11][40] = {\n        {},\n");
         e.raw = true;
-        for (int n = all ? 1 : std::atoi(argv[2]); n <= (all ? 10 : std::atoi(argv[2])); ++n) {
-            const Song& s = song(n);
-            if (f) std::fprintf(f, "        {");
-            for (int i = 0; i < int(s.parts.size()); ++i) {
-                const Part& p = s.parts[size_t(i)];
-                e.solo = i;
-                e.play(n, 0, p.side == 2 ? 4 : maxv(p.lo, 0), p.side == 1 ? 1 : 0);
-                e.gun(p.role == Role::Gun);
-                const float now = loudness(render(e, float(32 * 60 / s.bpm)));
-                const float off = now - p.db - kWant[int(p.role)];
-                if (!all) std::printf("  %-14s %-6s side %c levels %d-%d%s  %6.1f LUFS, %+5.1f from its role\n", p.name, kNames[int(p.role)], "AB*"[p.side], p.lo, p.hi, p.drop ? " drop" : "     ",
-                                      double(now), double(off));
-                // (what is in the table now is part of the measurement)
-                if (f) std::fprintf(f, "%s%.1ff", i ? ", " : "", double(clampv(-off + snd::Engine::trimNow(n, i), -30.0f, 30.0f)));
-            }
-            if (f) std::fprintf(f, "},\n");
+        const Song& s = song(n);
+        if (row) std::printf("        {");
+        for (int i = 0; i < int(s.parts.size()); ++i) {
+            const Part& p = s.parts[size_t(i)];
+            e.solo = i;
+            e.play(n, 0, p.side == 2 ? 4 : maxv(p.lo, 0), p.side == 1 ? 1 : 0);
+            e.gun(p.role == Role::Gun);
+            const float now = loudness(render(e, float((p.role == Role::Lead ? 32 : 16) * 60 / s.bpm)));
+            const float off = now - p.db - kWant[int(p.role)];
+            if (!row) std::printf("  %-14s %-6s side %c levels %d-%d%s  %6.1f LUFS, %+5.1f from its role\n", p.name, kNames[int(p.role)], "AB*"[p.side], p.lo, p.hi, p.drop ? " drop" : "     ", double(now), double(off));
+            // (what is in the table now is part of the measurement)
+            else std::printf("%s%.1ff", i ? ", " : "", double(clampv(-off + snd::Engine::trimNow(n, i), -30.0f, 30.0f)));
         }
-        if (f) std::fprintf(f, "    };\n    return k[song][part];\n}\n"), std::fclose(f);
+        if (row) std::printf("},\n");
         return 0;
+    }
+    if (!std::strcmp(op, "stems") && argc >= 5) {  // stems n A|B|drop dir: every part that plays at the peak, alone
+        const Song& s = song(std::atoi(argv[2]));
+        const int lv = !std::strcmp(argv[3], "drop") ? 4 : 3, side = argv[3][0] == 'B';
+        for (int i = 0; i < int(s.parts.size()); ++i) {
+            const Part& p = s.parts[size_t(i)];
+            if (lv == 4 ? !p.drop : (p.side != side && p.side != 2) || p.lo > 3 || p.hi < 3) continue;
+            e.solo = i;
+            e.play(std::atoi(argv[2]), 0, lv, side);
+            e.gun(p.role == Role::Gun);
+            std::string f = std::string(argv[4]) + "/" + p.name + ".wav";
+            wav(f.c_str(), render(e, 8));
+        }
+        return 0;
+    }
+    if (!std::strcmp(op, "check")) {  // are the scores right, and do the tunes sit in their chords?
+        int wrong = 0;
+        for (int n = 1; n <= 10; ++n) {
+            const Song& s = song(n);
+            for (const Part& p : s.parts)
+                if (const int l = patternSteps(p.pat); l % 16 || l == 0) std::printf("%s: '%s' is %d sixteenths long\n", s.title, p.name, l), ++wrong;
+            std::vector<Step> h;
+            readPattern(s.hook, false, h);
+            if (patternSteps(s.hook) != 128) std::printf("%s: the tune is %d sixteenths long\n", s.title, patternSteps(s.hook)), ++wrong;
+            // Weight of a note: its length, more on the beat. In the chord; a sweet colour (9th, 6th, 7th); or rubbing against a chord tone.
+            float in = 0, sweet = 0, rub = 0, all = 0, leap = 0;
+            int low = 127, high = 0, was = -1;
+            std::string rubs;
+            for (const Step& x : h) {
+                const ChordDef& c = s.chords[size_t(x.at / 16) % s.chords.size()];
+                const int m = scaleNote(s, x.note, x.alter, x.oct + 1), pc = m % 12;
+                const float w = float(x.len) * (x.at % 8 == 0 ? 2.0f : (x.at % 4 == 0 ? 1.4f : 1.0f));
+                bool chord = false, clash = false;
+                for (int i = 0; i < c.n; ++i) {
+                    const int d = ((pc - c.root - c.iv[i]) % 12 + 12) % 12;
+                    chord = chord || d == 0, clash = clash || d == 1;
+                }
+                all += w, low = minv(low, m), high = maxv(high, m);
+                if (chord) in += w;
+                else if (clash) rub += w, rubs += " " + std::to_string(x.at / 16 + 1) + "." + std::to_string(x.at % 16 / 4 + 1);
+                else sweet += w;
+                if (was >= 0) leap += float(std::abs(m - was));
+                was = m;
+            }
+            std::printf("%-14s tune: %3.0f%% in the chord, %3.0f%% colour, %3.0f%% rubbing%s%s%s; %d-%d, %.1f semitones a step, %zu notes\n", s.title, double(100 * in / all), double(100 * sweet / all),
+                        double(100 * rub / all), rubs.empty() ? "" : " (bar.beat", rubs.c_str(), rubs.empty() ? "" : ")", low, high, double(leap / float(maxv(int(h.size()) - 1, 1))), h.size());
+        }
+        return wrong ? 1 : 0;
     }
     if (!std::strcmp(op, "medley") && argc >= 3) {  // every record: side A, flip, side B, build, drop
         std::vector<float> all;

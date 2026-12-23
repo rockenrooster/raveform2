@@ -517,7 +517,8 @@ void Engine::block(St& out) {
         const Part& p = *t.p;
         if (!t.used) continue;
         if (p.chorus > 0) t.cho.run(t.buf, p.chorus);
-        const float g = t.gain * (1 - p.duck * dip) * (p.role == Role::Gun ? volFx_ : volMu_) * fade_;
+        float g = t.gain * (1 - p.duck * dip) * (p.role == Role::Gun ? volFx_ : volMu_) * fade_;
+        if (lv_ == 4 && (p.role == Role::Kick || p.role == Role::Bass)) g *= 1.22f;  // two bands at once stand on a wider floor
         St& bus = p.side == 2 || p.role == Role::Gun ? shared : side[p.side];
         for (int i = 0; i < kBlock; ++i) {
             const float l = t.buf.l[i] * g, r = t.buf.r[i] * g;
@@ -675,13 +676,13 @@ void Engine::mix(float* o, int frames) {
         dc_.hz(30);
         glue_.run(b, -17, 2.0f, 14, 150, 0);
         exLow_.set(115, 0.2f), exBand_.set(260, 0.12f);
-        air_.set(2800, 5.0f), shine_.set(9000, -3.0f), top_.set(16500, 0.30f);  // clear, but no hiss: nothing much lives above 16 kHz
+        air_.set(2800, 6.5f), shine_.set(9000, -2.0f), top_.set(16500, 0.30f);  // clear, but no hiss: nothing much lives above 16 kHz
         for (int i = 0; i < kBlock; ++i) {
             f4 x = dc_.high(f4{b.l[i], b.r[i], 0, 0});
             // What a small speaker cannot play it can suggest: the bass's own overtones, added back above it.
             const f4 low = exLow_.low(set1((x[0] + x[1]) * 0.5f));
             const f4 over = exBand_.band(softClip(low * 6.0f) - low * 1.2f);
-            x += over * 0.17f;
+            x += over * 0.11f;
             x = top_.low(shine_.highs(air_.highs(x)));
             x = softClip(x * (kMasterGain * 0.62f)) * (1.34f * volM_);
             b.l[i] = x[0], b.r[i] = x[1];

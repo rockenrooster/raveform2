@@ -60,6 +60,7 @@ function Get-RvCpuMask([int]$Cores = $RV_JOBS) {
     [RvCpuTopology]::Read($coreMasks, $l3Masks)
     if ($coreMasks.Count -eq 0) { return [uint64]0 }
     $domains = if ($l3Masks.Count) { @($l3Masks) } else { @([uint64]::MaxValue) }
+    if ($env:RV_L3 -match '^\d+$' -and [int]$env:RV_L3 -lt $domains.Count) { $domains = @($domains[[int]$env:RV_L3]) }  # (RV_L3=0: the other half of the chip, when the usual one is busy)
     for ($d = $domains.Count - 1; $d -ge 0; --$d) {
         $inDomain = @($coreMasks | Where-Object { ($_ -band $domains[$d]) -eq $_ })
         if ($inDomain.Count -lt $Cores) { continue }

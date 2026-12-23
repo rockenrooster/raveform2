@@ -14,44 +14,47 @@ namespace {
 const Mat Chrome{1.0f, 0.08f, 0, 0};
 const Mat Satin{1.0f, 0.34f, 0, 0};
 const Mat Rubber{0.15f, 0.75f, 0, 0};
-const Mat Glass{0.35f, 0.02f, 0.18f, 0.55f};
 const Mat Heart{0.0f, 0.35f, 1.0f, 1.0f};
 const Mat Trim{1.0f, 0.12f, 0.0f, 0.85f};
 const Mat Enamel{0.1f, 0.18f, 0.0f, 1.0f};
 
 inline Hit H(float d, const Mat& m) { return {d, m}; }
 
+// The ship is no vehicle: a needle of light, held by nothing, in a ring that is open in front. The ring is its cells, one piece each.
 Hit ship(V3 p) {
-    const float az = std::fabs(p.z);
-    // The hull: a long drop, flat underneath, drawn out into a needle.
-    float hull = ellipsoid({p.x + 0.02f, p.y - 0.02f, p.z}, {0.92f, 0.19f, 0.25f});
-    hull = smax(hull, -(p.y + 0.10f), 0.06f);
-    hull = smin(hull, capsule(p, {0.55f, 0.0f, 0}, {1.42f, -0.03f, 0}, 0.115f, 0.012f), 0.16f);
-    Hit h = H(hull, Chrome);
-    // Two wings each side, swept back like a manta's, a gap of light between them and the hull.
-    const float droop = p.y + 0.02f + 0.075f * az * az;
-    const V2 a[] = {{0.42f, 0.19f}, {0.10f, 0.52f}, {-0.62f, 1.22f}, {-0.86f, 1.26f}, {-0.50f, 0.55f}, {-0.46f, 0.20f}};
-    float wing = plate(poly2({p.x, az}, a, 6), droop, 0.045f - 0.018f * sat(az), 0.018f);
-    h = join(h, H(wing, Chrome));
-    const V2 b[] = {{-0.56f, 0.14f}, {-0.60f, 0.52f}, {-1.10f, 0.74f}, {-0.86f, 0.16f}};
-    h = join(h, H(plate(poly2({p.x, az}, b, 4), droop + 0.03f, 0.028f, 0.012f), Satin));
-    // The seam and the wing's light line.
-    const float seam = box({p.x + 0.02f, p.y - 0.03f, az - 0.215f}, {0.62f, 0.30f, 0.013f});
-    h = carve(h, seam, Heart);
-    const V2 l0{0.24f, 0.40f}, l1{-0.66f, 1.10f};
-    const V2 e = l1 - l0, w = V2{p.x, az} - l0;
-    const float line = len(w - e * sat(dot(w, e) / dot(e, e))) - 0.018f;
-    h = carve(h, maxv(line, -(droop - 0.004f)), Heart);
-    // Canopy, engine.
-    h = join(h, H(ellipsoid({p.x - 0.22f, p.y - 0.135f, p.z}, {0.34f, 0.105f, 0.125f}), Glass));
-    const V3 q{p.x + 0.86f, p.y - 0.01f, p.z};
-    h = join(h, H(cylX(q, 0.155f, 0.09f, 0.03f), Satin));
-    h = carve(h, cylX({q.x + 0.09f, q.y, q.z}, 0.115f, 0.075f), Heart);
-    h = join(h, H(sphere({q.x + 0.02f, q.y, q.z}, 0.07f), Heart));
-    // A fin.
-    const V2 fin[] = {{-0.30f, 0.12f}, {-0.98f, 0.48f}, {-1.06f, 0.46f}, {-0.82f, 0.10f}};
-    h = join(h, H(plate(poly2({p.x, p.y}, fin, 4), p.z, 0.016f, 0.008f), Chrome));
-    return h;
+    // Cut like the diamond of a record needle: six long faces to the point, a short crown behind, a flat table at its back. Its edges
+    // are flat too, and burn; at the tip nothing but edges is left.
+    const float y = std::fabs(p.y), z = std::fabs(p.z);
+    const float a = y * 0.8660254f + z * 0.5f, b = z, c = y * 0.8660254f - z * 0.5f;
+    const float side = maxv(a, b), next = maxv(minv(a, b), c), edge = (side + next) * 0.5f + 0.016f;
+    auto cone = [&](float r) { return maxv(0.1821f * p.x + 0.9833f * r - 0.2731f, -0.5547f * p.x + 0.8321f * r - 0.3162f); };
+    const float face = cone(side), rim = cone(edge), table = -p.x - 0.42f;
+    Hit h = rim > face ? H(rim, Heart) : H(face, Mat{0.95f, 0.02f, 0.05f, 0.35f});
+    if (table > h.d) h = H(table, Heart);
+    // The collar that holds the light together.
+    const float ring = maxv(std::fabs(p.x + 0.12f) - 0.060f, maxv(side - 0.355f, edge - 0.352f));
+    return join(h, H(ring, Chrome));
+}
+
+constexpr float kRing = 1.04f, kGap = 1.30f;  // the ring round the ship: its radius; how far it is open, radians
+
+Hit shipWire(V3 p) {  // what is left of the ring where cells are lost
+    const V2 q{-p.x, std::fabs(p.z)};
+    const float r = len(q), over = std::atan2(q.y, q.x) - (kPi - kGap * 0.5f);
+    const V2 end{-kRing * std::cos(kGap * 0.5f), kRing * std::sin(kGap * 0.5f)};
+    const float d = over > 0 ? len(q - end) : std::fabs(r - kRing);
+    Hit h = H(len(V2{d, p.y}) - 0.026f, Chrome);
+    return join(h, H(len(V3{q.x - end.x, p.y, q.y - end.y}) - 0.085f, Heart));
+}
+
+template <int N>
+Hit shipCell(V3 p) {  // one cell of N: a bent bar of chrome, a strip of light in its back
+    constexpr float kHalf = (kTau - kGap - 0.16f) / float(N) * 0.5f - 0.040f;
+    const float r = len(V2{p.x, p.z}), over = (std::fabs(std::atan2(p.z, p.x)) - kHalf) * kRing;
+    const V2 q{std::fabs(r - kRing) - 0.085f, std::fabs(p.y) - 0.040f};
+    const float bar = minv(maxv(q.x, q.y), 0.0f) + len(V2{maxv(q.x, 0.0f), maxv(q.y, 0.0f)}) - 0.030f;
+    Hit h = H(smax(bar, over, 0.04f), Chrome);
+    return carve(h, maxv(maxv(std::fabs(r - kRing) - 0.052f, 0.045f - p.y), over + 0.045f), Heart);
 }
 
 Hit tick(V3 p) {  // a chrome limpet with a slit of light: the smallest sound there is
@@ -694,7 +697,12 @@ struct Job {
     int res, tris;
 };
 const Job kJobs[] = {
-    {Mdl::Ship, "ship", ship, {-1.25f, -0.35f, -1.4f}, {1.5f, 0.6f, 1.4f}, 110, 3200},
+    {Mdl::Ship, "ship", ship, {-0.56f, -0.45f, -0.45f}, {1.62f, 0.45f, 0.45f}, 120, 420},
+    {Mdl::ShipWire, "shipwire", shipWire, {-1.15f, -0.13f, -1.15f}, {1.15f, 0.13f, 1.15f}, 120, 620},
+    {Mdl::ShipCell5, "shipcell5", shipCell<5>, {0.70f, -0.12f, -0.66f}, {1.22f, 0.12f, 0.66f}, 100, 320},
+    {Mdl::ShipCell6, "shipcell6", shipCell<6>, {0.76f, -0.12f, -0.56f}, {1.22f, 0.12f, 0.56f}, 92, 300},
+    {Mdl::ShipCell7, "shipcell7", shipCell<7>, {0.80f, -0.12f, -0.48f}, {1.22f, 0.12f, 0.48f}, 86, 280},
+    {Mdl::ShipCell8, "shipcell8", shipCell<8>, {0.84f, -0.12f, -0.43f}, {1.22f, 0.12f, 0.43f}, 80, 260},
     {Mdl::Tick, "tick", tick, {-0.7f, -0.25f, -0.7f}, {0.7f, 0.45f, 0.7f}, 44, 420},
     {Mdl::Note, "note", note, {-0.7f, -0.2f, -0.5f}, {0.95f, 1.45f, 0.5f}, 56, 640},
     {Mdl::Kick, "kick", kick, {-0.8f, -0.1f, -0.9f}, {1.0f, 1.5f, 0.9f}, 60, 1100},

@@ -97,7 +97,7 @@ public:
             }
             D.crowd = D.bars = false;
         } else {
-            put(Mdl::Ship, ground(ship, 0.55f), angleOf(vel), 1.0f, 2, 1, {0.75f, 0.80f, 0.9f}, rgb(P[S.side].acc[3]) * (S.side ? 1.0f : 1.4f));
+            put(Mdl::Ship, ground(ship, 0.75f), angleOf(vel), 1.12f, 2, 1, {0.75f, 0.80f, 0.9f}, rgb(P[S.side].acc[3]) * (S.side ? 1.0f : 1.4f));
             D.light.add({{ship.x, ship.y, 6, 6}, {1, 0, kLight, 0}, v4(rgb(P[0].acc[3]) * 1.3f, 0.9f)});
             const V2 back = norm(vel) * -0.9f;
             D.dye.add({{ship.x + back.x, ship.y + back.y, 0.9f, 0.9f}, {1, 0, kBlob, 0}, v4(rgb(P[S.side].acc[3]) * 0.16f, 0)});
