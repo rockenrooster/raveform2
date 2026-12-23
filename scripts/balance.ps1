@@ -17,4 +17,5 @@ $r = $jobs | ForEach-Object -ThrottleLimit 4 -Parallel {
     $l = "$(& $using:exe sim --record $_.n --seeds $using:Seeds --skill $_.k --level $using:Level @using:x 2>&1 | Select-Object -Last 1)"
     [pscustomobject]@{ k = $_.k; n = $_.n; l = $l }
 }
-foreach ($k in $Skills) { "bot $k   record  runs won minutes hits boss s kills  cuts  drops  flips"; $r | Where-Object k -eq $k | Sort-Object n | ForEach-Object { '{0:d2} {1}' -f $_.n, $_.l.Substring(0, [math]::Min(76, $_.l.Length)) } }
+# (The last column is the score: the steady bot's is what the certifications are set by, `certScore` in src\game\game.cpp.)
+foreach ($k in $Skills) { "bot $k   record  runs won minutes hits boss s kills  cuts  drops  flips      score"; $r | Where-Object k -eq $k | Sort-Object n | ForEach-Object { '{0:d2} {1}' -f $_.n, $_.l.Substring(0, [math]::Min(88, $_.l.Length)) } }

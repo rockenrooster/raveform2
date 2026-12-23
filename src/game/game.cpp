@@ -18,10 +18,12 @@ const char* certName(int c) {
     static const char* k[] = {"", "SILVER", "GOLD", "PLATINUM", "DIAMOND"};
     return k[clampv(c, 0, 4)];
 }
+// What the steady bot makes on each record (CLUB, never aiming, with the crate a set brings there; scripts\balance.ps1 prints it): GOLD is a little
+// below that, PLATINUM wants a thumb that aims and flips in the mix, DIAMOND nearly twice as much. After a change to the rules: measure again.
 i64 certScore(int rec, int c) {
-    const double base = 60000.0 * (1 + 0.42 * rec);
-    static const double k[] = {0, 0, 1.0, 1.9, 3.2};
-    return i64(base * k[clampv(c, 0, 4)]);
+    static const int kPar[10] = {95000, 140000, 215000, 180000, 320000, 425000, 840000, 730000, 400000, 1100000};
+    static const double k[] = {0, 0, 0.85, 1.35, 1.90};
+    return i64(double(kPar[clampv(rec, 0, 9)]) * k[clampv(c, 0, 4)] / 1000 + 0.5) * 1000;
 }
 
 Content* makeGame() { return new Game(); }
