@@ -152,6 +152,8 @@ void computeBarrier();    // everything written by compute so far is visible to 
 void fragmentToCompute(); // images written by passes are visible to compute
 void mark(const char* name);  // a timestamp: the GPU time since the last mark belongs to `name`
 void endFrame(bool vsync = true);
+void pictureOf(double when);  // the picture about to be made shows the game as it was at this time (nowSeconds)
+float displayDelay();         // seconds from there to the glass, measured where the driver tells (VK_GOOGLE_display_timing), else 0
 
 // The picture just presented (headless, or `wantCapture` before the frame): RGBA8, top row first.
 void wantCapture();

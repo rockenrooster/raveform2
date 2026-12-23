@@ -29,14 +29,14 @@ void World::squad(Foe f, int n, int side) {
         case Foe::Loop: {
             const V2 home = inside(c, 14);
             for (int i = 0; i < 8; ++i)
-                if (Enemy* x = spawn(f, home + ddir(a0 + kTau * float(i) / 8) * 11.0f, side, 1.5f)) x->home = home, x->k = a0 + kTau * float(i) / 8;
+                if (Enemy* x = spawn(f, home + ddir(a0 + kTau * float(i) / 8) * 11.0f, side, 2)) x->home = home, x->k = a0 + kTau * float(i) / 8;
             return;
         }
         case Foe::Clap:
             for (int i = 0; i < n; ++i) {
                 const float a = a0 + float(i) * 1.3f;
                 for (int k = 0; k < 2; ++k)
-                    if (Enemy* x = spawn(f, away(c + ddir(a + float(k) * kPi) * 8.5f), side)) x->k = k ? 0.75f : 0.25f, x->link = i16(i), x->dir = ddir(a), x->home = c;
+                    if (Enemy* x = spawn(f, away(c + ddir(a + float(k) * kPi) * 8.5f), side, 2)) x->k = k ? 0.75f : 0.25f, x->link = i16(i), x->dir = ddir(a), x->home = c;
             }
             return;
         case Foe::Chord:
@@ -44,7 +44,7 @@ void World::squad(Foe f, int n, int side) {
                 const V2 at = away(inside(c + ddir(a0 + kTau * float(i) / float(n)) * 13.0f, 21));
                 int lead = -1;
                 for (int k = 0; k < 3; ++k) {
-                    Enemy* x = spawn(f, at + ddir(kTau * float(k) / 3) * 2.9f, side);
+                    Enemy* x = spawn(f, at + ddir(kTau * float(k) / 3) * 2.9f, side, 2);
                     if (!x) continue;
                     const int id = int(x - e);
                     if (lead < 0) lead = id, x->home = at;
@@ -56,13 +56,13 @@ void World::squad(Foe f, int n, int side) {
             for (int i = 0; i < n; ++i) {
                 const float a = a0 + kTau * float(i) / float(n);
                 const V2 at = away(ddir(a) * 21.0f);
-                Enemy* h = spawn(f, at, side);
+                Enemy* h = spawn(f, at, side, 2);
                 if (!h) return;
                 h->dir = norm(c - at);
                 int prev = int(h - e);
                 const int body = 6 + minv(setup.record / 3, 3);
                 for (int k = 0; k < body; ++k)
-                    if (Enemy* x = spawn(Foe::ArpBody, inside(at - h->dir * (0.9f * float(k + 1))), side)) x->link = i16(prev), prev = int(x - e);
+                    if (Enemy* x = spawn(Foe::ArpBody, inside(at - h->dir * (0.9f * float(k + 1))), side, 2)) x->link = i16(prev), prev = int(x - e);
             }
             return;
         case Foe::Siren:
@@ -85,7 +85,7 @@ void World::squad(Foe f, int n, int side) {
         else if (shape == 1) at = c + ddir(a0 + kTau * u * float(n - 1) / float(n)) * (11.5f + 1.2f * float(i & 1));
         else if (shape == 2) at = ddir(a0 + (i & 1 ? kPi : 0.0f)) * 18.0f + ddir(float(i) * 2.4f) * (0.8f * std::sqrt(float(i)));
         else at = ddir(a0) * 20.0f + perp(ddir(a0)) * ((u - 0.5f) * 24.0f);
-        spawn(f, away(inside(at, 24)), side, 1.0f + 0.05f * float(i % 8));
+        spawn(f, away(inside(at, 24)), side, 2.0f);  // two beats to come up, and they land together
     }
 }
 
@@ -104,7 +104,7 @@ void World::melody(int side, int from, int notes, double startBeat) {
         const float r = 7.5f + 15.0f * height;
         const V2 at = ddir(a) * r;
         if (len(at - closest(at, side).pos) < 3.5f && seen(side)) continue;
-        if (Enemy* x = spawn(Foe::Note, at, side, 1.0f + 0.10f * float(made))) {
+        if (Enemy* x = spawn(Foe::Note, at, side, 1.0f + 0.25f * float(made))) {  // one after the other, a sixteenth apart
             x->flags |= kMelody;
             x->height = height;
             x->k = float(h.pitch);
@@ -192,7 +192,7 @@ void World::rush(int k) {
             f = R.cast[rng.i(R.castN)];
             if (f == Foe::Note || f == Foe::Loop || f == Foe::Clap || f == Foe::Chord || kFoe[int(f)].cost > 3.0f) f = Foe::Hat;
         }
-        if (Enemy* x = spawn(f, inside(at, 24), i & 1, 0.35f)) x->flags |= kRush;
+        if (Enemy* x = spawn(f, inside(at, 24), i & 1, 0.5f)) x->flags |= kRush;
     }
 }
 
@@ -232,7 +232,7 @@ void World::stepDirector() {
             for (int i = 0; i < players; ++i) {
                 const Player& q = p[i];
                 if (beat < D.cellAt || q.cells >= q.cellsMax || q.down) continue;
-                D.cellAt = beat + (q.cells <= 2 ? 26 : 44);
+                D.cellAt = beat + (q.cells <= 2 ? 16 : 32);
                 for (Pickup& c : pick)
                     if (!c.on) {
                         c = {true, 0, inside(q.pos + ddir(rng.f() * kTau) * 9.0f, 21), 0};
@@ -254,7 +254,7 @@ void World::stepDirector() {
         case Phase::Boss:
             for (int i = 0; i < players; ++i)
                 if (beat >= D.cellAt && p[i].cells < p[i].cellsMax && !p[i].down) {
-                    D.cellAt = beat + (p[i].cells <= 2 ? 30 : 52);
+                    D.cellAt = beat + (p[i].cells <= 2 ? 16 : 32);
                     for (Pickup& c : pick)
                         if (!c.on) {
                             c = {true, 0, inside(p[i].pos + ddir(rng.f() * kTau) * 7.0f, 21), 0};

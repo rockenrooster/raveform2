@@ -31,6 +31,11 @@ bool World::seen(int side) const {
     return false;
 }
 float World::hard() const { return setup.level == 0 ? 0.72f : (setup.level == 2 ? 1.25f : 1.0f); }
+// The first game's rule, from its owner's play tests: half the bullets in the first three records, three quarters up to the seventh.
+float World::thin() const {
+    const float r = setup.record < 3 ? 0.5f : (setup.record < 7 ? 0.75f : 1.0f);
+    return setup.level == 2 ? minv(1.0f, r + 0.25f) : (setup.level == 0 ? r * 0.8f : r);
+}
 float World::hpScale() const {
     const float r = float(setup.record) + 1.6f * float(setup.stage);
     return (1 + 0.15f * r) * (setup.level == 0 ? 0.8f : (setup.level == 2 ? 1.2f : 1.0f)) * (players > 1 ? 1.35f : 1.0f);
@@ -128,12 +133,14 @@ void World::fire(V2 at, V2 v, int side, int kind, float r) {
     }
 }
 void World::fan(V2 at, float ang, int n, float spread, float speed, int side, int kind) {
+    if (n > 3) n = maxv(3, int(float(n) * minv(1.0f, thin() + 0.15f) + 0.5f));  // the same shape, wider gaps
     for (int i = 0; i < n; ++i) {
         const float a = ang + (n > 1 ? (float(i) / float(n - 1) - 0.5f) * spread : 0);
         fire(at, ddir(a) * speed, side, kind);
     }
 }
 void World::ringOf(V2 at, int n, float speed, int side, float turn, int kind) {
+    n = maxv(6, int(float(n) * minv(1.0f, thin() + 0.15f) + 0.5f));
     for (int i = 0; i < n; ++i) fire(at, ddir(turn + kTau * float(i) / float(n)) * speed, side, kind);
 }
 Beam* World::line(V2 a, V2 b2, float w, float warn, float live, int side, int owner) {
@@ -294,7 +301,7 @@ void World::hurtPlayer(int i, V2 from, Why why) {
     if (!q.here || q.down || q.safe > 0 || dropping || building || phase == Phase::RunOut || setup.mode == Mode::Listen) return;
     ++q.hits;
     --q.cells;
-    q.safe = 2.0f;
+    q.safe = 2.6f;
     q.hype *= 0.5f;
     q.vel += norm(q.pos - from) * 9.0f;
     emit(Ev::Hurt, q.pos, q.pos - from, float(q.cells), 0, i, int(why), q.side);
@@ -378,6 +385,7 @@ void World::phaseTo(Phase ph) {
         case Phase::Pick1:
         case Phase::Pick2:
             clearAll(true);
+            for (int i = 0; i < players; ++i) p[i].cells = minv(p[i].cells + 1, p[i].cellsMax);  // a calm gives one back
             phaseEnd = 1e12;
             offerCuts();
             break;
@@ -388,6 +396,8 @@ void World::phaseTo(Phase ph) {
             break;
         case Phase::BossIn:
             phaseEnd = bar + 8;
+            for (int i = 0; i < players; ++i)
+                if (!p[i].down) p[i].cells = maxv(p[i].cells, minv(3, p[i].cellsMax));  // nobody meets a headliner on their last cell
             bossBegin();
             break;
         case Phase::Boss: phaseEnd = 1e12; break;
@@ -566,39 +576,43 @@ void World::weapons(int i, bool on16, i64 n16) {
 
     const float boost = (q.fresh > 0 ? 1.5f : 1.0f) * (dropping ? 1.6f : 1.0f);
     const bool useA = side == 0 || dropping, useB = side == 1 || dropping;
-    const float rate = (1 + 0.34f * float(q.lv(Cut::Sequencer))) * (q.charge > 0 ? 2.0f : 1.0f);
-    const i64 n32 = i64(std::floor(beat * 8 + 1e-9)), was32 = i64(std::floor((beat - double(dBeat)) * 8 + 1e-9));
-    if (q.firing && useA && n32 != was32) {
-        // Credit on the 1/32 grid: one shot a sixteenth, more as the sequencer speeds up.
-        const float a = float(n32) * rate * 0.5f, z = float(n32 - 1) * rate * 0.5f;
-        const int shotsNow = int(std::floor(a + 0.001f) - std::floor(z + 0.001f));
-        if (shotsNow > 0) {
-            const int h = q.lv(Cut::Harmony);
-            const int lanes = h == 0 ? 1 : (h == 1 ? 2 : (h == 2 ? 3 : 5));
-            const int pierce = q.lv(Cut::Sustain) == 0 ? 0 : (q.lv(Cut::Sustain) == 1 ? 1 : (q.lv(Cut::Sustain) == 2 ? 3 : 99));
-            for (int k = 0; k < lanes; ++k) {
-                const float o = float(k) - float(lanes - 1) * 0.5f;
-                const V2 d = lanes == 5 ? rot(dirv, o * 0.085f) : dirv;
-                const V2 at = q.pos + d * 1.1f + perp(dirv) * (o * (lanes == 5 ? 0.22f : 0.42f));
-                if (Shot* x = shoot(i, 0, at, d * 36.0f, (lanes == 5 ? 0.85f : 1.0f) * boost, 0.30f, 0.66f, pierce)) x->side = dropping ? u8(2) : u8(0);
-            }
-            emit(Ev::Shoot, q.pos + dirv * 1.2f, dirv, float(lanes), 0, i, int(n16 & 15), 0);
-            if (const int dl = q.lv(Cut::Delay))
-                for (int k = 1; k <= dl; ++k) {
-                    const int back = int(float(k) * 0.5f / dBeat);
-                    if (back >= 96) break;
-                    const int at = (q.pastAt - back + 96 * 2) % 96;
-                    if (Shot* x = shoot(i, 4, q.past[at] + q.pastAim[at] * 0.8f, q.pastAim[at] * 32.0f, 0.5f * boost, 0.28f, 0.6f, pierce)) x->side = dropping ? u8(2) : u8(0);
-                }
+    // Everything the ship fires is on the song's grid. A thumb on the stick fires twice as often as the ship by itself.
+    const int sq = q.lv(Cut::Sequencer);
+    const int base = q.aimed ? kThumbSteps[sq] : kAutoSteps[sq];
+    q.steps = minv(base * (q.charge > 0 || dropping ? 2 : 1), 16);
+    const double from = beat - double(dBeat);
+    const i64 nA = i64(std::floor(beat * q.steps + 1e-9)), wasA = i64(std::floor(from * q.steps + 1e-9));
+    if (q.firing && useA && nA != wasA) {
+        const bool accent = nA % q.steps == 0;  // the one on the beat: heavier, wider, and through one more
+        const int h = q.lv(Cut::Harmony);
+        const int lanes = h == 0 ? 1 : (h == 1 ? 2 : (h == 2 ? 3 : 5));
+        const int pierce = (q.lv(Cut::Sustain) == 0 ? 0 : (q.lv(Cut::Sustain) == 1 ? 1 : (q.lv(Cut::Sustain) == 2 ? 3 : 99))) + (accent ? 1 : 0);
+        for (int k = 0; k < lanes; ++k) {
+            const float o = float(k) - float(lanes - 1) * 0.5f;
+            const V2 d = lanes == 5 ? rot(dirv, o * 0.085f) : dirv;
+            const V2 at = q.pos + d * 1.1f + perp(dirv) * (o * (lanes == 5 ? 0.22f : 0.42f));
+            if (Shot* x = shoot(i, 0, at, d * 36.0f, (lanes == 5 ? 0.85f : 1.0f) * boost * (accent ? 2.0f : 1.0f), accent ? 0.46f : 0.30f, 0.66f, pierce)) x->side = dropping ? u8(2) : u8(0), x->accent = accent;
         }
+        emit(Ev::Shoot, q.pos + dirv * 1.2f, dirv, float(lanes), accent ? 1.0f : 0.0f, i, int(n16 & 15), 0);
+        if (const int dl = q.lv(Cut::Delay))
+            for (int k = 1; k <= dl; ++k) {
+                const int back = int(float(k) * 0.5f / dBeat);
+                if (back >= 96) break;
+                const int at = (q.pastAt - back + 96 * 2) % 96;
+                if (Shot* x = shoot(i, 4, q.past[at] + q.pastAim[at] * 0.8f, q.pastAim[at] * 32.0f, 0.5f * boost, 0.28f, 0.6f, pierce)) x->side = dropping ? u8(2) : u8(0);
+            }
     }
-    const i64 n8 = i64(std::floor(beat * 2 * (q.charge > 0 ? 2 : 1) + 1e-9)), was8 = i64(std::floor((beat - double(dBeat)) * 2 * (q.charge > 0 ? 2 : 1) + 1e-9));
+    // The brush: every eighth under a thumb, every beat by itself.
+    const int stepsB = (q.aimed ? 2 : 1) * (q.charge > 0 || dropping ? 2 : 1);
+    const i64 n8 = i64(std::floor(beat * stepsB + 1e-9)), was8 = i64(std::floor(from * stepsB + 1e-9));
     if (q.firing && useB && n8 != was8) {
-        const float wide = 0.80f * (1 + 0.34f * float(q.lv(Cut::WideBrush)));
-        const float dmg = 2.5f * (1 + 0.42f * float(q.lv(Cut::HeavyInk))) * boost;
-        if (Shot* x = shoot(i, 1, q.pos + dirv * 1.2f, dirv * 25.0f, dmg, wide, 0.62f, 3)) x->side = dropping ? u8(2) : u8(1);
-        emit(Ev::Brush, q.pos + dirv * 1.2f, dirv, wide, 0, i, int(n8 & 7), 1);
+        const bool accent = n8 % stepsB == 0;
+        const float wide = 0.80f * (1 + 0.34f * float(q.lv(Cut::WideBrush))) * (accent ? 1.15f : 1.0f);
+        const float dmg = 2.5f * (1 + 0.42f * float(q.lv(Cut::HeavyInk))) * boost * (accent ? 1.4f : 1.0f);
+        if (Shot* x = shoot(i, 1, q.pos + dirv * 1.2f, dirv * 25.0f, dmg, wide, 0.62f, 3)) x->side = dropping ? u8(2) : u8(1), x->accent = accent;
+        emit(Ev::Brush, q.pos + dirv * 1.2f, dirv, wide, accent ? 1.0f : 0.0f, i, int(n8 & 7), 1);
     }
+    if (side == 1 && !dropping) q.steps = stepsB;
     if (!on16) return;
     const bool beatNow = (n16 & 3) == 0;
     const i64 nb = n16 >> 2;
@@ -823,7 +837,7 @@ void World::stepHazards() {
             if (const int sw = p[k].lv(Cut::Subwoofer); sw && p[k].side == q.side && len2(p[k].pos - q.pos) < 30) drag = minv(drag, sw == 1 ? 0.62f : (sw == 2 ? 0.44f : 0.28f));
         q.t += kDt * pace;
         q.life -= kDt * pace;
-        q.pos += q.vel * (kDt * pace * drag);
+        q.pos += q.vel * (kDt * pace * drag * surge);
         if (q.life <= 0 || len2(q.pos) > 28 * 28) {
             q.on = false;
             continue;
@@ -885,7 +899,7 @@ void World::stepHazards() {
     for (Ring& q : ring) {
         if (!q.on) continue;
         const bool live = active(q.side) || q.side == 2;
-        q.rad += q.speed * kDt * (live ? 1.0f : 0.25f);
+        q.rad += q.speed * kDt * (live ? 1.0f : 0.25f) * surge;
         if (q.rad > q.max) {
             q.on = false;
             continue;
@@ -944,6 +958,10 @@ void World::step(const In* in) {
     ++tick;
     beat += double(dBeat);
     if (phase == Phase::Over) return;
+    {
+        const float u = 1 - float(beat - std::floor(beat));
+        surge = 0.60f + 1.60f * u * u * u;
+    }
     alive[0] = alive[1] = 0;
     for (int i = 0; i < enemies; ++i)
         if (e[i].on) ++alive[e[i].side == 1 ? 1 : 0];

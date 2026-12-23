@@ -24,6 +24,8 @@ public:
     void mix(float* stereo, int frames) override { audio_.mix(stereo, frames); }
     void background(bool away) override;
     void latency(float s) override { latency_ = s, soundOn_ = true; }
+    void display(float s) override { display_ = s; }
+    float soundLoad() const override { return audio_.load(); }
     bool done() const override { return quit_; }
     int wantTier() override;
     void tooSlow() override;
@@ -127,6 +129,9 @@ private:
     double wall_ = 0;
     bool soundOn_ = false, rolling_ = false;
     float latency_ = 0.05f, speed_ = 1;
+    float display_ = 0;               // seconds a picture takes to the glass: it shows what will be heard then
+    int landed_ = 0;                  // of the crowd, this frame
+    bool inTheMix() const;            // a flip now: on the beat, as the ear and the eye had it when the thumb came down?
     MusicState m_;
     int lvl_ = 0;
 

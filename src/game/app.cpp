@@ -325,6 +325,11 @@ void App::frame() {
     pic_.d.clear();
     pic_.post = Post{};
     pic_.ground = Ground{};
+    if (windowed_) {
+        const float d = gpu::displayDelay();
+        content_->display(d > 0 ? d : 2.5f / maxv(env_.hz, 30.0f));
+        gpu::pictureOf(nowSeconds());
+    }
     content_->frame(dt, pic_);
     ++frame_;
     const bool want = args_.shot[0] && (frame_ == args_.frames || (args_.strip > 1 && (args_.frames - frame_) % args_.stripStep == 0 &&
@@ -339,6 +344,16 @@ void App::frame() {
         content_->resize(env_);
     }
     measure(t0, cpu0, 0);
+    if (windowed_) {
+        if (paceLast_ > 0 && t0 - paceLast_ > 1.6 / maxv(env_.hz, 30.0f)) ++paceLate_;
+        paceLast_ = t0, ++paceN_;
+        if (paceFrom_ <= 0) paceFrom_ = t0, paceN_ = paceLate_ = 0;
+        if (t0 - paceFrom_ > 20) {
+            RV_LOG("pace: %.1f of %.0f fps, %d late; tier %d; sound %.0f%% of its time, %d dropouts, %.0f ms to the ear, picture %.0f ms to the glass", paceN_ / (t0 - paceFrom_), double(env_.hz), paceLate_,
+                   render_.tier().level, double(content_->soundLoad()) * 100, sound_.late(), double(sound_.latency()) * 1000, double(gpu::displayDelay()) * 1000);
+            paceFrom_ = t0, paceN_ = paceLate_ = 0;
+        }
+    }
     if (args_.frames && frame_ >= args_.frames) running_ = false;
     if (content_->done()) running_ = false;
 }

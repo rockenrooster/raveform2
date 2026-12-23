@@ -280,6 +280,7 @@ void Eye::event(const sim::Event& e, const sim::World& w, DrawList& d, const Sid
             ring(e.pos, 1.5f, 0.25f, rgb(P.acc[2]) * 1.3f, e.side, 0.15f);
             break;
         case Ev::Toss: thump(d, e.pos, 3, -9); break;
+        case Ev::Land: thump(d, e.pos, 0.6f + 0.5f * e.v, -4.5f), ring(e.pos, 1.1f + e.v, 0.28f, rgb(P.acc[0]) * (sd ? 0.6f : 1.0f), e.side, 0.10f); break;
         case Ev::BossIn: shake = 0.8f; break;
         case Ev::BossPhase:
             shake = 1.4f, punch = 0.9f, split = 0.03f, flash = 0.35f;
@@ -361,7 +362,7 @@ void Eye::update(float dt) {
 void Eye::draw(const sim::World& w, DrawList& d, FrameU& f, const SideState& s, const MusicState& m, float ahead, float time, int who) {
     me = who;
     const SidePal* pal = f.side;
-    const float beatPh = float(fract(m.beats)), kickSq = 1 + 0.10f * m.kick;
+    const float beatPh = float(fract(m.beats)), kickSq = 1 + 0.16f * m.kick, pulse = std::exp(-beatPh * 5.5f);  // pulse: the beat itself
     const bool cutAll = s.wave || s.split;
     const float lead = ahead * sim::kDt;
     const sim::Player& P0 = w.p[who];
@@ -396,13 +397,16 @@ void Eye::draw(const sim::World& w, DrawList& d, FrameU& f, const SideState& s, 
         const SidePal& P = pal[sd == 1 ? 1 : (sd == 2 ? s.side : 0)];
         const bool here = sd == 2 || sd == s.side || s.split;
         const float up = 1 - sat(e.birth);                       // rising out of the groove
-        const V2 at = e.pos + e.vel * (lead * (here ? 1.0f : 0.25f));
+        const float leap = e.type == Foe::Tick || e.type == Foe::Kick || e.type == Foe::Clap || e.type == Foe::Note || e.type == Foe::Siren || e.type == Foe::Glitch ? 1.0f : w.surge;
+        const V2 at = e.pos + e.vel * (lead * leap * (here ? 1.0f : 0.25f));
         V3 heart = heartOf(P, (e.flags & sim::kRush) ? 1 + e.id % 3 : L.heart);  // the drop's crowd comes in every colour
         V3 shell = rgb(P.body[0]) * L.pale;
         if (sd == 1) shell = lerp(shell, heart, 0.12f);
         float yaw = angleOf(e.dir), y = L.y + e.y, sq = kickSq, sc = L.scale, glow = 1, white = sat(e.flash) * 0.6f;
         V4 rot = quatYaw(yaw);
         const V2 toMe = P0.pos - at;
+        // The needle has touched it: it swells and burns until the beat it fires on.
+        const float aim = e.fireAt >= 0 && sim::kFoe[int(e.type)].plays && !w.dropping ? sat(1 - float(e.fireAt - m.beats) * 1.4f) : 0.0f;
         switch (e.type) {
             case Foe::Tick: {
                 const float hop = beatPh < 0.5f ? std::sin(beatPh * kTau) : 0;
@@ -484,6 +488,7 @@ void Eye::draw(const sim::World& w, DrawList& d, FrameU& f, const SideState& s, 
                 break;
             default: break;
         }
+        glow += 2.6f * aim * aim, sc *= 1 + 0.16f * aim, white = maxv(white, 0.35f * aim * aim * aim);
         if (e.y > 0.05f) rot = quatMul(rot, quatAxis({0.7f, 0, 0.7f}, e.spin));  // tumbling
         y -= (1 - easeOutCubic(up)) * 1.6f;
         mesh(L.m, ground(at, y), rot, sc, sd, shell, heart, glow, white, sq, sat(up * 1.25f), here ? 0.0f : 0.55f);
@@ -610,9 +615,9 @@ void Eye::draw(const sim::World& w, DrawList& d, FrameU& f, const SideState& s, 
         const bool here = b.side == 2 || b.side == s.side || s.split;
         const SidePal& P = pal[b.side == 2 ? s.side : b.side];
         const float sideF = cutAll && b.side < 2 ? float(b.side) : 2.0f, k = here || cutAll ? 1.0f : 0.16f;
-        const V2 at = b.pos + b.vel * lead;
+        const V2 at = b.pos + b.vel * (lead * w.surge);
         const V3 c = rgb(P.danger) * (b.side == 1 ? 1.0f : 1.7f);
-        const float grow = minv(b.t * 7, 1.0f);
+        const float grow = minv(b.t * 7, 1.0f) * (1 + 0.32f * pulse);  // they swell on the beat, as they leap
         if (b.kind == 1) {
             const V2 n = norm(b.vel) * 0.62f;
             d.beams.add({v4(ground(at - n, 0.6f), 0.21f), v4(ground(at + n, 0.6f), 0.21f), v4(c * k, k), {kLethal, sideF, 0, 0}});
@@ -681,7 +686,8 @@ void Eye::draw(const sim::World& w, DrawList& d, FrameU& f, const SideState& s, 
         const bool boltish = q.kind == 0 || q.kind == 4;
         if (boltish) {
             const V3 c = q.kind == 4 ? rgb(pal[0].acc[0]) * 1.4f : rgb(pal[0].acc[3]) * 2.6f;
-            d.beams.add({v4(ground(at - n * 1.15f, 0.55f), 0.13f), v4(ground(at + n * 0.25f, 0.55f), 0.13f), v4(c, 1), {kBolt, q.side == 2 ? 2.0f : 0.0f, 0, 0}});
+            const float big = q.accent ? 1.9f : 0.92f;  // the shot on the beat is the big one
+            d.beams.add({v4(ground(at - n * (1.15f * (q.accent ? 1.5f : 0.85f)), 0.55f), 0.13f * big), v4(ground(at + n * 0.25f, 0.55f), 0.13f * big), v4(q.accent ? lerp(c, V3{3.2f, 3.2f, 3.2f}, 0.45f) : c, 1), {kBolt, q.side == 2 ? 2.0f : 0.0f, 0, 0}});
             if ((i & 1) == 0) light(at, 1.7f, rgb(pal[0].acc[3]) * 0.5f, 0);
             if ((i + int(time * 60)) % 3 == 0) ink(d, at, 0.55f, rgb(pal[0].acc[3]), 0.05f * d.rate);
         } else if (q.kind == 1) {  // a stroke of the brush, drying behind itself

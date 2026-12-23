@@ -413,9 +413,10 @@ void Game::uiPlay() {
     }
     const bool swap = save_.swap != 0;
     auto bx = [&](float fromRight) { return swap ? env_.left + fromRight : W - env_.right - fromRight; };
+    // Both buttons stand above and beside the place where the aiming thumb lands, a button's width clear of it, as in the first game.
     // FLIP: both sides of the record in one button. A ring closes on it every beat: press as they meet.
     {
-        const float x = bx(76 * dp), y = H - env_.bottom - 74 * dp, r = 43 * dp * (pressed_ == 1 ? 0.92f : 1.0f) * (1 + 0.035f * m_.kick);
+        const float x = bx(112 * dp), y = H - env_.bottom - 218 * dp, r = 40 * dp * (pressed_ == 1 ? 0.92f : 1.0f) * (1 + 0.035f * m_.kick);
         const float ph = float(fract(clock_));
         const bool ready = q.flipWait <= 0 && !w_->building;
         const SidePal* pal = recordLook(w_->setup.record).side;
@@ -433,15 +434,15 @@ void Game::uiPlay() {
     }
     // DROP: fills with the crowd's hype. (LISTEN gives it away.)
     {
-        const float x = bx(182 * dp), y = H - env_.bottom - 54 * dp, full = q.hype >= 1 && !w_->building && !w_->dropping ? 1.0f : 0.0f;
-        const float r = 33 * dp * (pressed_ == 2 ? 0.92f : 1.0f) * (1 + (full > 0 ? 0.10f : 0.02f) * m_.kick);
+        const float x = bx(206 * dp), y = H - env_.bottom - 156 * dp, full = q.hype >= 1 && !w_->building && !w_->dropping ? 1.0f : 0.0f;
+        const float r = (w_->dropping ? 26.0f : lerp(25.0f, 35.0f, dropGlow_)) * dp * (pressed_ == 2 ? 0.92f : 1.0f) * (1 + (full > 0 ? 0.10f : 0.02f) * m_.kick);  // small until it is ready
         dropGlow_ = damp(dropGlow_, full, 8, 0.016f);
         if (dropGlow_ > 0.02f) ui_.shadow(x, y, r * 2.3f, r * 2.3f, r * 1.15f, (18 + 14 * m_.kick) * dp, accent(2, 0.85f * dropGlow_));
         ui_.box(x, y, r * 2, r * 2, r, full > 0 ? accent(2) : paper(0.55f), ink(full > 0 ? 1.0f : 0.35f), 1.6f * dp);
         const float v = w_->dropping ? float(sat(float((w_->dropTo - w_->beat) / maxv(w_->dropTo - w_->dropFrom, 1.0)))) : q.hype;
         ui_.arc(x, y, r + 6 * dp, 0, 1, 4.5f * dp, ink(0.16f));
         if (v > 0.004f) ui_.arc(x, y, r + 6 * dp, 0, v, 4.5f * dp, full > 0 ? ink(1) : accent(glass_ ? 0 : 1), full > 0 ? 6 * dp : 0);
-        ui_.text("DROP", x, y, 9.5f * dp, kGroove, full > 0 ? (glass_ ? rgba(0xffffff) : rgba(0x07060f)) : ink(0.75f), {kMid, 0.03f});
+        ui_.text("DROP", x, y, lerp(7.4f, 10.0f, dropGlow_) * dp, kGroove, full > 0 ? (glass_ ? rgba(0xffffff) : rgba(0x07060f)) : ink(0.75f), {kMid, 0.03f});
         hot(2, x, y, r * 2.5f, r * 2.5f, true);
     }
     // Pause.

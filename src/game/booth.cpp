@@ -204,8 +204,7 @@ void Game::stepTogether(float dt, DrawList& d) {
                 in = hands();
             }
             if (in.flip) {  // judged by the finger, and seen at once
-                const float ph = float(fract(clock_));
-                in.mix = minv(ph, 1 - ph) / w_->dBeat * sim::kDt < sim::kMixWindow;
+                in.mix = inTheMix();
                 if (!flipAhead_ && !w_->building && mine().flipWait <= float(link_.ahead()) * w_->dBeat && !mine().down) {
                     flipAhead_ = true;
                     const int to = mine().side ^ 1;

@@ -47,6 +47,7 @@ void World::stepEnemies() {
         x.flash = maxv(0.0f, x.flash - 7 * kDt);
         if (x.birth > 0) {
             x.birth -= dBeat;
+            if (x.birth <= 0) emit(Ev::Land, x.pos, {}, d.r, 0, int(x.type), 0, x.side);
             continue;
         }
         x.age += db;
@@ -72,22 +73,26 @@ void World::stepEnemies() {
         }
         x.t += db;
 
-        // The needle: told a little ahead (so the note can sound on time), then played on the nearest sixteenth.
+        // The needle: what it touches answers together, on the beat. (From record 4 on also between two beats; a note of the tune sounds on its
+        // own sixteenth and fires with the others.) Told ahead, so that the sound is there on time and the eye sees it coming.
         const int sd = x.side == 2 ? q.side : x.side;
-        if (live && x.type != Foe::Drone) {
+        const double grid = setup.record < 3 ? 1.0 : 0.5;
+        if (live && x.type != Foe::Drone && x.playAt < 0 && x.fireAt < 0) {
             const float rel = wrapPi(angleOf(x.pos) - needle(sd)) * needleDir(sd);
-            if (x.playAt < 0 && rel > 0 && rel < turn * 0.45f * maxv(boss.on ? ab(boss.needleRate) : 1.0f, 0.4f)) {
-                double at = beat + double(rel / turn);
-                at = std::floor(at * 4 + 0.5) / 4;
-                if (at <= beat) at = beat + 1e-6;
-                x.playAt = at;
-                emit(Ev::Ahead, x.pos, {}, clampv(x.height, 0.0f, 1.0f), (x.flags & kMelody) ? 1.0f : 0.55f, int(x.type), (x.flags & kMelody) ? int(x.k) : 0, sd, at);
+            if (rel > 0 && rel < turn * 0.5f * maxv(boss.on ? ab(boss.needleRate) : 1.0f, 0.4f)) {
+                const double at = beat + double(rel / turn);
+                const bool tune = x.flags & kMelody;
+                x.fireAt = std::floor(at / grid + 0.999) * grid;
+                if (x.fireAt < beat + 0.4 * grid) x.fireAt += grid;
+                x.playAt = tune ? std::floor(at * 4 + 0.5) / 4 : x.fireAt;
+                if (x.playAt <= beat) x.playAt = beat + 1e-6;
+                emit(Ev::Ahead, x.pos, {}, clampv(x.height, 0.0f, 1.0f), tune ? 1.0f : 0.55f, int(x.type), tune ? int(x.k) : 0, sd, x.playAt);
             }
         }
-        bool play = false;
-        if (x.playAt >= 0 && beat >= x.playAt) play = true, x.playAt = -1;
-        if (play) x.flash = maxv(x.flash, 0.7f), emit(Ev::Play, x.pos, {}, x.height, d.r, int(x.type), 0, sd);
-        const bool shoots = play && live && d.plays && !dropping && !building && (dist > 3.2f || x.type == Foe::Sub);
+        if (x.playAt >= 0 && beat >= x.playAt) x.playAt = -1, x.flash = maxv(x.flash, 0.7f), emit(Ev::Play, x.pos, {}, x.height, d.r, int(x.type), 0, sd);
+        const bool play = x.fireAt >= 0 && beat >= x.fireAt;
+        if (play) x.fireAt = -1;
+        const bool shoots = play && live && d.plays && !dropping && !building && (dist > 3.2f || x.type == Foe::Sub) && hashf(u32(x.id) * 31u + u32(i64(beat * 2 + 0.5)) * 7u) < thin();
         const float bs = 7.2f;
 
         switch (x.type) {
@@ -272,7 +277,7 @@ void World::stepEnemies() {
                 x.spin += 3 * dt;
                 if (passed(beat, dBeat, 8, x.k > 0.5f ? 4 : 0)) {
                     x.side ^= 1;
-                    x.playAt = -1;
+                    x.playAt = x.fireAt = -1;
                     emit(Ev::Teleport, x.pos, {}, 2, 0, int(x.type), 0, x.side);
                 }
                 if (shoots) fan(x.pos, angleOf(to), 2, 0.4f, bs, sd);
@@ -294,7 +299,9 @@ void World::stepEnemies() {
             default: break;
         }
         if (!x.on) continue;
-        if (x.type != Foe::ArpBody && x.type != Foe::Loop) x.pos = inside(x.pos + x.vel * dt, x.type == Foe::Drone ? 27.0f : 25.2f);
+        // The crowd leaps on the beat with everything else. (What hops or charges has its own time.)
+        const float leap = x.type == Foe::Tick || x.type == Foe::Kick || x.type == Foe::Clap || x.type == Foe::Note || x.type == Foe::Siren || x.type == Foe::Glitch ? 1.0f : surge;
+        if (x.type != Foe::ArpBody && x.type != Foe::Loop) x.pos = inside(x.pos + x.vel * (dt * leap), x.type == Foe::Drone ? 27.0f : 25.2f);
         const float l = len(x.pos);
         if (l < kSpindle + d.r * 0.8f && x.type != Foe::Drone) x.pos = norm(x.pos, n) * (kSpindle + d.r * 0.8f);
 

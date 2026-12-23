@@ -23,7 +23,7 @@ void World::bossBegin() {
     boss.from = beat;
     boss.hp = boss.hpMax = kRecord[setup.record].bossHp * (setup.level == 0 ? 0.75f : (setup.level == 2 ? 1.25f : 1.0f)) * (players > 1 ? 1.5f : 1.0f) * (1 + 0.25f * float(setup.stage));
     boss.needleRate = 1;
-    dir.cellAt = beat + 36;
+    dir.cellAt = beat + 20;
     switch (boss.id) {
         case 0:                                    // SCRATCH: a mask and two hands
             boss.pos = {0, -19};

@@ -58,7 +58,7 @@ public:
     void build(double fromBeat, double dropBeat);   // the roll and the riser; the drop lands on dropBeat
     void dropEnds(double atBeat, int lv);
     void gun(bool on) { gun_.store(on, std::memory_order_relaxed); }
-    void gunRate(int sixteenths) { gunRate_.store(sixteenths, std::memory_order_relaxed); }  // steps between shots: 4 a beat = 1
+    void gunSteps(int aBeat) { gunSteps_.store(aBeat, std::memory_order_relaxed); }  // shots a beat: 1, 2, 4, 6, 8, 12, 16
     void needle(double beat, float height, float pan, float vel);  // an enemy's note as the needle crosses it; height 0..1
     void shot(int id, float gain, float pan = 0, float semis = 0, double beat = -1, bool dry = false);
     void tone(float height, float gain, float pan);  // a pluck in the song's key (pickups, counting up)
@@ -108,7 +108,7 @@ private:
         Chorus cho;
         bool used = false;
     };
-    struct Due { double beat; int track, step; bool four; };
+    struct Due { double beat; int track, step; bool four; float vel = 1; };
 
     static constexpr int kBuilders = 4;
     void block(St& out);
@@ -131,7 +131,7 @@ private:
     Queue<Cmd, 1024> cmds_;
     Queue<Cue, 1024> cues_;
     std::atomic<bool> gun_{false};
-    std::atomic<int> gunRate_{1};
+    std::atomic<int> gunSteps_{4};
     std::atomic<const Song*> shown_{nullptr};
     std::atomic<float> worst_{0}, load_{0};
 

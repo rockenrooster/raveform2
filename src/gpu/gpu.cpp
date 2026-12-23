@@ -75,6 +75,10 @@ VkFormat g_swapFormat = VK_FORMAT_R8G8B8A8_UNORM;
 VkColorSpaceKHR g_swapSpace = VK_COLOR_SPACE_SRGB_NONLINEAR_KHR;
 VkSurfaceTransformFlagBitsKHR g_transform = VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR;
 VkExtent2D g_swapExtent{};
+bool g_timed = false;          // the driver tells when a picture reached the glass
+u32 g_shown = 0;               // its number
+double g_madeAt[64] = {}, g_pictureOf = 0;
+float g_display = 0;
 std::vector<VkImageView>* g_swapViews = nullptr;
 std::vector<Fb>* g_swapFbs = nullptr;
 std::vector<VkSemaphore>* g_rendered = nullptr;
@@ -286,11 +290,17 @@ void createDevice(const Init& d) {
     want.samplerAnisotropy = have.samplerAnisotropy;
     want.fullDrawIndexUint32 = have.fullDrawIndexUint32;
     if (!have.shaderStorageImageExtendedFormats) RV_WARN("vulkan: no extended storage formats");
-    const char* ext[] = {VK_KHR_SWAPCHAIN_EXTENSION_NAME};
+    const char* ext[] = {VK_KHR_SWAPCHAIN_EXTENSION_NAME, VK_GOOGLE_DISPLAY_TIMING_EXTENSION_NAME};
+    u32 count = 0;
+    vkEnumerateDeviceExtensionProperties(g_phys, nullptr, &count, nullptr);
+    std::vector<VkExtensionProperties> all(count);
+    vkEnumerateDeviceExtensionProperties(g_phys, nullptr, &count, all.data());
+    g_timed = false;
+    for (const VkExtensionProperties& x : all) g_timed = g_timed || !std::strcmp(x.extensionName, ext[1]);
     VkDeviceCreateInfo c{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO};
     c.queueCreateInfoCount = 1;
     c.pQueueCreateInfos = &q;
-    c.enabledExtensionCount = d.window ? 1 : 0;
+    c.enabledExtensionCount = d.window ? (g_timed ? 2 : 1) : 0;
     c.ppEnabledExtensionNames = ext;
     c.pEnabledFeatures = &want;
     VK(vkCreateDevice(g_phys, &c, nullptr, &g_dev));
@@ -1161,7 +1171,22 @@ void endFrame(bool) {
         p.swapchainCount = 1;
         p.pSwapchains = &g_swap;
         p.pImageIndices = &g_imageIndex;
+        VkPresentTimeGOOGLE when{++g_shown, 0};
+        VkPresentTimesInfoGOOGLE times{VK_STRUCTURE_TYPE_PRESENT_TIMES_INFO_GOOGLE};
+        times.swapchainCount = 1, times.pTimes = &when;
+        g_madeAt[g_shown & 63] = g_pictureOf;
+        if (g_timed) p.pNext = &times;
         const VkResult r = vkQueuePresentKHR(g_queue, &p);
+        if (g_timed && r == VK_SUCCESS) {
+            VkPastPresentationTimingGOOGLE past[8];
+            u32 n = 8;
+            const VkResult got = vkGetPastPresentationTimingGOOGLE(g_dev, g_swap, &n, past);
+            for (u32 i = 0; (got == VK_SUCCESS || got == VK_INCOMPLETE) && i < n; ++i) {
+                if (g_shown - past[i].presentID >= 60 || g_madeAt[past[i].presentID & 63] <= 0) continue;
+                const float late = float(double(past[i].actualPresentTime) * 1e-9 - g_madeAt[past[i].presentID & 63]);
+                if (late > 0.004f && late < 0.25f) g_display = g_display > 0 ? g_display + (late - g_display) * 0.04f : late;
+            }
+        }
         if (r == VK_ERROR_OUT_OF_DATE_KHR) g_swapStale = true;
         else if (r == VK_SUBOPTIMAL_KHR) {  // Android says so whenever the transform differs from ours: only a real change counts
             VkSurfaceCapabilitiesKHR cap;
@@ -1175,6 +1200,9 @@ void endFrame(bool) {
     g_inFrame = false;
     g_frame = (g_frame + 1) % kFrames;
 }
+
+void pictureOf(double when) { g_pictureOf = when; }
+float displayDelay() { return g_display; }
 
 bool capture(u8* rgba) {
     if (g_captureFrame < 0) return false;

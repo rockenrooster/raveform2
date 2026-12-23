@@ -41,6 +41,8 @@ public:
     virtual void mix(float* stereo, int frames) = 0;  // the audio thread
     virtual void background(bool away) = 0;
     virtual void latency(float seconds) = 0;          // from mix() to the ear
+    virtual void display(float) {}                    // from frame() to the glass
+    virtual float soundLoad() const { return 0; }     // what share of its time the sound needs
     virtual bool done() const = 0;                    // it wants to close
     virtual int wantTier() = 0;                       // a tier to change to, or -1
     virtual void report() {}                          // measurements: a line about the sound

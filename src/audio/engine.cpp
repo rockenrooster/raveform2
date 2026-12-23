@@ -329,7 +329,7 @@ void Engine::sixteenth(i64 n) {
 
     const float sw = (n & 1) ? song_->swing * 0.25f : 0;
     const bool gunOn = gun_.load(std::memory_order_relaxed);
-    const int rate = maxv(1, gunRate_.load(std::memory_order_relaxed));
+    const int shots = clampv(gunSteps_.load(std::memory_order_relaxed), 1, 16);
     for (int i = 0; i < int(parts_.size()); ++i) {
         Track& t = parts_[size_t(i)];
         const Part& p = *t.p;
@@ -340,12 +340,14 @@ void Engine::sixteenth(i64 n) {
         const int k = int(((n % i64(at.size())) + i64(at.size())) % i64(at.size()));
         if (p.role == Role::Gun) {  // the ship's own instrument: it sounds while the trigger is held
             if (!gunOn || (lv_ == 4 ? !p.drop : p.side != side_)) continue;
-            if (n % rate) continue;
             const int m = int(st.size());
             if (!m) continue;
-            const Step& s = st[size_t(gunStep_ % m)];
-            ++gunStep_;
-            if (dues_ < 256) due_[dues_++] = {b + double(sw), i, int(&s - st.data()), four};
+            // Every shot is the next note of its line, on the step the ship fires on; the one on the beat is the loud one.
+            for (i64 k2 = i64(std::ceil(b * shots - 1e-6)); double(k2) < (b + 0.25) * shots - 1e-6; ++k2) {
+                const int next = gunStep_++ % m;
+                const float loud = k2 % shots == 0 ? 1.25f : (shots > 4 ? 0.62f : 0.80f);
+                if (dues_ < 256) due_[dues_++] = {double(k2) / shots + (shots == 4 ? double(sw) : 0.0), i, next, four, loud};
+            }
             continue;
         }
         const int si = at[size_t(k)];
@@ -473,7 +475,9 @@ void Engine::block(St& out) {
                 if (d.track <= -2) swarm(float(-2 - d.track), float(d.step / 256) * 0.01f, float(d.step % 256) / 127.5f - 1), tell(Role::Needle, side_, -2 - d.track, 1, 0.2f, d.beat);
                 else {
                     const Track& t = parts_[size_t(d.track)];
-                    playStep(d.track, (d.four ? t.steps4 : t.steps)[size_t(d.step)], d.beat, d.four, 0);
+                    Step st = (d.four ? t.steps4 : t.steps)[size_t(d.step)];
+                    st.vel *= d.vel;
+                    playStep(d.track, st, d.beat, d.four, 0);
                 }
             } else {
                 ++i;

@@ -44,6 +44,8 @@ private:
     bool running_ = true, away_ = false, windowed_ = true;
     int code_ = 0, frame_ = 0;
     double last_ = 0, begun_ = 0;
+    double paceFrom_ = 0, paceLast_ = 0;  // a line in the log every twenty seconds: how a release does on a phone nobody measures
+    int paceN_ = 0, paceLate_ = 0;
     float winScaleX_ = 1, winScaleY_ = 1;
     std::vector<u8> px_;
     // Measurements.

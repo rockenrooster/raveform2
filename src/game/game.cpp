@@ -407,6 +407,7 @@ sim::In Game::hands() {
         in.aim = norm(V2{mouse_.x - scr.x, (mouse_.y - scr.y) * 1.45f});
     }
     in.flip = flip_, in.drop = drop_, in.pick = i8(pick_);
+    if (in.flip) in.mix = inTheMix();
     flip_ = drop_ = false;
     pick_ = -1;
     return in;
@@ -668,6 +669,7 @@ void Game::event(const sim::Event& e) {
             sfx(S::Deny, 0.22f);
             if (flipAhead_) flipAhead_ = false, eye_.turn(e.pos, mine().side), eye_.told = false, audio_.side(mine().side);  // too early after all
             break;
+        case Ev::Land: ++landed_; break;
         case Ev::Toss: sfx(S::Toss, minv(0.14f + 0.03f * e.v, 0.4f)); break;
         case Ev::Hurt:
             sfx(S::Hurt, 0.95f);
@@ -746,13 +748,20 @@ void Game::event(const sim::Event& e) {
 
 // ---- The clock, the steps -----------------------------------------------------------------------------------------------------------------------------
 
+bool Game::inTheMix() const {
+    // The world is a picture's way ahead of the ear, and a touch takes its time to arrive: the thumb came down on an earlier beat than clock_ says.
+    const double felt = clock_ - double((display_ + (display_ > 0 ? 0.012f : 0.0f)) * m_.bpm / 60);
+    const float ph = float(fract(felt));
+    return minv(ph, 1 - ph) / maxv(w_->dBeat, 1e-6f) * sim::kDt < sim::kMixWindow;
+}
+
 void Game::hear(float dt) {
     const double now = nowSeconds();
     const float bps = m_.bpm / 60;
     if (soundOn_ && !args_.fixed) {
         const S::Heard h = audio_.heard(now, latency_ + float(save_.delay) * 0.001f);
         clock_ += double(dt * bps * h.speed);
-        const double off = h.beat - clock_;
+        const double off = h.beat + double(display_ * bps * h.speed) - clock_;  // (this picture will be seen a little later: it belongs to what is heard then)
         if (h.playing && rewind_ <= 0) clock_ += std::fabs(off) > 0.6 ? off : off * double(minv(dt * 5, 1.0f));  // the ear is right; the eye follows gently
     } else {
         // No sound card (pictures, tests): the band plays into nothing, exactly in step.
@@ -803,7 +812,7 @@ void Game::hear(float dt) {
             m_.cues[m_.cueCount++] = {u8(c.role == S::Role::Lead ? 0 : (c.role == S::Role::Chord ? 1 : 3)), c.side, c.pitch, v, c.len};
     }
     float wave[256], spec[64], loud;
-    audio_.look(latency_ + float(save_.delay) * 0.001f, wave, spec, loud);
+    audio_.look(maxv(latency_ + float(save_.delay) * 0.001f - display_, 0.0f), wave, spec, loud);
     for (int i = 0; i < 256; ++i) m_.wave[i] = damp(m_.wave[i], clampv(wave[i] * 1.6f, -1.0f, 1.0f), 30, dt);
     for (int i = 0; i < 64; ++i) m_.spec[i] = spec[i] > m_.spec[i] ? damp(m_.spec[i], spec[i], 40, dt) : damp(m_.spec[i], spec[i], 7, dt);
     m_.level = damp(m_.level, sat(loud * 3.6f), 8, dt);
@@ -943,6 +952,7 @@ void Game::frame(float dt, Picture& p) {
     boothPump(dt);
     hear(dt);
     killsNow_ = 0, killHeat_ = damp(killHeat_, 0, 3, dt);
+    if (landed_) audio_.shot(S::Thud, minv(0.07f + 0.02f * float(landed_), 0.24f), 0, -3), landed_ = 0;  // a group lands together, on the beat
     if (screen_ == Screen::Crate) {  // the record in the middle is the one that plays
         const int mid = clampv(int(std::floor(crate_ + 0.5f)), 0, 9);
         if (mid != crateMid_) crateMid_ = mid, audio_.shot(S::Wood, 0.16f, 0, float(mid) - 3), audio_.shot(S::NeedleLift, 0.10f), save_.haptics ? platform::haptic(0) : void();
@@ -971,7 +981,7 @@ void Game::frame(float dt, Picture& p) {
     }
     const sim::Player& me = mine();
     audio_.gun(screen_ == Screen::Play && me.firing && !me.down && rewind_ <= 0);
-    audio_.gunRate(me.side == 1 && !w_->dropping ? 2 : 1);
+    audio_.gunSteps(me.steps);
 
     const sim::Player truly = mine();
     if (two_ && screen_ == Screen::Play && !truly.down) ahead(mine());
@@ -991,13 +1001,18 @@ void Game::frame(float dt, Picture& p) {
         eye_.shake = maxv(eye_.shake, 0.6f);
     }
     stage_.quality = eye_.quality;
-    stage_.needleOther = w_->needle(eye_.side.side ^ 1);
+    // It goes round in sixteenths, like the head of a sequencer: a quick step, a rest.
+    auto needleNow = [&](int side) {
+        const double b = w_->beat + (runs && rewind_ <= 0 ? clampv(clock_ - w_->beat, 0.0, 2.0 * double(w_->dBeat)) : 0.0), st = std::floor(b * 4);
+        return w_->needleAt(side, (st + double(easeOutCubic(minv(float(b * 4 - st) * 1.7f, 1.0f)))) / 4);
+    };
+    stage_.needleOther = needleNow(eye_.side.side ^ 1);
     stage_.needleGlow = damp(stage_.needleGlow, stage_.armUp > 0.02f ? 0.0f : (w_->building ? 0.2f : (w_->phase == Phase::LeadIn ? 0.6f : 1.0f)), 4, dt);
     stage_.update(dt, m_, me.hype, w_->dropping ? 1.0f : 0.0f, build);
     const float lead = float(clampv((clock_ - w_->beat) / double(maxv(w_->dBeat, 1e-6f)), 0.0, 2.0)) * (runs && rewind_ <= 0 ? 1.0f : 0.0f);
     const int nside = eye_.side.side;
     const M4 vp = p.f.vp, inv = p.f.invVp;
-    stage_.draw(p.f, p.d, m_, view_, eye_.side, w_->needle(nside) + float(lead * w_->dBeat) * kTau / 8 * w_->needleDir(nside), w_->needleDir(nside), time_);
+    stage_.draw(p.f, p.d, m_, view_, eye_.side, needleNow(nside), w_->needleDir(nside), time_);
     p.f.vp = vp, p.f.invVp = inv;
     p.f.label.y = skyLift_;
     p.f.label.z = w_->needle(nside ^ 1);  // the other side's own needle

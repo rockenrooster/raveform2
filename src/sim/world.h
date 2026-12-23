@@ -29,7 +29,8 @@ struct Enemy {
     float birth = 0;         // beats until it is up (it rises out of the groove)
     float flash = 0;
     float spin = 0;
-    double playAt = -1;      // the needle reaches it on this beat (a sixteenth)
+    double playAt = -1;      // it sounds on this beat, the one after the needle has touched it (a note of the tune: on its own sixteenth)
+    double fireAt = -1;      // and fires on this one: always a beat, from record 4 on also between two
     float height = 0.5f;     // its note
     i16 link = -1;           // who it follows or is tied to
     u16 id = 0;
@@ -44,6 +45,7 @@ struct Shot {                // ours
     u8 owner = 0;
     V2 pos, vel;
     float r = 0.3f, dmg = 1, life = 1;
+    bool accent = false;     // the one on the beat
     int pierce = 0;
     u16 last[3] = {};        // whom it has hit
     float t = 0;
@@ -111,13 +113,14 @@ struct Player {
     V2 pastAim[96];
     int pastAt = 0;
     int lv(Cut c) const { return cut[int(c)]; }
+    int steps = 2;           // shots a beat just now (the band plays the same ones)
     int mult() const { return 1 + int(hype * 9.0001f); }
 };
 
 enum class Ev : u8 {
     Shoot, Brush, Hit, Kill, Pop, Bullet, Play, Ahead, Spawn, Flip, Mix, FlipDeny, Hurt, Shielded, Down, RewindUse, Cell, HypeFull, BuildStart, DropStart, DropEnd, Blast,
     BlastWarn, Beam, BeamWarn, Ring, Laser, Zap, Toss, Dash, Teleport, Phase, Cue, Pickup, BossIn, BossPart, BossPhase, BossHurt, BossDead, Clear, Choice, Taken, Slam, Mute, SideFlood, Shard,
-    Over, Revive, Together, Count
+    Over, Revive, Together, Land, Count
 };
 enum class Why : u8 { Body, Bullet, Beam, Blast, Ring, Boss, Flood, Count };  // what hurt a player
 struct Event {
@@ -185,6 +188,10 @@ struct Setup {
     int stage = 0;                 // afterhours: how many before this one
 };
 
+// Shots a beat of the first weapon by the SEQUENCER's level: a thumb on the stick, and the ship aiming for itself (half of it, as in the
+// first game: the owner's rule). All on the song's grid: sixteenths, triplets, thirty-seconds.
+constexpr int kThumbSteps[4] = {4, 6, 8, 12}, kAutoSteps[4] = {2, 4, 6, 8};
+
 constexpr int kMaxEnemies = 360, kMaxShots = 512, kMaxBullets = 720, kMaxBeams = 40, kMaxBlasts = 48, kMaxRings = 24;
 
 struct World {
@@ -194,6 +201,7 @@ struct World {
     i64 tick = 0;
     double beat = 0, start = 0;    // the song's; where the phase began
     float dBeat = 0;               // beats a step
+    float surge = 1;               // how fast what comes at us moves just now: it leaps on the beat and glides until the next (1 over a beat)
     Phase phase = Phase::LeadIn;
     double phaseEnd = 0;
     Player p[kPlayers];
@@ -254,6 +262,7 @@ struct World {
     const Player& closest(V2 at, int side) const;
     bool seen(int side) const;                 // someone is on this side
     float hard() const;                        // how the difficulty scales harm
+    float thin() const;                        // what share of the bullets a pattern asks for really flies
     float hpScale() const;
     V2 inside(V2 q, float r = 25.0f) const;
 

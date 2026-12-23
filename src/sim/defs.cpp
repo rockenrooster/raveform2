@@ -55,16 +55,16 @@ const CutDef kCut[kCuts] = {
 };
 
 const RecordDef kRecord[kRecords] = {
-    {"SCRATCH", 640, {Foe::Tick, Foe::Note, Foe::Kick, Foe::Hat}, 4, 11, 0.85f},
-    {"SUBWOOFER", 700, {Foe::Tick, Foe::Note, Foe::Snare, Foe::Wobble, Foe::Hat}, 5, 14, 0.90f},
-    {"LEVIATHAN", 980, {Foe::Wobble, Foe::Echo, Foe::Note, Foe::Tick, Foe::Chord}, 5, 16, 0.92f},
-    {"METRONOME", 620, {Foe::Tick, Foe::Kick, Foe::Loop, Foe::Siren, Foe::Note, Foe::Snare}, 6, 18, 0.95f},
-    {"MIRRORBALL", 1450, {Foe::Hat, Foe::Clap, Foe::Note, Foe::Stereo, Foe::Tick, Foe::Echo}, 6, 19, 1.00f},
-    {"KING SOUND", 1700, {Foe::Tick, Foe::Sub, Foe::Glitch, Foe::Note, Foe::Wobble, Foe::Kick}, 6, 20, 1.02f},
-    {"JACKPOT", 2500, {Foe::ArpHead, Foe::Peak, Foe::Tick, Foe::Note, Foe::Glitch, Foe::Loop}, 6, 25, 1.06f},
-    {"LASER HARP", 2500, {Foe::Drone, Foe::Phaser, Foe::Hat, Foe::Note, Foe::Chord, Foe::Echo}, 6, 30, 1.10f},
-    {"THE CHOIR", 2050, {Foe::Mute, Foe::Stereo, Foe::Note, Foe::Siren, Foe::Phaser, Foe::Tick, Foe::ArpHead}, 7, 33, 1.12f},
-    {"SILENCE", 3500, {Foe::Tick, Foe::Kick, Foe::Glitch, Foe::Sub, Foe::Drone, Foe::Mute, Foe::ArpHead, Foe::Clap}, 8, 37, 1.18f},
+    {"SCRATCH", 330, {Foe::Tick, Foe::Note, Foe::Kick, Foe::Hat}, 4, 11, 0.85f},
+    {"SUBWOOFER", 210, {Foe::Tick, Foe::Note, Foe::Snare, Foe::Wobble, Foe::Hat}, 5, 14, 0.90f},
+    {"LEVIATHAN", 300, {Foe::Wobble, Foe::Echo, Foe::Note, Foe::Tick, Foe::Chord}, 5, 16, 0.92f},
+    {"METRONOME", 170, {Foe::Tick, Foe::Kick, Foe::Loop, Foe::Siren, Foe::Note, Foe::Snare}, 6, 18, 0.95f},
+    {"MIRRORBALL", 520, {Foe::Hat, Foe::Clap, Foe::Note, Foe::Stereo, Foe::Tick, Foe::Echo}, 6, 19, 1.00f},
+    {"KING SOUND", 620, {Foe::Tick, Foe::Sub, Foe::Glitch, Foe::Note, Foe::Wobble, Foe::Kick}, 6, 20, 1.02f},
+    {"JACKPOT", 1150, {Foe::ArpHead, Foe::Peak, Foe::Tick, Foe::Note, Foe::Glitch, Foe::Loop}, 6, 25, 1.06f},
+    {"LASER HARP", 900, {Foe::Drone, Foe::Phaser, Foe::Hat, Foe::Note, Foe::Chord, Foe::Echo}, 6, 30, 1.10f},
+    {"THE CHOIR", 480, {Foe::Mute, Foe::Stereo, Foe::Note, Foe::Siren, Foe::Phaser, Foe::Tick, Foe::ArpHead}, 7, 33, 1.12f},
+    {"SILENCE", 1600, {Foe::Tick, Foe::Kick, Foe::Glitch, Foe::Sub, Foe::Drone, Foe::Mute, Foe::ArpHead, Foe::Clap}, 8, 37, 1.18f},
 };
 
 }  // namespace rv::sim
