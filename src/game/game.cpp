@@ -90,13 +90,14 @@ void Game::giveCuts(const char* list) {
 void Game::fastForward(double to, const char* phase) {
     struct Named { const char* n; Phase p; };
     static const Named kNamed[] = {{"part1", Phase::Part1}, {"pick1", Phase::Pick1}, {"part2", Phase::Part2}, {"pick2", Phase::Pick2}, {"bossin", Phase::BossIn}, {"boss", Phase::Boss}, {"runout", Phase::RunOut}};
-    const bool drop = !std::strcmp(phase, "drop");
+    const bool drop = !std::strcmp(phase, "drop"), dies = !std::strcmp(phase, "bossdead");
     Phase want = Phase::Over;
     for (const Named& n : kNamed)
         if (!std::strcmp(phase, n.n)) want = n.p;
     double from = -1;
     for (int guard = 0; guard < 120 * 60 * 12 && !w_->over; ++guard) {
-        const bool there = drop ? w_->dropping : (want == Phase::Over || w_->phase == want);
+        if (dies && w_->phase == Phase::Boss && !w_->boss.dead) w_->boss.hp = minv(w_->boss.hp, 20.0f);
+        const bool there = dies ? w_->boss.dead : drop ? w_->dropping : (want == Phase::Over || w_->phase == want);
         if (there && from < 0) from = phase[0] ? w_->beat : 0;
         if (from >= 0 && w_->beat >= from + to) break;
         sim::In in[2];
@@ -696,6 +697,7 @@ void Game::event(const sim::Event& e) {
         case Ev::BossDead:
             sfx(S::Impact, 1.0f), sfx(S::Boom, 0.9f, -3);
             audio_.shot(S::Roar, 0.8f), buzz(4);
+            if (!behind) say(sim::kRecord[w_->setup.record].boss, "HEADLINER SILENCED", 3.0f, true);
             break;
         case Ev::Phase: if (!behind) levelFor(Phase(e.a)); break;
         case Ev::RewindUse: {
@@ -1026,6 +1028,12 @@ void Game::frame(float dt, Picture& p) {
     o.fade = sat(fade_);
     if (build > 0.8f) o.fade = maxv(o.fade, (build - 0.8f) * 1.4f);
 
+    if (screen_ == Screen::Play && w_->phase == Phase::RunOut && int(std::floor(clock_)) != partyBeat_) {
+        partyBeat_ = int(std::floor(clock_));
+        const float side = rng_.f(-0.7f, 0.7f);
+        audio_.shot(S::Whistle, 0.10f, side, rng_.f(-3, 4)), audio_.shot(S::PopBig, 0.30f, side, -7);
+        if (partyBeat_ % 4 == 0) audio_.shot(S::CheerL, 0.35f, -side);
+    }
     // What the hands feel: the kick, faintly, while the beat is dropped.
     if (w_->dropping && screen_ == Screen::Play && save_.haptics && int(std::floor(clock_)) != hapticBeat_) hapticBeat_ = int(std::floor(clock_)), platform::haptic(1);
 

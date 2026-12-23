@@ -36,6 +36,7 @@ void Eye::reset() {
     for (Fx& f : fx_) f = Fx{};
     side = SideState{};
     shake = punch = split = flash = hurt = splitIn = 0;
+    finale_ = false;
     for (V4& s : shock) s = V4{};
 }
 
@@ -68,6 +69,38 @@ void Eye::push(DrawList& d, V2 at, float r, float k) { d.push.add({{at.x, at.y, 
 void Eye::thump(DrawList& d, V2 at, float r, float v) { d.ripple.add({{at.x, at.y, r, r}, {1, 0, kBlob, 0}, {0, v, 0, 0}}); }
 
 // ---- What happened -------------------------------------------------------------------------------------------------------------------
+
+void Eye::cannons(DrawList& d, const SidePal* pal, int each) {
+    for (int i = 0; i < 12; ++i) {
+        const V2 r = ddir(kTau * float(i) / 12) * 26.0f;
+        Burst u{};
+        u.pos = {r.x, 0.5f, r.y, 0.4f}, u.vel = {-r.x * 0.03f, 1, -r.y * 0.03f, 0.35f}, u.speed = {13, 24, 2.5f, 6}, u.look = {0.13f, kConfetti, 6, 2};
+        u.n[1] = u32(float(each) * quality), u.n[3] = rng_.next();
+        u.col[0] = packRgba8(rgb(pal[0].acc[i % 3]), 0.16f), u.col[1] = packRgba8(rgb(pal[1].acc[(i + 1) % 3]), 0.16f);
+        d.bursts.add(u);
+    }
+}
+
+// Over the heads of the crowd: a ball of light on side A, a cloud of coloured powder on side B.
+void Eye::firework(DrawList& d, const SidePal* pal) {
+    const int sd = side.side, i = rng_.i(3);
+    const float a = -kPi / 2 + rng_.f(-1.25f, 1.25f);
+    const V2 at = ddir(a) * rng_.f(29, 39);
+    const V3 up{at.x, rng_.f(9, 17), at.y}, c = rgb(pal[sd].acc[i]), c2 = rgb(pal[sd].acc[(i + 1) % 3]);
+    if (sd) {  // powder: three clouds that swell and drift, and what falls out of them
+        for (int k = 0; k < 3; ++k) {
+            const V3 o{rng_.f(-3.5f, 3.5f), rng_.f(-2, 2.5f), rng_.f(-2, 2)};
+            glow(up + o, rng_.f(5.5f, 8.0f), rng_.f(1.0f, 1.6f), k == 1 ? c2 : c, 3);
+        }
+        sparks(d, up, 700, 13, c, c2, 2, kConfetti, 0.34f, 2.6f, 3);
+        sparks(d, up, 260, 8, c2, c, 2, kDrop, 0.22f, 1.6f, 3);
+    } else {
+        sparks(d, up, 900, 17, c, {1, 1, 1}, 2, kSpark, 0.15f, 1.7f, 3);
+        sparks(d, up, 260, 8, c2, c, 2, kEmber, 0.24f, 2.4f, 3);
+        glow(up, 9.0f, 0.45f, lerp(c, {1, 1, 1}, 0.35f) * 2.2f, 2);
+        d.light.add({{at.x * 0.72f, at.y * 0.72f, 12, 12}, {1, 0, kLight, 0}, v4(c * 1.6f, 0)});
+    }
+}
 
 void Eye::turn(V2 centre, int to) {
     side.wave = true, side.centre = centre, side.radius = 0.2f, side.side = to, side.glow = 1;
@@ -170,14 +203,7 @@ void Eye::event(const sim::Event& e, const sim::World& w, DrawList& d, const Sid
             push(d, e.pos, 30, 60);
             thump(d, e.pos, 5, -34);
             for (int i = 0; i < 3; ++i) sparks(d, ground(e.pos, 0.6f), 1400, 34, rgb(pal[0].acc[i]), white, 2, kSpark, 0.055f, 1.3f);
-            for (int i = 0; i < 12; ++i) {  // cannons round the rim
-                const V2 r = ddir(kTau * float(i) / 12) * 26.0f;
-                Burst u{};
-                u.pos = {r.x, 0.5f, r.y, 0.4f}, u.vel = {-r.x * 0.03f, 1, -r.y * 0.03f, 0.35f}, u.speed = {13, 24, 2.5f, 6}, u.look = {0.13f, kConfetti, 6, 2};
-                u.n[1] = u32(230 * quality), u.n[3] = rng_.next();
-                u.col[0] = packRgba8(rgb(pal[0].acc[i % 3]), 0.16f), u.col[1] = packRgba8(rgb(pal[1].acc[(i + 1) % 3]), 0.16f);
-                d.bursts.add(u);
-            }
+            cannons(d, pal, 230);
             break;
         }
         case Ev::DropEnd:
@@ -189,6 +215,18 @@ void Eye::event(const sim::Event& e, const sim::World& w, DrawList& d, const Sid
             break;
         case Ev::Blast: {
             const bool ours = e.w > 0.5f;
+            if (e.a == 5 && !finale_) {  // the headliner goes
+                finale_ = true;
+                flash = 1.1f, shake = 2.6f, punch = 1.6f, split = 0.06f;
+                shock[0] = {e.pos.x, e.pos.y, 0.5f, 3.6f}, shock[1] = {e.pos.x, e.pos.y, -5, 2.6f}, shock[2] = {e.pos.x, e.pos.y, -11, 1.8f};
+                for (int i = 0; i < 3; ++i) {
+                    sparks(d, ground(e.pos, 2.5f), 2200, 38, rgb(pal[side.side].acc[i]), white, 2, sd ? kDrop : kSpark, 0.065f, 1.8f, 3);
+                    ring(e.pos, 14.0f + 8.0f * float(i), 0.7f + 0.25f * float(i), lerp(rgb(pal[side.side].acc[i]), white, 0.3f) * (side.side ? 1.0f : 2.0f), 2, 0.05f);
+                }
+                ink(d, e.pos, 9, rgb(pal[side.side].acc[0]), 1.4f);
+                push(d, e.pos, 32, 70), thump(d, e.pos, 7, -36);
+                cannons(d, pal, 380);
+            }
             const V3 c = ours ? (e.a == 2 || e.a == 3 ? rgb(pal[1].acc[1]) : (e.a >= 4 ? rgb(P.acc[rng_.i(3)]) : own)) : danger;
             sparks(d, ground(e.pos, 0.4f), int(70 * e.v), 5 + 4 * e.v, c, white, e.side, (e.a == 2 || e.a == 3) ? kDrop : kSpark, 0.055f, 0.8f);
             ink(d, e.pos, e.v * 1.25f, c, e.a == 3 ? 2.0f : 1.0f);
@@ -327,6 +365,13 @@ void Eye::draw(const sim::World& w, DrawList& d, FrameU& f, const SideState& s, 
         d.mesh.add({md, u8(pass), I});
     };
     auto light = [&](V2 p, float r, V3 c, float shade) { d.light.add({{p.x, p.y, r, r}, {1, 0, kLight, 0}, v4(c, shade)}); };
+
+    if (finale_ && w.phase != sim::Phase::Boss && w.phase != sim::Phase::RunOut && w.phase != sim::Phase::Over) finale_ = false;
+    if (const int b = int(std::floor(m.beats * 2)); finale_ && b != partyBeat_) {
+        partyBeat_ = b;
+        firework(d, pal);
+        if ((b & 1) == 0) firework(d, pal);
+    }
 
     // ---- Enemies ----
     for (int i = 0; i < w.enemies; ++i) {
@@ -500,7 +545,7 @@ void Eye::draw(const sim::World& w, DrawList& d, FrameU& f, const SideState& s, 
                     break;
                 case 4: {
                     const V4 roll = quatMul(quatYaw(q.ang), quatAxis({0, 0, 1}, -q.k));
-                    shell = {0.92f, 0.93f, 0.98f};
+                    shell = s.side ? V3{0.34f, 0.30f, 0.42f} : V3{0.92f, 0.93f, 0.98f};
                     mesh(Mdl::MirrorBall, at, roll, 1.05f, 2, shell, heart, 0.4f, white, 1, 1, 0);
                     for (int k = 0; k < 18; ++k) {  // its light on the floor and in the air
                         const float a = float(k) * 2.399f + B.ang * (k & 1 ? 1.0f : -0.7f), r2 = 4 + 17 * hashf(u32(k * 7 + 1));
@@ -520,12 +565,12 @@ void Eye::draw(const sim::World& w, DrawList& d, FrameU& f, const SideState& s, 
                     else put(Mdl::Reel, at, quatMul(quatYaw(kPi / 2), quatAxis({0, 0, 1}, q.ang)), 1.05f, 1.5f);
                     break;
                 case 7: {
-                    put(Mdl::HarpFrame, at, yaw, 0.95f, 1 + 2 * q.k);
+                    put(Mdl::HarpFrame, at, yaw, 1.45f, 1 + 2 * q.k);
                     const V2 sdv = perp(ddir(q.ang));
                     for (int k = 0; k < 9; ++k) {
-                        const V2 b = q.pos + sdv * (-2.3f + 0.55f * float(k));
+                        const V2 b = q.pos + sdv * (1.52f * (-2.3f + 0.55f * float(k)));
                         const float sh = 0.06f * q.k * std::sin(time * 90 + float(k) * 2);
-                        d.beams.add({v4(ground(b, 0.6f), 0.03f), v4(ground(b + ddir(q.ang) * sh, 6.2f - 0.12f * float(k)), 0.03f), v4(rgb(Q.acc[k % 3]) * (1.0f + 3 * q.k), 0.8f), {kLaser, float(sd), 0, 0}});
+                        d.beams.add({v4(ground(b, 0.9f), sd ? 0.07f : 0.04f), v4(ground(b + ddir(q.ang) * sh, 9.4f - 0.18f * float(k)), sd ? 0.07f : 0.04f), v4(rgb(Q.acc[k % 3]) * (1.0f + 3 * q.k), 0.95f), {kLaser, float(sd), 0, 0}});
                     }
                     break;
                 }
@@ -728,8 +773,9 @@ void Eye::draw(const sim::World& w, DrawList& d, FrameU& f, const SideState& s, 
         const float u = q.t / q.dur, k = 1 - u;
         if (q.kind == 0) d.floor.add({v4(q.pos, q.size * (0.25f + 0.75f * easeOutCubic(u))), v4(q.col * k, k), {kFloorRing, 0, q.k * (0.4f + k), float(q.side)}});
         else if (q.kind == 1) {
-            d.sprites.add({v4(q.pos, q.size * (0.7f + 0.5f * u)), v4(q.col * (k * k), k * 0.7f), {kGlow, 0, 0.8f, float(q.side)}});
-            if (q.size > 1.2f) light({q.pos.x, q.pos.z}, q.size * 3, q.col * (0.5f * k), 0);
+            if (q.side == 3) d.sprites.add({v4(q.pos + V3{0, 1.5f * u, 0}, q.size * (0.45f + 0.75f * easeOutCubic(u))), v4(q.col * (k * 0.8f), k * 0.80f), {kGlow, 0, 0, 2}});
+            else d.sprites.add({v4(q.pos, q.size * (0.7f + 0.5f * u)), v4(q.col * (k * k), k * 0.7f), {kGlow, 0, 0.8f, float(q.side)}});
+            if (q.size > 1.2f && q.side != 3) light({q.pos.x, q.pos.z}, q.size * 3, q.col * (0.5f * k), 0);
         } else if (q.kind == 4) {
             d.beams.add({v4(q.pos, q.size * k), v4(q.to, q.size * k), v4(q.col * (3.0f * k), k), {kLaser, float(q.side), 0, 0}});
             d.beams.add({v4(q.pos, q.size * 0.35f * k), v4(q.to, q.size * 0.35f * k), v4({3 * k, 3 * k, 3 * k}, k), {kLaser, float(q.side), 0, 0}});

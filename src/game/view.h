@@ -39,8 +39,11 @@ private:
     void ink(DrawList& d, V2 at, float r, V3 col, float amount);
     void push(DrawList& d, V2 at, float r, float strength);
     void thump(DrawList& d, V2 at, float r, float speed);
+    void cannons(DrawList& d, const SidePal* pal, int each);  // confetti from all round the rim
+    void firework(DrawList& d, const SidePal* pal);
     Fx fx_[160];
-    int fxAt_ = 0;
+    int fxAt_ = 0, partyBeat_ = -1;
+    bool finale_ = false;
     Rng rng_{31};
 };
 

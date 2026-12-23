@@ -204,7 +204,7 @@ private:
     int frames_ = 0;
     float skyLift_ = 0.4f, dust_ = 0;
     bool kicked_ = false;
-    int flowAt_ = 0, flowFails_ = 0;
+    int flowAt_ = 0, flowFails_ = 0, partyBeat_ = -1;
 };
 
 const char* certName(int c);
