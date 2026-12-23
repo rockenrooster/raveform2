@@ -116,6 +116,14 @@ public class RaveformActivity extends SDLActivity {
         }
     }
 
+    /** The camera's hole: pixels taken at the left, top, right and bottom (the hidden bars do not count). */
+    static int[] cutout() {
+        Activity a = mSingleton;
+        WindowInsets w = a != null ? a.getWindow().getDecorView().getRootWindowInsets() : null;
+        android.view.DisplayCutout c = w != null ? w.getDisplayCutout() : null;
+        return c != null ? new int[] {c.getSafeInsetLeft(), c.getSafeInsetTop(), c.getSafeInsetRight(), c.getSafeInsetBottom()} : new int[4];
+    }
+
     static float refreshRate() {
         Activity a = mSingleton;
         if (a == null) {

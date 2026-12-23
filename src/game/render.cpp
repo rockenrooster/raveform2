@@ -1,6 +1,8 @@
 #include "game/render.h"
 
+#include <atomic>
 #include <cstring>
+#include <thread>
 #include <vector>
 
 namespace rv {
@@ -206,61 +208,113 @@ void Renderer::dropSized() {
     for (Image& i : up_) destroy(i);
 }
 
+// Every pipeline, made on a few threads; while they work the first start shows how far it is.
 void Renderer::makePipes() {
-    cRipple_ = makeCompute("ripple.comp"), cCurl_ = makeCompute("curl.comp"), cVort_ = makeCompute("vort.comp"), cDiv_ = makeCompute("div.comp");
-    cPress_ = makeCompute("press.comp"), cFlow_ = makeCompute("flow.comp"), cDye_ = makeCompute("dye.comp"), cEmit_ = makeCompute("emit.comp");
-    cParts_ = makeCompute("parts.comp"), cEnvMip_ = makeCompute("envmip.comp");
-    auto splat = [&](const Pass& p) {
+    struct Job {
+        Pipe* to;
+        const char* cs;
         GfxDesc d;
-        d.vs = "splat.vert", d.fs = "splat.frag", d.pass = &p, d.blend = Blend::Add;
-        return makeGfx(d);
     };
-    gSplatV_ = splat(pVel_), gSplatD_ = splat(pDye_), gSplatR_ = splat(pVel_), gSplatL_ = splat(pRad_);
-    GfxDesc e;
-    e.vs = "full.vert", e.fs = "env.frag", e.pass = &pEnv_;
-    gEnv_ = makeGfx(e);
-    for (int m = 0; m < 2; ++m) {
-        const Pass* p = m ? &pRefl_ : &pScene_;
-        GfxDesc d;
-        d.pass = p, d.depthTest = d.depthWrite = true, d.mesh = true, d.cull = m ? 2 : 1;
-        d.vs = "mesh.vert", d.fs = "mesh.frag";
-        gMesh_[m] = makeGfx(d);
-        d.spec[0] = 1;
-        gMeshCut_[m] = makeGfx(d);
-        GfxDesc g = d;
-        g.spec[0] = 2, g.depthWrite = false, g.blend = Blend::Premul;
-        (m ? gGhostR_ : gGhost_) = makeGfx(g);
-        d.spec[0] = 0;
-        d.vs = "crowd.vert", d.fs = "crowd.frag";
-        gCrowd_[m] = makeGfx(d);
-        d.mesh = false, d.vs = "bars.vert", d.fs = "bars.frag", d.cull = 0;
-        gBars_[m] = makeGfx(d);
-        GfxDesc s;
-        s.pass = p, s.vs = "full.vert", s.fs = "sky.frag", s.depthTest = true;
-        gSky_[m] = makeGfx(s);
-        GfxDesc b;
-        b.pass = p, b.depthTest = true, b.blend = Blend::Premul;
-        b.vs = "beam.vert", b.fs = "beam.frag";
-        gBeam_[m] = makeGfx(b);
-        b.vs = "sprite.vert", b.fs = "sprite.frag";
-        gSprite_[m] = makeGfx(b);
-        b.vs = "part.vert", b.fs = "part.frag";
-        gPart_[m] = makeGfx(b);
-    }
-    GfxDesc d;
-    d.pass = &pScene_, d.vs = "disc.vert", d.fs = "disc.frag", d.depthTest = d.depthWrite = true, d.mesh = true;
-    d.spec[0] = u32(tier_.lamps), d.spec[1] = u32(tier_.taps);
-    gDisc_ = makeGfx(d);
+    std::vector<Job> jobs;
+    auto comp = [&](Pipe& p, const char* cs) { jobs.push_back({&p, cs, {}}); };
+    auto gfx = [&](Pipe& p, const GfxDesc& d) { jobs.push_back({&p, nullptr, d}); };
     GfxDesc f;
-    f.vs = "full.vert", f.pass = &pBloom_, f.fs = "bloom_down.frag";
-    gDown_ = makeGfx(f);
-    f.fs = "bloom_up.frag";
-    gUp_ = makeGfx(f);
-    f.pass = &presentPass(), f.fs = "composite.frag", f.spec[0] = 1;
+    f.vs = "full.vert", f.pass = &presentPass(), f.fs = "composite.frag", f.spec[0] = 1;
     gComp_ = makeGfx(f);
     GfxDesc u;
     u.vs = "ui.vert", u.fs = "ui.frag", u.pass = &presentPass(), u.blend = Blend::Premul;
     gUi_ = makeGfx(u);
+
+    GfxDesc d;
+    d.pass = &pScene_, d.vs = "disc.vert", d.fs = "disc.frag", d.depthTest = d.depthWrite = true, d.mesh = true;
+    d.spec[0] = u32(tier_.lamps), d.spec[1] = u32(tier_.taps);
+    gfx(gDisc_, d);  // the longest ones first
+    for (int m = 0; m < (tier_.reflect > 0 ? 2 : 1); ++m) {
+        const Pass* p = m ? &pRefl_ : &pScene_;
+        d = GfxDesc{};
+        d.pass = p, d.depthTest = d.depthWrite = true, d.mesh = true, d.cull = m ? 2 : 1;
+        d.vs = "mesh.vert", d.fs = "mesh.frag";
+        gfx(gMesh_[m], d);
+        d.spec[0] = 1;
+        gfx(gMeshCut_[m], d);
+        GfxDesc g = d;
+        g.spec[0] = 2, g.depthWrite = false, g.blend = Blend::Premul;
+        gfx(m ? gGhostR_ : gGhost_, g);
+        d.spec[0] = 0;
+        d.vs = "crowd.vert", d.fs = "crowd.frag";
+        gfx(gCrowd_[m], d);
+        d.mesh = false, d.vs = "bars.vert", d.fs = "bars.frag", d.cull = 0;
+        gfx(gBars_[m], d);
+        GfxDesc k;
+        k.pass = p, k.vs = "full.vert", k.fs = "sky.frag", k.depthTest = true;
+        gfx(gSky_[m], k);
+        GfxDesc b;
+        b.pass = p, b.depthTest = true, b.blend = Blend::Premul;
+        b.vs = "beam.vert", b.fs = "beam.frag";
+        gfx(gBeam_[m], b);
+        b.vs = "sprite.vert", b.fs = "sprite.frag";
+        gfx(gSprite_[m], b);
+        b.vs = "part.vert", b.fs = "part.frag";
+        gfx(gPart_[m], b);
+    }
+    GfxDesc e;
+    e.vs = "full.vert", e.fs = "env.frag", e.pass = &pEnv_;
+    gfx(gEnv_, e);
+    comp(cRipple_, "ripple.comp"), comp(cCurl_, "curl.comp"), comp(cVort_, "vort.comp"), comp(cDiv_, "div.comp"), comp(cPress_, "press.comp");
+    comp(cFlow_, "flow.comp"), comp(cDye_, "dye.comp"), comp(cEmit_, "emit.comp"), comp(cParts_, "parts.comp"), comp(cEnvMip_, "envmip.comp");
+    auto splat = [&](Pipe& to, const Pass& p) {
+        GfxDesc q;
+        q.vs = "splat.vert", q.fs = "splat.frag", q.pass = &p, q.blend = Blend::Add;
+        gfx(to, q);
+    };
+    splat(gSplatV_, pVel_), splat(gSplatD_, pDye_), splat(gSplatR_, pVel_), splat(gSplatL_, pRad_);
+    f = GfxDesc{};
+    f.vs = "full.vert", f.pass = &pBloom_, f.fs = "bloom_down.frag";
+    gfx(gDown_, f);
+    f.fs = "bloom_up.frag";
+    gfx(gUp_, f);
+
+    const int n = int(jobs.size());
+    std::atomic<int> next{0}, done{0};
+    auto work = [&] {
+        for (int i = next++; i < n; i = next++) {
+            const Job& j = jobs[size_t(i)];
+            *j.to = j.cs ? makeCompute(j.cs) : makeGfx(j.d);
+            ++done;
+        }
+    };
+    std::thread crew[3];
+    for (std::thread& t : crew) t = std::thread(work);
+    if (loading_) {
+        while (done < n) loading_(float(done) / float(n));
+    } else {
+        work();
+    }
+    for (std::thread& t : crew) t.join();
+}
+
+// Only the interface: while the rest is being made.
+bool Renderer::splash(DrawList& d, float time) {
+    if (takeResized()) return false;
+    if (!beginFrame()) return false;
+    FrameU f{};
+    f.eye.w = time;
+    setFrameUniforms(&f, sizeof f);
+    beginPresent();
+    const Slice s = ring(size_t(maxv(d.ui.n, 1)) * sizeof(UiRec));
+    std::memcpy(s.p, d.ui.v, size_t(d.ui.n) * sizeof(UiRec));
+    struct {
+        float rot[4], w, h, alpha, time;
+    } up{};
+    rotation(up.rot);
+    up.w = float(width()), up.h = float(height()), up.alpha = 1, up.time = time;
+    Binds b;
+    b.tex[0] = {&font_, Samp::Clamp};
+    bind(gUi_, b, s.off, &up, sizeof up);
+    draw(6, u32(d.ui.n));
+    endPass();
+    endFrame();
+    return true;
 }
 
 void Renderer::dropPipes() {
@@ -407,9 +461,11 @@ bool Renderer::render(FrameU& f, DrawList& d, const Post& post, const Ground& g)
     const float edge = kDiscR / kDomain;
     if (!g.still) {
         const int gr = (kRip + 7) / 8;
-        for (int s = 0; s < 2; ++s) {
+        // Steps small enough for the wave equation (it needs c dt / dx < 0.7), however slow the frame.
+        const int steps = clampv(int(std::ceil(dt / 0.0092f)), 1, 4);
+        for (int s = 0; s < steps; ++s) {
             const float cells = kRip / kDomain, c = 13.0f;
-            const float pc[5] = {dt * 0.5f, c * c * cells * cells, 0.55f, float(kRip), edge};
+            const float pc[5] = {dt / float(steps), c * c * cells * cells, 0.55f, float(kRip), edge};
             Binds b;
             b.img[0] = &ripple_[rip_], b.img[1] = &ripple_[rip_ ^ 1];
             bind(cRipple_, b, 0, pc, sizeof pc);

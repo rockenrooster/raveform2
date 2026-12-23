@@ -786,6 +786,7 @@ void Game::camera(float dt, Picture& p) {
 void Game::frame(float dt, Picture& p) {
     time_ += dt, screenT_ += dt;
     ui_.begin(&p.d);
+    p.d.rate = clampv(dt * 60, 0.2f, 2.0f);
     const float seen = dt;
     // Too slow for this machine? One step lighter, once in a while.
     if (!args_.fixed && args_.tier < 0 && save_.quality < 0 && time_ > 6) {

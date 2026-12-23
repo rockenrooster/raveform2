@@ -487,6 +487,7 @@ void Bank::build(int part, int parts) {
             }); break;
             default: break;
         }
+        done_[id].store(!s.l.empty(), std::memory_order_release);  // only now may the sound thread touch it
     }
 }
 

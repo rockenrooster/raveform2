@@ -1,5 +1,6 @@
 #pragma once
 // One-shots drawn sample by sample at start-up: the drums, the DJ's noises, the crowd.
+#include <atomic>
 #include <vector>
 
 #include "audio/dsp.h"
@@ -25,9 +26,11 @@ class Bank {
 public:
     void build(int part, int parts);  // parts may be built by threads side by side
     const Sample& operator[](int i) const { return s_[i]; }
-    bool ready(int i) const { return !s_[i].l.empty(); }
+    bool ready(int i) const { return done_[i].load(std::memory_order_acquire); }
+
 private:
     Sample s_[kShots];
+    std::atomic<bool> done_[kShots] = {};
 };
 
 }  // namespace rv::snd

@@ -159,8 +159,8 @@ void Stage::draw(FrameU& f, DrawList& d, const MusicState& m, const View& v, con
         for (int i = 0; i < 3; ++i) {  // it stirs the liquid as it passes, and leaves a little of its own
             const float r = 7.5f + 7.5f * float(i);
             const V2 p = polar(r, needle), td = V2{-std::sin(needle), std::cos(needle)} * needleDir;
-            d.push.add({{p.x, p.y, 3.2f, 1.6f}, {std::cos(needle), std::sin(needle), kBlob, 0}, {td.x * 1.1f * k, td.y * 1.1f * k, 0, 0}});
-            d.dye.add({{p.x, p.y, 4.0f, 0.5f}, {std::cos(needle), std::sin(needle), kBlob, 0}, v4(c * (0.022f * k), 0)});
+            d.pourPush({{p.x, p.y, 3.2f, 1.6f}, {std::cos(needle), std::sin(needle), kBlob, 0}, {td.x * 1.1f * k, td.y * 1.1f * k, 0, 0}});
+            d.pourDye({{p.x, p.y, 4.0f, 0.5f}, {std::cos(needle), std::sin(needle), kBlob, 0}, v4(c * (0.022f * k), 0)});
         }
     }
 }

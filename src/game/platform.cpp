@@ -47,7 +47,7 @@ void dataPath(const char* name, char* out, size_t n) {
 
 namespace {
 jclass g_class = nullptr;
-jmethodID g_haptic = nullptr, g_rate = nullptr, g_ask = nullptr;
+jmethodID g_haptic = nullptr, g_rate = nullptr, g_ask = nullptr, g_cutout = nullptr;
 JNIEnv* env() { return static_cast<JNIEnv*>(SDL_GetAndroidJNIEnv()); }
 void clear(JNIEnv* e) {
     if (e->ExceptionCheck()) e->ExceptionClear();
@@ -76,12 +76,26 @@ void init(SDL_Window*) {
     g_haptic = e->GetStaticMethodID(g_class, "haptic", "(I)V");
     g_rate = e->GetStaticMethodID(g_class, "refreshRate", "()F");
     g_ask = e->GetStaticMethodID(g_class, "requestRefreshRate", "(F)V");
+    g_cutout = e->GetStaticMethodID(g_class, "cutout", "()[I");
     clear(e);
     e->DeleteLocalRef(c);
     e->DeleteLocalRef(a);
 }
 void haptic(int kind) {
     if (JNIEnv* e = env(); e && g_haptic) e->CallStaticVoidMethod(g_class, g_haptic, jint(kind)), clear(e);
+}
+void cutout(float out[4]) {
+    out[0] = out[1] = out[2] = out[3] = 0;
+    JNIEnv* e = env();
+    if (!e || !g_cutout) return;
+    jintArray a = static_cast<jintArray>(e->CallStaticObjectMethod(g_class, g_cutout));
+    clear(e);
+    if (!a) return;
+    jint v[4] = {};
+    if (e->GetArrayLength(a) == 4) e->GetIntArrayRegion(a, 0, 4, v);
+    clear(e);
+    e->DeleteLocalRef(a);
+    for (int i = 0; i < 4; ++i) out[i] = float(v[i]);
 }
 float refreshRate(SDL_Window*) {
     if (JNIEnv* e = env(); e && g_rate) {
@@ -138,6 +152,7 @@ float refreshRate(SDL_Window* w) {
     return m && m->refresh_rate > 1 ? m->refresh_rate : 60;
 }
 void requestRefreshRate(float) {}
+void cutout(float out[4]) { out[0] = out[1] = out[2] = out[3] = 0; }
 int pinToFastCores() { return 0; }
 void outputPath(const char* name, char* out, size_t n) { std::snprintf(out, n, "%s", name); }
 

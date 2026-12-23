@@ -75,6 +75,15 @@ struct DrawList {
     // What stands round the record.
     float excite = 0.4f, sway = 0, crowdY = -1.55f, barsTall = 2.4f;
     bool crowd = true, bars = true, disc = true;
+    // Poured in on every frame, by how long the frame lasts: 30, 60 and 120 Hz look alike. (What happens once is added whole.)
+    float rate = 1;
+    static Splat times(Splat s, float k) {
+        s.what.x *= k, s.what.y *= k, s.what.z *= k;
+        return s;
+    }
+    void pourDye(const Splat& s) { dye.add(times(s, rate)); }
+    void pourPush(const Splat& s) { push.add(times(s, rate)); }
+    void pourRipple(const Splat& s) { ripple.add(times(s, rate)); }
     void init();
     void clear();
 };

@@ -340,7 +340,7 @@ void Eye::draw(const sim::World& w, DrawList& d, FrameU& f, const SideState& s, 
                     const float k = sat(e.t / 2);
                     d.beams.add({v4(ground(at, 0.08f), 0.55f), v4(ground(at + e.dir * (13 * k + 1), 0.08f), 0.25f), v4(rgb(P.danger) * (sd ? 0.9f : 0.8f), 0.5f), {kCone, float(sd), 0, 0.4f}});
                 }
-                if (e.state == 2) d.push.add({{at.x, at.y, 1.8f, 1.8f}, {1, 0, kBlob, 0}, {e.vel.x * 0.12f, e.vel.y * 0.12f, 0, 0}});
+                if (e.state == 2) d.pourPush({{at.x, at.y, 1.8f, 1.8f}, {1, 0, kBlob, 0}, {e.vel.x * 0.12f, e.vel.y * 0.12f, 0, 0}});
                 break;
             }
             case Foe::Hat: rot = quatMul(quatYaw(e.spin), quatAxis({1, 0, 0}, 0.35f)); y += 0.2f * std::sin(time * 9 + float(e.id)); break;
@@ -456,7 +456,7 @@ void Eye::draw(const sim::World& w, DrawList& d, FrameU& f, const SideState& s, 
                     const float under = sat((0.9f - q.y) * 1.5f);
                     const V4 r = quatMul(yaw, quatAxis({0, 0, 1}, i == 0 ? 0.25f * std::cos(float(std::fmod(m.beats, 16.0)) * kPi / 4) : 0.0f));
                     put(q.kind == 0 ? Mdl::WhaleHead : (q.kind == 2 ? Mdl::WhaleTail : Mdl::WhaleBody), ground(q.pos, q.y - under * 0.7f), r, q.kind == 0 ? 0.95f : (q.kind == 2 ? 0.9f : 1.15f - 0.05f * float(i)), q.open ? 1.6f : 0.5f);
-                    if (under > 0.2f) thump(d, q.pos, 1.2f, -0.8f);
+                    if (under > 0.2f) thump(d, q.pos, 1.2f, -0.8f * d.rate);
                     break;
                 }
                 case 3:
@@ -508,7 +508,7 @@ void Eye::draw(const sim::World& w, DrawList& d, FrameU& f, const SideState& s, 
                         heart = s.side ? V3{0.02f, 0.02f, 0.03f} : V3{0, 0, 0};
                         mesh(Mdl::Void, at, quatMul(quatYaw(q.ang), quatAxis({1, 0, 0}, time * 0.4f)), 1.0f + 0.05f * std::sin(time * 2), 2, shell, heart, 0, white * 0.7f, 1, 1, 0);
                         d.sprites.add({v4(at, 4.2f), v4(rgb(P.acc[1]) * 0.7f, 0.25f), {kRing, time, 0.06f, 2}});
-                        d.push.add({{q.pos.x, q.pos.y, 9, 9}, {1, 0, kPush, 0}, {-3.5f, 0, 0, 0}});
+                        d.pourPush({{q.pos.x, q.pos.y, 9, 9}, {1, 0, kPush, 0}, {-3.5f, 0, 0, 0}});
                     } else {
                         put(Mdl::Shard, at, quatMul(quatYaw(time * 2), quatAxis({0, 0, 1}, 0.4f)), 3.4f, 2);
                     }
@@ -559,7 +559,7 @@ void Eye::draw(const sim::World& w, DrawList& d, FrameU& f, const SideState& s, 
             d.light.add({{c.x, c.y, len(b.b - b.a) * 0.5f, 2.6f}, {n.x, n.y, kLine, 0}, v4(rgb(P.danger) * (b.side == 1 ? 0.2f : 1.1f), 0)});
             for (int q = 0; q < 4; ++q) {
                 const V2 at = lerp(b.a, b.b, rng_.f());
-                d.ripple.add({{at.x, at.y, 0.8f, 0.8f}, {1, 0, kBlob, 0}, {0, rng_.f(-2.5f, 2.5f), 0, 0}});
+                d.pourRipple({{at.x, at.y, 0.8f, 0.8f}, {1, 0, kBlob, 0}, {0, rng_.f(-2.5f, 2.5f), 0, 0}});
             }
         }
     }
@@ -584,7 +584,7 @@ void Eye::draw(const sim::World& w, DrawList& d, FrameU& f, const SideState& s, 
             const V2 g = b.pos + ddir(b.gap) * b.rad;
             d.floor.add({v4(ground(g, 0.08f), maxv(b.rad * b.gapW * 0.8f, 0.6f)), v4(rgb(P.acc[3]) * 0.8f, 0.6f), {kFloorRing, 0, 0.14f, float(b.side)}});
         }
-        d.ripple.add({{b.pos.x, b.pos.y, b.rad * 1.1f, b.rad * 1.1f}, {1, 0, kRingS, 0.9f}, {0, 0.8f, 0, 0}});
+        d.pourRipple({{b.pos.x, b.pos.y, b.rad * 1.1f, b.rad * 1.1f}, {1, 0, kRingS, 0.9f}, {0, 0.8f, 0, 0}});
     }
 
     // ---- Our shots ----
@@ -597,14 +597,14 @@ void Eye::draw(const sim::World& w, DrawList& d, FrameU& f, const SideState& s, 
             const V3 c = q.kind == 4 ? rgb(pal[0].acc[0]) * 1.4f : rgb(pal[0].acc[3]) * 2.6f;
             d.beams.add({v4(ground(at - n * 1.15f, 0.55f), 0.13f), v4(ground(at + n * 0.25f, 0.55f), 0.13f), v4(c, 1), {kBolt, q.side == 2 ? 2.0f : 0.0f, 0, 0}});
             if ((i & 1) == 0) light(at, 1.7f, rgb(pal[0].acc[3]) * 0.5f, 0);
-            if ((i + int(time * 60)) % 3 == 0) ink(d, at, 0.55f, rgb(pal[0].acc[3]), 0.05f);
+            if ((i + int(time * 60)) % 3 == 0) ink(d, at, 0.55f, rgb(pal[0].acc[3]), 0.05f * d.rate);
         } else if (q.kind == 1) {  // a stroke of the brush, drying behind itself
             const V2 sd = perp(n);
             const V3 c = rgb(pal[1].acc[0]);
             const float lf = sat(q.life / 0.2f);
             d.beams.add({v4(ground(at - sd * q.r - n * 0.35f, 0.5f), 0.20f), v4(ground(at + n * 0.25f, 0.5f), 0.30f), v4(c, lf), {kBolt, q.side == 2 ? 2.0f : 1.0f, 0, 0}});
             d.beams.add({v4(ground(at + sd * q.r - n * 0.35f, 0.5f), 0.20f), v4(ground(at + n * 0.25f, 0.5f), 0.30f), v4(c, lf), {kBolt, q.side == 2 ? 2.0f : 1.0f, 0, 0}});
-            d.dye.add({{at.x, at.y, 0.7f, q.r * 1.25f}, {n.x, n.y, kBlob, 0}, v4(c * (0.34f * lf), 0)});
+            d.pourDye({{at.x, at.y, 0.7f, q.r * 1.25f}, {n.x, n.y, kBlob, 0}, v4(c * (0.34f * lf), 0)});
         } else if (q.kind == 2) {
             Inst I;
             I.pos = v4(ground(at, 0.7f), 0.85f), I.rot = quatYaw(angleOf(n)), I.colA = v4(rgb(pal[1].acc[2]), 1), I.colB = v4(rgb(pal[1].acc[2]), 0), I.misc = {q.side == 2 ? 2.0f : 1.0f, 1, 1, 0};
@@ -632,9 +632,9 @@ void Eye::draw(const sim::World& w, DrawList& d, FrameU& f, const SideState& s, 
     }
     for (const sim::Whirl& q : w.whirl) {
         if (!q.on) continue;
-        d.push.add({{q.pos.x, q.pos.y, 6, 6}, {1, 0, kSwirl, 0}, {9.0f, 0, 0, 0}});
-        d.push.add({{q.pos.x, q.pos.y, 7, 7}, {1, 0, kPush, 0}, {-5.0f, 0, 0, 0}});
-        ink(d, q.pos, 1.6f, rgb(pal[q.side].acc[2]), 0.16f);
+        d.pourPush({{q.pos.x, q.pos.y, 6, 6}, {1, 0, kSwirl, 0}, {9.0f, 0, 0, 0}});
+        d.pourPush({{q.pos.x, q.pos.y, 7, 7}, {1, 0, kPush, 0}, {-5.0f, 0, 0, 0}});
+        ink(d, q.pos, 1.6f, rgb(pal[q.side].acc[2]), 0.16f * d.rate);
         d.floor.add({v4(ground(q.pos, 0.07f), 5.5f * (1 - 0.35f * float(fract(q.t)))), v4(rgb(pal[q.side].acc[2]), 0.6f), {kFloorRing, time * 5, 0.05f, float(q.side)}});
     }
 
@@ -656,9 +656,9 @@ void Eye::draw(const sim::World& w, DrawList& d, FrameU& f, const SideState& s, 
         light(at, 6.5f, own * (s.side ? 0.10f : 0.75f), 1.3f);
         const V2 back = at - ddir(q.ang) * 1.05f;
         // Its wake: the liquid carries it off.
-        d.dye.add({{back.x, back.y, 0.62f, 0.62f}, {1, 0, kBlob, 0}, v4((s.side ? rgb(P.acc[1]) : own) * (0.055f + 0.012f * speed), 0)});
-        d.push.add({{at.x, at.y, 1.9f, 1.9f}, {1, 0, kBlob, 0}, {q.vel.x * 0.24f, q.vel.y * 0.24f, 0, 0}});
-        d.ripple.add({{at.x, at.y, 1.0f, 1.0f}, {1, 0, kBlob, 0}, {0, -0.05f * speed, 0, 0}});
+        d.pourDye({{back.x, back.y, 0.62f, 0.62f}, {1, 0, kBlob, 0}, v4((s.side ? rgb(P.acc[1]) : own) * (0.055f + 0.012f * speed), 0)});
+        d.pourPush({{at.x, at.y, 1.9f, 1.9f}, {1, 0, kBlob, 0}, {q.vel.x * 0.24f, q.vel.y * 0.24f, 0, 0}});
+        d.pourRipple({{at.x, at.y, 1.0f, 1.0f}, {1, 0, kBlob, 0}, {0, -0.05f * speed, 0, 0}});
         // Its cells, on the floor round it.
         const float n = float(q.cellsMax);
         for (int k = 0; k < q.cellsMax; ++k) {

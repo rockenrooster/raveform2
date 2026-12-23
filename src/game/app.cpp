@@ -7,6 +7,7 @@
 #include "build_stamp.h"
 #include "core/png.h"
 #include "game/platform.h"
+#include "game/ui.h"
 
 extern "C" {
 extern const unsigned char rv_models[], rv_models_end[], rv_font[], rv_font_end[];
@@ -67,7 +68,24 @@ bool App::start() {
     if (tier < 0) tier = gpu::caps().mobile ? 1 : 3;
     pic_.d.init();
     const double t0 = nowSeconds();
+    if (windowed_) {
+        Ui ui;
+        ui.init(&font_);
+        render_.whileLoading([this, ui, t0](float done) mutable {
+            SDL_PumpEvents();
+            const float t = float(nowSeconds() - t0), w = float(env_.w), h = float(env_.h), r = h * 0.16f, a = smooth(0.15f, 0.7f, t);
+            pic_.d.clear();
+            ui.begin(&pic_.d);
+            ui.box(w * 0.5f, h * 0.5f, w * 1.2f, h * 1.2f, 0, rgba(0x06050d));
+            ui.record(w * 0.5f, h * 0.46f, r, t * 3.5f, rgba(0x14121f, a), rgba(0x7d4dff, a), 0.36f, 0.1f, 0.7f * a);
+            ui.arc(w * 0.5f, h * 0.46f, r + 10 * env_.dp, 0, 1, 3 * env_.dp, rgba(0xffffff, 0.12f * a));
+            ui.arc(w * 0.5f, h * 0.46f, r + 10 * env_.dp, 0, maxv(done, 0.01f), 3 * env_.dp, rgba(0x22e0ff, a));
+            ui.text("RAVEFORM 2", w * 0.5f, h * 0.46f + r + 42 * env_.dp, 13 * env_.dp, kGroove, rgba(0xffffff, 0.9f * a));
+            if (!render_.splash(pic_.d, t)) SDL_Delay(8);
+        });
+    }
     if (!render_.init(Tier::of(tier), models_, font_.px.data(), FontPack::kSize, FontPack::kSize)) return false;
+    render_.whileLoading(nullptr);
     gpu::savePipelineCache();
     RV_LOG("lacquer: ready in %.0f ms", (nowSeconds() - t0) * 1000);
     const bool look = !std::strcmp(args_.scene, "look") || !std::strcmp(args_.scene, "low") || !std::strcmp(args_.scene, "sheet");
@@ -120,11 +138,10 @@ void App::geometry() {
         if (platform::android()) {
             const float s = SDL_GetDisplayContentScale(SDL_GetDisplayForWindow(win_));
             if (s > 0.5f) env_.dp = s;
-            SDL_Rect r;
-            if (SDL_GetWindowSafeArea(win_, &r)) {
-                env_.left = float(r.x) * winScaleX_, env_.top = float(r.y) * winScaleY_;
-                env_.right = float(ww - r.x - r.w) * winScaleX_, env_.bottom = float(wh - r.y - r.h) * winScaleY_;
-            }
+            float cut[4];
+            platform::cutout(cut);
+            // The same on both sides, so the picture stays centred whichever way round it is held.
+            env_.left = env_.right = maxv(cut[0], cut[2]), env_.top = cut[1], env_.bottom = cut[3];
         }
     }
     RV_LOG("screen: %dx%d, %.2f px a dp, unsafe %.0f %.0f %.0f %.0f, %.0f Hz", env_.w, env_.h, double(env_.dp), double(env_.left), double(env_.right), double(env_.top),

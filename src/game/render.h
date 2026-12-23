@@ -1,4 +1,5 @@
 #pragma once
+#include <functional>
 // LACQUER: the frame, pass by pass. Compute: the record's waves, the liquid, the particles. Then the ground's light, the light
 // probe, the mirror world, the scene, the bloom, the lens and the interface.
 
@@ -11,6 +12,9 @@ class Renderer {
 public:
     bool init(const Tier& tier, const ModelPack& models, const u8* fontPx, int fontW, int fontH);
     void close();
+    // While the pipelines are made: called again and again with how far it is (0..1).
+    void whileLoading(std::function<void(float)> f) { loading_ = std::move(f); }
+    bool splash(DrawList& d, float time);
     void setTier(const Tier& t);          // rebuilds what depends on it
     const Tier& tier() const { return tier_; }
     void resize();                        // the display's size changed
@@ -51,6 +55,7 @@ private:
     gpu::Pass pScene_, pRefl_, pBloom_;
     gpu::Fb fScene_, fRefl_, fDown_[6], fUp_[5];
     // Pipelines.
+    std::function<void(float)> loading_;
     gpu::Pipe cRipple_, cCurl_, cVort_, cDiv_, cPress_, cFlow_, cDye_, cEmit_, cParts_, cEnvMip_;
     gpu::Pipe gSplatV_, gSplatD_, gSplatR_, gSplatL_, gEnv_;
     gpu::Pipe gMesh_[2], gMeshCut_[2], gGhost_, gCrowd_[2], gBars_[2], gDisc_, gSky_[2], gBeam_[2], gSprite_[2], gPart_[2], gGhostR_;
