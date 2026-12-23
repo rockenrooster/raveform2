@@ -5,6 +5,27 @@ is a signed release `build-<commits>` (first: build-25). The release key is in `
 owner should keep one more elsewhere. The title's UPDATE button downloads a newer release, checks its sum and signer and hands it to
 Android's installer.
 
+## "Audit again keeping in mind the spirit of raveform" (the owner, 2026-12-23): the swarm is back (build 50 on)
+
+The first audit held the game against its own plan; this one against the first game. Both were measured the same way (DESIGN.md, section 0): a bot
+that never aims, looking through the game's camera. **RAVEFORM 2 played the song and had lost the swarm:** 4 to 18 enemies on the screen where the first
+game has 35 to 145, 155 to 650 kills a minute where it has 6,500, one intensity for a whole part where it breathes (groove, build, drop, break), the
+first drop after 53 to 109 seconds or never, no pick-ups, a multiplier that ended at ten. What was built:
+
+- **The swarm** (`sim/swarm.cpp`): CRACKLES, small lights that dance in figures (the first game's shapes, waves, galaxies, streams along the groove,
+  spears), turning into the next one on every bar line. The director keeps so many near the ship. Shots go through them. Twelve facets each: the Moto
+  draws hundreds without losing a frame.
+- **Groove, build, drop, break** in both parts (8 or 12, 4, 8 bars): the swarm gathers round the rim on both sides like a clock, the curtain closes in and
+  rises, the last bar is counted down, then the beat drops by itself and they pour in, another tide on every bar. DROP can be pressed after three bars of
+  the build, and at full hype anywhere. The bar at the top shows the form ahead. The band grows inside a part too.
+- **Singles**, the first game's boosts: ten small records to fly over (`kSingle`), and a golden enemy in part 2 with one inside.
+- **The chain:** every note gathered makes everything worth one times more, without an end; a hit halves it. A set scores about a billion.
+  Certifications go by the record's own part of it, set anew from the steady bot's runs.
+- **Measured:** 38 to 120 on the screen, 300 to 490 as it drops, 1,300 to 10,000 kills a minute, first drop after 23 to 31 seconds in every run; hits as
+  before or fewer (the clumsy bot 1 to 4 a record, whole sets won by both). B2B in step (30 comparisons, no repair), every run repeatable.
+- With the swarm QUILLS (+55 % kills) and ENCORE (+99 % score) stood far out and are weaker now. One pot of colour for all who fall: in LOCKED GROOVE's
+  drop their ink had turned the whole floor pale.
+
 ## The owner's third verdict (2026-12-23): the bullets are the tune, kicks come from cuts; the game against its plan (build 49)
 
 "You missed that the main notes should be the bullet notes like Raveform 1", "drum kicks should only come from powerups, otherwise the kicks

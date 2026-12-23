@@ -6,10 +6,10 @@ param([int]$Seeds = 24, [int]$Level = 1, [int[]]$Skills = @(-1, 0), [string]$Ext
 . "$PSScriptRoot\env.ps1"
 $exe = Join-Path $RV_ROOT 'build\dev\raveform2_headless.exe'
 $x = @($Extra -split '\s+' | Where-Object { $_ })
-$head = 'record  runs won minutes hits boss s kills  cuts  drops  flips'
+$head = 'record  runs won minutes hits boss s kills  cuts  drops  flips      score'
 if ($Set) {
     $r = foreach ($k in $Skills) { 0..1 | ForEach-Object { [pscustomobject]@{ k = $k; from = 1 + 100 * $_ } } }  # (each process its own runs)
-    $r | ForEach-Object -ThrottleLimit 4 -Parallel { $x = $_; $l = & $using:exe sim --set --seeds 3 --first $x.from --skill $x.k --level $using:Level | Select-Object -Skip 1; [pscustomobject]@{ k = $x.k; t = @("bot $($x.k)   $using:head") + @($l | ForEach-Object { $_.Substring(0, [math]::Min(78, $_.Length)) }) } } | Sort-Object k | ForEach-Object { $_.t }
+    $r | ForEach-Object -ThrottleLimit 4 -Parallel { $x = $_; $l = & $using:exe sim --set --seeds 3 --first $x.from --skill $x.k --level $using:Level | Select-Object -Skip 1; [pscustomobject]@{ k = $x.k; t = @("bot $($x.k)   $using:head") + @($l | ForEach-Object { $_.Substring(0, [math]::Min(88, $_.Length)) }) } } | Sort-Object k | ForEach-Object { $_.t }
     return
 }
 $jobs = foreach ($k in $Skills) { 1..10 | ForEach-Object { [pscustomobject]@{ k = $k; n = $_ } } }

@@ -85,7 +85,7 @@ void World::bossDie() {
     for (Ring& q : ring) q.on = false;
     for (int i = 0; i < enemies; ++i)
         if (e[i].on) e[i].on = false, emit(Ev::Pop, e[i].pos, {}, kFoe[int(e[i].type)].r, 0, int(e[i].type), 0, e[i].side);
-    for (int i = 0; i < players; ++i) p[i].score += i64(2500 + 1500 * setup.record) * p[i].mult(), p[i].safe = 30, addHype(i, 0.3f);
+    for (int i = 0; i < players; ++i) p[i].earn(2500 + 1500 * setup.record), p[i].safe = 30, addHype(i, 0.3f);
     emit(Ev::BossDead, boss.part[0].pos, {}, 0, 0, boss.id);
 }
 

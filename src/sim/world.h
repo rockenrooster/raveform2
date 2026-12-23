@@ -37,7 +37,7 @@ struct Enemy {
     float k = 0;             // its own number
     V2 trail[3];             // ECHO's copies
 };
-enum EnemyFlag : u8 { kMelody = 1, kElite = 2, kTold = 4, kRush = 8 };
+enum EnemyFlag : u8 { kMelody = 1, kElite = 2, kTold = 4, kRush = 8, kGold = 64 };  // (a crackle keeps its colour in the bits 16 and 32; gold: big, tough, and a single inside)
 
 struct Shot {                // ours
     bool on = false;
@@ -47,6 +47,8 @@ struct Shot {                // ours
     float r = 0.3f, dmg = 1, life = 1;
     bool accent = false;     // the heavy one: side A's that plays a note of the tune, side B's on the beat
     u8 tone = 0;             // which note (MIDI), 0 for those between
+    u8 hue = 0;              // RAINBOW's and CONFETTI's: 1..6 round the colours
+    bool spent = false;      // FIREWORKS: it has burst
     int pierce = 0;
     u16 last[3] = {};        // whom it has hit
     float t = 0;
@@ -81,7 +83,7 @@ struct Ring {                // a wave running outward, with a gap
 };
 struct Pickup {
     bool on = false;
-    u8 kind = 0;             // 0 a cell, 1 hype
+    u8 kind = 0;             // 0 a cell, 1 hype, from kSingleAt on a single
     V2 pos;
     float t = 0;
 };
@@ -101,7 +103,7 @@ constexpr float kOrbR = 1.75f, kOrbHold = 2.0f;
 // How many cuts a set carries when it comes to a record (0..9): measured with the bots.
 constexpr int cutsBy(int record) { return record <= 0 ? 0 : (record < 3 ? 1 + 8 * record : 9 + record * 47 / 10); }
 
-struct Whirl { bool on = false; u8 side = 0; V2 pos; float t = 0; int lv = 1; int bursts = 1; };
+struct Whirl { bool on = false; u8 side = 0; V2 pos; float t = 0; int lv = 1; int bursts = 1; };  // lv 9: the single BLACK HOLE
 
 struct Player {
     bool here = false, down = false;
@@ -116,7 +118,9 @@ struct Player {
     float flipWait = 0;      // beats until the next flip
     float fresh = 0;         // beats of extra damage after a flip
     float hype = 0;
-    i64 score = 0;
+    // The first game's chain: every note gathered makes everything worth one times more, for the whole run and without an end; a hit takes half of it.
+    i64 score = 0, chain = 0;
+    i64 mark = 0, own = 0;   // this record's part, as if the chain had begun with it: what the certification goes by
     int rewinds = 1;
     int kills = 0, flips = 0, mixes = 0, hits = 0, drops = 0;
     float bestHype = 0;
@@ -133,21 +137,23 @@ struct Player {
     V2 pastAim[96];
     int pastAt = 0;
     u16 mash = 0;            // mashups, a bit each
+    float single[kSingles] = {};  // beats each single still plays
+    bool on(Single k) const { return single[int(k)] > 0; }
     int lv(Cut c) const { return cut[int(c)]; }
     bool has(Mash m) const { return (mash >> int(m)) & 1; }
     int steps = 2;           // shots a beat just now (the band plays the same ones)
     float xp = 0;            // notes gathered toward the next cut
     int level = 0, owed = 0; // cuts earned; those still to be offered
-    float need() const { return 34.0f + 7.0f * float(level) + 0.16f * float(level * level); }
-    int mult() const { return 1 + int(hype * 9.0001f); }
+    float need() const { return 42.0f + 8.4f * float(level) + 0.18f * float(level * level); }
+    void earn(double v) { score += i64(v * double(1 + chain)), mark += i64(v * double(1 + own)); }
 };
 
 enum class Ev : u8 {
     Shoot, Brush, Hit, Kill, Pop, Bullet, Play, Ahead, Spawn, Flip, Mix, FlipDeny, Hurt, Shielded, Down, RewindUse, Cell, HypeFull, BuildStart, DropStart, DropEnd, Blast,
     BlastWarn, Beam, BeamWarn, Ring, Laser, Zap, Toss, Dash, Teleport, Phase, Cue, Pickup, BossIn, BossPart, BossPhase, BossHurt, BossDead, Clear, Choice, Taken, Slam, Mute, SideFlood, Shard,
-    Over, Revive, Together, Land, Loot, Level, Crowd, Count
+    Over, Revive, Together, Land, Loot, Level, Crowd, Rise, Single, SingleIn, Count
 };
-enum class Why : u8 { Body, Bullet, Beam, Blast, Ring, Boss, Flood, Count };  // what hurt a player
+enum class Why : u8 { Body, Bullet, Beam, Blast, Ring, Boss, Flood, Swarm, Count };  // what hurt a player
 struct Event {
     Ev type = Ev::Hit;
     u8 a = 0, b = 0;
@@ -188,13 +194,27 @@ struct Boss {
     int given = 0;                 // MIRRORBALL: shots that struck it
 };
 
+// The swarm dances in figures (sim/swarm.cpp).
+enum class Shape : u8 { Figure, Wave, Galaxy, Groove, Spear, Rim, Pour };
+struct Flock {
+    bool on = false;
+    Shape shape = Shape::Figure;
+    u8 side = 0, fig = 0, next = 0, hue = 0;  // the figure it is, the one it turns into on the bar line; its colour
+    i16 n = 0, left = 0;           // how many it began with, how many there are
+    V2 at, dir{1, 0};
+    float turn = 0, r = 4, t = 0, k = 0;  // t: beats it has danced
+};
+
 struct Pend { double at = -1; Foe f = Foe::Tick; u8 n = 0, side = 0; };
 struct Director {
     Pend pend[24];
     int phrase = 0;                // sixteen beats each
+    double riseAt = -1;            // when the song begins to build toward its own drop
     double nextAt = 0;
     double cellAt = 0;
-    int wave = 0;
+    double singleAt = -1;          // when the next single is laid down
+    u16 played = 0;                // which have been, a bit each: all of them once before one comes again
+    double goldAt = -1;            // when the golden one comes
     double floodAt = -1;           // the side is about to end
     u8 floodSide = 0;
     int kinds = 1;                 // how much of the cast has been seen
@@ -220,7 +240,9 @@ struct Setup {
 // first game: the owner's rule). All on the song's grid: sixteenths, triplets, thirty-seconds.
 constexpr int kThumbSteps[4] = {4, 6, 8, 12}, kAutoSteps[4] = {2, 4, 6, 8};
 
-constexpr int kMaxEnemies = 360, kMaxShots = 512, kMaxBullets = 720, kMaxBeams = 40, kMaxBlasts = 48, kMaxRings = 24, kMaxLoot = 224;
+constexpr int kMaxFlocks = 28;
+RV_INLINE float dustNote(int record) { return 0.12f / (1 + 0.22f * float(record)); }  // how often one of the swarm leaves a note: the later, the more of them fall
+constexpr int kMaxEnemies = 560, kMaxShots = 512, kMaxBullets = 720, kMaxBeams = 40, kMaxBlasts = 48, kMaxRings = 24, kMaxLoot = 224;
 
 struct World {
     // ---- state (copied whole for a rewind) ----
@@ -229,6 +251,9 @@ struct World {
     i64 tick = 0;
     double beat = 0, start = 0;    // the song's; where the phase began
     float dBeat = 0;               // beats a step
+    float drag = 1;                // SLOW JAM: how fast everything of theirs goes
+    bool sparkling = false;        // a spark's own kill does not sparkle (CONFETTI)
+    int bursting = 0;              // FIREWORKS: bursts left in this step
     float surge = 1;               // how fast what comes at us moves just now: it leaps on the beat and glides until the next (1 over a beat)
     Phase phase = Phase::LeadIn;
     double phaseEnd = 0;
@@ -236,6 +261,8 @@ struct World {
     int players = 1;
     Enemy e[kMaxEnemies];
     int enemies = 0;               // slots in use (some may be off)
+    Flock flock[kMaxFlocks];
+    int dust[2] = {0, 0};          // crackles on each side
     u16 nextId = 1;
     Shot s[kMaxShots];
     int shots = 0;
@@ -253,6 +280,11 @@ struct World {
     int offer[kPlayers][3];        // cuts on the table
     bool chosen[kPlayers];
     bool dropping = false, building = false;
+    // The song's own way up, once in every part (the first game's groove, build, drop, break): four bars it climbs and the swarm gathers round the
+    // rim, then it drops by itself. A press on DROP brings the drop forward, and it lasts the longer.
+    bool rising = false, own = false;  // own: this drop is the song's and costs no hype
+    double riseFrom = 0;
+    float kept[kPlayers] = {};         // the hype there was when it began to climb
     double dropFrom = 0, dropTo = 0;  // the drop's beats
     int dropBy = 0;
     bool over = false, won = false;
@@ -313,6 +345,9 @@ struct World {
     void pack(Player& to, int cuts, u64 seed);  // as somebody who came here record by record
     void stepTrio(int i);
     void spill(V2 at, int value);
+    void lay(int kind, V2 at);                 // a pickup on the record
+    void grant(int i, Single k);
+    void singles(int i, i64 n16, bool on16);   // what the ones that play do
     void stepLoot();
     void take(int i, int cut);
     void gain(Player& q, int what);            // a cut's next dot, or a mashup
@@ -320,7 +355,16 @@ struct World {
     void addHype(int i, float v);
     bool active(int side) const { return dropping || seen(side); }
 
+    // swarm.cpp
+    V2 slot(const Flock& f, float u) const;
+    int muster(Shape shape, int n, int side);  // so many of them, in a figure; -1: no room
+    void disband(int id);
+    void stepFlocks();
+    void stepCrackle(Enemy& x, V2 n, float dist, bool live);
+    void crowd();
     // director.cpp
+    void rise();
+    void hush();                               // nothing of theirs flies any more: the last bar before a drop
     void phrase(bool heavy);
     void rush(int k);
     void squad(Foe f, int n, int side);

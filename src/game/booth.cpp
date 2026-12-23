@@ -139,6 +139,7 @@ void Game::boothWord(const net::Word& w) {
             for (net::StepHash& h : hisHash_) h = {};
             ++repairs_;
             eye_.settle(mine().side, w_->dropping);
+            songAgain_ = 0.05f;
             flipAhead_ = false;
             return;
         default: return;
@@ -182,7 +183,6 @@ void Game::beginTogether() {
     atStart_[0] = start_.carry[0], atStart_[1] = start_.carry[1];
     ++save_.plays;
     w_->begin(start_.setup, start_.carry, 2, 0);
-    recordFrom_ = total();
     link_.beginRun();
     for (net::StepHash& h : hash_) h = {};
     for (net::StepHash& h : hisHash_) h = {};

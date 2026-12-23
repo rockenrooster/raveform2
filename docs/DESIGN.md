@@ -8,6 +8,23 @@ heart (a twin-stick shooter where the music is the game) and changes everything 
 worlds. The bar: it has to wow in what it shows and what it
 plays, far above the first game, with rendering and sound engines of its own, written from scratch.
 
+## 0. The spirit
+
+What made the first game what it is, in its own words, and what is measured here to keep it (`raveform2_headless sim --why`, the auto-aim alone, CLUB;
+the first game: its own `--sim crowd`, 2026-12-23). Whoever changes the rules measures again. RAVEFORM 2 had lost the first three until build 50.
+
+| The first game | There | Here, until build 49 | Here |
+|---|---|---|---|
+| **"The screen is full and the player wins."** Enemies on the screen in ordinary play | 35 to 145 | 4 to 18 | 38 to 120 |
+| "Hundreds of enemies": kills a minute | about 6,500 | 155 to 650 | 1,300 to 10,000 |
+| **"The beat drops when the swarm pours in."** The first drop after | 26 s | 53 to 109 s, or never | 23 to 31 s |
+| Most on the screen as it drops | 200 to 530 | 80 to 105 | 300 to 440 |
+| "What gives is the danger": enemy bullets in the air | 0 to 21 | 1 to 27 | 1 to 14 |
+| **"Briefly overpowered":** pick-ups that change everything for a few bars | 16 boosts | none | 10 singles |
+| "Big numbers are part of the show": the chain | without an end, a run in the billions | x10 | without an end, a set about a billion |
+| Every shot plays the tune, every upgrade adds to the band | yes | since build 49 | yes |
+| Easy: "beatable most of the time (playable by 5-6 year olds)", with the auto-aim alone | yes | yes | yes, also for the clumsy bot |
+
 ## 1. The idea
 
 | Word | What it is |
@@ -16,8 +33,11 @@ plays, far above the first game, with rendering and sound engines of its own, wr
 | **Side A / Side B** | The same record, twice. Side A is dark: light on black vinyl, chrome, lasers. Side B is bright: ink on pearl vinyl, porcelain, a glowing sky. Same tune, same bar, two arrangements. |
 | **FLIP** | One button. A shockwave rolls out from the ship and turns the world over: the sky, the floor, the music, the enemies. It is the dodge, the attack and the best thing on screen. |
 | **The Needle** | A blade of light from the spindle to the rim that sweeps round the record once every two bars. What it touches plays: every enemy sounds its note, and shooters fire. The swarm is the score. |
+| **The swarm** | CRACKLES, small lights by the hundred. They come in figures that dance: the first game's shapes, waves, galaxies, streams along the groove. You mow them down. |
+| **The chain** | Every note gathered makes everything worth one times more, without an end. A hit takes half of it. |
+| **Singles** | Small records that lie on the big one for a while. Fly over one, and for a few bars something outrageous is true. |
 | **Hype** | What the crowd feels. Kills, hits on a headliner and flips on the beat raise it; a hit taken halves it, five seconds without a kill let it cool. |
-| **DROP** | At full hype you drop the beat, when you choose. One bar of build, then both sides at once: the waveform splits the screen, both songs mash up, both weapons fire. |
+| **DROP** | Twice in every record the song climbs and drops the beat by itself, as the swarm pours in. And at full hype you drop it, when you choose. Both sides at once: the waveform splits the screen, both songs mash up, both weapons fire. |
 | **Your band** | Enemies leave notes. Enough of them open three cuts round the ship, in the middle of the fight. Most cuts are an instrument: it joins the song, its weapon goes off on the notes it plays, and those notes are printed on the record's label for the needle to read. |
 | **Mashup** | Two cuts that go together, with two dots each, can be mixed into one. |
 | **Rewind** | A spare life: the record spins back, the last seconds run backwards, sound and all, and you get another go. Every record brings one if none is held. |
@@ -29,7 +49,7 @@ plays, far above the first game, with rendering and sound engines of its own, wr
    of whatever moves (8,000 on the smallest phones).
 3. **You play the song.** Your shots are the tune: fire and it plays, stop and it is gone. Every cut is an instrument, every enemy a
    sound, and by the end of a record the song is half your own.
-4. **You drop the beat.** The song waits for you. The biggest moment in the game is a button you press.
+4. **The beat drops.** Groove, build, drop, break: the song breathes, and so does the swarm. You can press the button early, or on top of it.
 5. **Easy to be brilliant at.** Auto-aim when the right thumb rests; one thumb can finish the game (the owner's rule from the
    first game). Skill makes it louder, not possible.
 
@@ -54,7 +74,17 @@ plays, far above the first game, with rendering and sound engines of its own, wr
   where it will start, with a mark where its gap will be.
 - **Hits.** The ship has cells (5, up to 8): the segments of the ring round it. A hit costs one, clears the bullets close by, gives 2.6 s of safety and halves the
   hype. No cells: a Rewind if one is held, else the needle lifts and the run is over.
-- **Hype** is also the multiplier: x1 to x10. The DROP spends it.
+- **The chain** is the multiplier: 1 and every note gathered in the whole set. A hit halves it, nothing else does. A record is certified by its own part
+  (`Player::mark`), as if the chain had begun with it.
+- **Hype** fills the DROP. The song's own drop costs none: what there was is given back after it.
+- **The song's own drop.** Eight bars of groove (twelve in part 2), four of build, eight of drop. While it builds, the swarm gathers round the rim on both
+  sides like a clock, closes in and rises, the colours drain, the hype goes up; after three bars anybody may press DROP, and it lasts the longer.
+  Who does not gets it on the bar line. (The first game's Short form: 8, 4, 8, 4.)
+- **The swarm.** The director keeps so many crackles near the ship (`kCrowd`), more in a build, twice as many in a drop, a few round a headliner. Shots go
+  through them without losing anything; one in eight leaves a note (fewer later). In a figure they only hold their place; alone they circle the ship and
+  now and then, on the beat, dive at it. The auto-aim shoots what threatens first.
+- **Singles** (`kSingle`): RAINBOW, DOUBLE TIME, FIREWORKS, GIANT, SLOW JAM, MAGNET, BLACK HOLE, LIGHTNING, CONFETTI, CHORUS. 14 to 28 beats, three at once;
+  one is laid down about every 44 beats a little way off, one is inside the golden enemy that comes in part 2.
 - **Notes and cuts** (upgrades). The fallen leave notes; the ship draws them in from 3.6 m. A full meter earns a cut: on the next bar line
   three rings open round the ship, wherever the fight is. Nothing can be taken for a beat; then the one you stay in for two beats is yours.
   Inside a ring you cannot be hurt and bodies are pushed out. After four bars the nearest ring is taken. A level also blows the crowd
@@ -68,7 +98,8 @@ plays, far above the first game, with rendering and sound engines of its own, wr
 
 ## 5. A record, start to finish (about three minutes)
 
-Lead-in (2 bars, the needle drops) → Part 1 (20 bars) → the calm: a cut, your band alone over the chords → Part 2 (24 bars) → the calm →
+Lead-in (2 bars, the needle drops) → Part 1 (20 bars: groove 8, build 4, drop 8) → the calm: a cut, your band alone over the chords → Part 2
+(24 bars: groove 12, build 4, drop 8) → the calm →
 the Headliner (the boss, 25 to 60 s) → run-out (the certification) → the next record.
 
 The records climb from 110 BPM (the owner's rule for the first game: start at 110 and scale up).
@@ -96,6 +127,10 @@ SNARE (lays wires that snap on two and four), WOBBLE (jelly, splits), ECHO (thre
 beams), LOOP (a ring that closes a step a beat), SIREN (a turning beam), CLAP (two plates that slam shut), SUB (a slow giant
 that shakes the floor), GLITCH (teleports off the beat), ARP (a snake), PEAK (bursts and sets off its neighbours), DRONE
 (bombs from above), PHASER (flips sides by itself), STEREO (on both sides at once), MUTE (a bubble of silence).
+
+**CRACKLE** is the swarm (`src/sim/swarm.cpp`): the crackle of the vinyl, come alive. Its figures are the first game's enemies drawn in lights
+(hexagon, arrowhead, square, two stars, triangle) and what an oscilloscope draws (a waveform bent into a ring, 1:2, 2:3, 3:4); on every bar line
+one turns into the next, and on every beat a flash runs round it. Those that fall together are one note, up and down the song's scale.
 
 **Melody waves.** The record is a circular piano roll: angle is time, radius is pitch. NOTE formations are the song's hook
 written on the disc, and the needle plays them.

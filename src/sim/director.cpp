@@ -172,12 +172,33 @@ void World::phrase(bool second) {
     }
 }
 
+void World::hush() {
+    dir.floodAt = -1;
+    for (int k = 0; k < bullets; ++k)
+        if (b[k].on) b[k].on = false, emit(Ev::Clear, b[k].pos, {}, 0, 0, 0, 0, b[k].side);
+    for (Beam& x : beam) x.on = false;
+    for (Blast& x : blast) x.on = false;
+    for (Ring& x : ring) x.on = false;
+}
+
+// The song begins to climb: four bars to its drop. Round the rim, on both sides, the swarm gathers.
+void World::rise() {
+    rising = true;
+    riseFrom = std::floor(beat / 4 + 1e-6) * 4;
+    dropFrom = riseFrom + 16, dropTo = dropFrom + 32;
+    phaseEnd = dropTo;
+    for (int i = 0; i < kPlayers; ++i) kept[i] = p[i].hype;
+    const int n = 54 + 3 * setup.record;
+    for (int side = 0; side < 2; ++side) muster(Shape::Rim, n, side), muster(Shape::Rim, active(side) ? n : n / 2, side);
+    emit(Ev::Rise, {}, {}, 16, 0, 0, 0, 2, dropFrom);
+}
+
 // The drop: they pour in on every beat, on both sides at once, to be mown down.
 void World::rush(int k) {
     const Player& q = p[dropBy];
     const RecordDef& R = kRecord[setup.record];
     const bool fight = phase == Phase::Boss;
-    const int n = minv(fight ? 5 : 9 + setup.record / 3, (fight ? 24 : 90) - alive[0] - alive[1]);
+    const int n = minv(fight ? 3 : 4 + setup.record / 3, (fight ? 16 : 50) - alive[0] - alive[1]);
     const float a0 = float(k) * 0.83f;
     for (int i = 0; i < n; ++i) {
         const float u = float(i) / float(n);
@@ -189,7 +210,7 @@ void World::rush(int k) {
             default: at = q.pos + ddir(a0 + kTau * u) * 10.5f; break;                                 // a ring round the ship
         }
         Foe f = Foe::Tick;
-        if (!fight && i % 5 == 4) {
+        if (!fight && i % 3 == 2) {
             f = R.cast[rng.i(R.castN)];
             if (f == Foe::Note || f == Foe::Loop || f == Foe::Clap || f == Foe::Chord || kFoe[int(f)].cost > 3.0f) f = Foe::Hat;
         }
@@ -199,6 +220,8 @@ void World::rush(int k) {
 
 void World::stepDirector() {
     Director& D = dir;
+    if (dropping && setup.mode != Mode::Listen && passed(beat, dBeat, 4) && beat > dropFrom + 2 && beat < dropTo - 5)  // on every bar another tide
+        for (int side = 0; side < 2; ++side) muster(Shape::Pour, phase == Phase::Boss ? 30 : 44 + 2 * setup.record, side);
     if (dropping && setup.mode != Mode::Listen && beat > dropFrom + 0.6 && beat < dropTo - 2 && passed(beat, dBeat, 1)) rush(int(std::floor(beat - dropFrom + 0.01)));
     for (Pend& q : D.pend)
         if (q.at >= 0 && beat >= q.at) {
@@ -218,18 +241,56 @@ void World::stepDirector() {
     }
     if (setup.mode == Mode::Listen) return;
     const bool busy = dropping || building;
+    const bool fight = phase == Phase::Part1 || phase == Phase::Part2 || (phase == Phase::Boss && !boss.dead);
+    if (fight && !busy && D.singleAt >= 0 && beat >= D.singleAt) {  // a single, a little way off: worth the flight
+        D.singleAt = phase == Phase::Boss ? beat + 56 : (beat + 44 < phaseEnd - 40 ? beat + 44 : -1);
+        if (D.played == (1 << kSingles) - 1) D.played = 0;
+        int k = setup.record == 0 && D.played == 0 ? 0 : rng.i(kSingles);
+        while ((D.played >> k) & 1) k = (k + 1) % kSingles;
+        D.played = u16(D.played | 1 << k);
+        const Player& q = p[players > 1 ? rng.i(2) : 0];
+        const V2 out = norm(q.pos * -1.0f, ddir(rng.f() * kTau));
+        lay(kSingleAt + k, q.pos + rot(out, rng.f(-1.0f, 1.0f)) * 10.5f);
+    }
+    if (fight && !busy && D.goldAt >= 0 && beat >= D.goldAt) {  // one of the cast in gold: big, tough, and with a single inside
+        D.goldAt = -1;
+        static const Foe kWho[] = {Foe::Kick, Foe::Snare, Foe::Wobble, Foe::Echo, Foe::Phaser, Foe::Drone};
+        Foe f = Foe::Kick;
+        for (int n = 0; n < 12; ++n) {
+            const Foe c = kRecord[setup.record].cast[rng.i(kRecord[setup.record].castN)];
+            for (const Foe w : kWho)
+                if (c == w) f = c, n = 99;
+        }
+        const Player& q = closest({}, p[0].side);
+        if (Enemy* x = spawn(f, inside(q.pos + norm(q.pos * -1.0f, ddir(rng.f() * kTau)) * 13.0f, 21), p[0].side, 2)) x->flags = kGold, x->hp = x->hpMax = (26.0f + 6.0f * float(setup.record)) * hpScale();
+    }
     switch (phase) {
         case Phase::LeadIn:
             if (beat >= phaseEnd) phaseTo(Phase::Part1);
             break;
         case Phase::Part1:
         case Phase::Part2: {
+            if (busy && !rising && !own && D.riseAt >= 0 && D.riseAt < dropTo + 4) D.riseAt = dropTo + 4, phaseEnd = D.riseAt + 48;  // a drop the player earned: the song's comes after it
+            if (!busy && !rising && D.riseAt >= 0 && beat >= D.riseAt) D.riseAt = -1, rise();
+            if (rising) {
+                const float u = sat((beat - riseFrom) / 12);  // the crowd goes up with it: after three bars anybody may drop it
+                for (int i = 0; i < players; ++i) {
+                    const float was = p[i].hype;
+                    p[i].hype = maxv(was, lerp(kept[i], 1.0f, u));
+                    if (was < 1 && p[i].hype >= 1) emit(Ev::HypeFull, p[i].pos, {}, 1, 0, i);
+                }
+                if (!building && beat >= dropFrom - 4) {  // nobody did: the song does it by itself
+                    building = own = true, dropBy = 0;
+                    for (int i = 0; i < players; ++i) ++p[i].drops;
+                    hush();
+                }
+            }
             if (beat >= D.nextAt && beat < phaseEnd - 10) {
                 D.nextAt += 16;
-                phrase(phase == Phase::Part2);
+                if (!busy && !(rising && beat > riseFrom + 6)) phrase(phase == Phase::Part2);
             }
             // Too quiet: the next ones come sooner.
-            if (alive[0] + alive[1] < 5 && D.nextAt - beat > 5 && beat - start > 12 && beat < phaseEnd - 14 && passed(beat, dBeat, 4)) D.nextAt = std::floor(beat / 4 + 1) * 4;
+            if (!busy && !rising && alive[0] + alive[1] < 5 && D.nextAt - beat > 5 && beat - start > 12 && beat < phaseEnd - 14 && passed(beat, dBeat, 4)) D.nextAt = std::floor(beat / 4 + 1) * 4;
             for (int i = 0; i < players; ++i) {
                 const Player& q = p[i];
                 if (beat < D.cellAt || q.cells >= q.cellsMax || q.down) continue;

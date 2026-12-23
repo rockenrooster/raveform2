@@ -112,6 +112,25 @@ static double threadCycles() {
 static double threadCycles() { return threadCpuSeconds() * 2e9; }
 #endif
 
+// How full the screen is: enemies and bullets of this side (in a drop of both) that the game's camera shows (Game::camera, a 20:9 phone).
+struct Seen { double foes = 0, bullets = 0, n = 0, most = 0; };
+static void lookAround(const sim::World& w, Seen& s) {
+    const sim::Player& q = w.p[0];
+    V2 want = q.pos * 0.80f + q.vel * 0.13f + q.aimAt * 0.5f;
+    const float zoom = w.dropping ? 1.12f : (w.boss.on ? 1.12f : 1.0f);
+    if (w.boss.on && !w.boss.dead) want = lerp(want, w.boss.pos, 0.20f);
+    const V3 at = ground(want, 0), eye = at + V3{0, 13.2f, 15.4f} * zoom;
+    const M4 vp = perspective(0.86f, 2400.0f / 1080, 0.3f, 420.0f, 0.20f) * lookAt(eye, at, {0, 1, 0});
+    auto shown = [&](V2 g) {
+        const V4 c = mul(vp, v4(ground(g, 0.4f), 1));
+        return c.w > 0 && c.x > -c.w && c.x < c.w && c.y > -c.w && c.y < c.w;
+    };
+    int n = 0, b = 0;
+    for (int i = 0; i < w.enemies; ++i) n += w.e[i].on && w.e[i].birth < 0.5f && (w.dropping || w.e[i].side == 2 || w.e[i].side == q.side) && shown(w.e[i].pos);
+    for (int i = 0; i < w.bullets; ++i) b += w.b[i].on && (w.b[i].side == 2 || w.b[i].side == q.side) && shown(w.b[i].pos);
+    s.foes += n, s.bullets += b, s.n += 1, s.most = maxv(s.most, double(n));
+}
+
 static int simulate(int argc, char** argv) {
     int from = 1, to = 10, first = 0, only = -1, onlyLv = 0, seeds = 6, skill = 1, level = 1, two = 1;
     bool carry = false, trace = false, causes = false;
@@ -136,6 +155,8 @@ static int simulate(int argc, char** argv) {
         double mins = 0, cuts = 0, hits = 0, boss = 0, kills = 0, drops = 0, flips = 0, score = 0;
         int won = 0, runs = 0, most = 0, bosses = 0, mostB = 0;
         int why[2][int(sim::Why::Count)] = {};
+        Seen seen[4];  // part 1, part 2, the drops, the headliner
+        double firstDrop = 0, noDrop = 0;
         double worst = 0, lost[3] = {}, spent[3] = {};  // what the headliner loses and in how many beats: by itself, while a drop builds, in the drop
         for (int sd = 0; sd < seeds; ++sd) {
             if (carry && gone[size_t(sd)]) continue;
@@ -157,6 +178,7 @@ static int simulate(int argc, char** argv) {
             sim::Bot bot, mate;
             bot.skill = mate.skill = skill, bot.rng.reseed(u64(sd + first) * 7 + 5), mate.rng.reseed(u64(sd + first) * 13 + 11);
             i64 n = 0;
+            bool dropped = false;
             double bossFrom = 0;
             sim::Phase last = sim::Phase::Over;
             while (!w.over && n < 120 * 60 * 12) {
@@ -169,12 +191,24 @@ static int simulate(int argc, char** argv) {
                 const float hpWas = w.boss.on ? w.boss.hp : 0;
                 w.step(in);
                 worst = maxv(worst, nowSeconds() - t0);
+                if (causes && n % 30 == 0 && w.phase >= sim::Phase::Part1 && w.phase <= sim::Phase::Boss) {
+                    if (w.dropping) lookAround(w, seen[2]);
+                    else if (w.phase == sim::Phase::Part1) lookAround(w, seen[0]);
+                    else if (w.phase == sim::Phase::Part2) lookAround(w, seen[1]);
+                    else if (w.phase == sim::Phase::Boss) lookAround(w, seen[3]);
+                }
+                if (w.dropping && w.p[0].drops == drops0 + 1 && !dropped) dropped = true, firstDrop += double(n) / 120;
                 if (w.phase == sim::Phase::Boss && w.boss.on && !w.boss.dead) lost[mood] += double(hpWas - w.boss.hp), spent[mood] += double(w.dBeat);
                 ++n;
                 for (int i = 0; i < w.evs; ++i) {
                     if (w.ev[i].type == sim::Ev::RewindUse) w.p[0].cells = 3, w.p[0].safe = 3;
                     if (w.ev[i].type == sim::Ev::Hurt || w.ev[i].type == sim::Ev::RewindUse) ++why[w.boss.on][w.ev[i].b % int(sim::Why::Count)];
                     if (trace && w.ev[i].type == sim::Ev::Hurt) std::printf("    hit at %5.1f s (%s), %d cells left, side %c, %d + %d about, %d bullets\n", double(n) / 120, kPh[int(w.phase)], w.p[0].cells, "AB"[w.p[0].side], w.alive[0], w.alive[1], w.bullets);
+                }
+                if (trace && std::floor(w.beat / 4) != std::floor((w.beat - double(w.dBeat)) / 4)) {
+                    int figs = 0;
+                    for (const sim::Flock& f : w.flock) figs += f.on;
+                    std::printf("    bar %3.0f %s%s%s  swarm %3d + %3d in %2d figures, others %2d + %2d, side %c, hype %.2f, chain of cuts %d\n", w.beat / 4, w.rising ? "climbs " : "", w.building ? "holds " : "", w.dropping ? "DROP" : "", w.dust[0], w.dust[1], figs, w.alive[0], w.alive[1], "AB"[w.p[0].side], double(w.p[0].hype), w.p[0].level);
                 }
                 if (w.phase != last) {
                     if (w.phase == sim::Phase::Boss) bossFrom = double(n) / 120;
@@ -184,8 +218,8 @@ static int simulate(int argc, char** argv) {
                 }
                 most = maxv(most, w.alive[0] + w.alive[1]), mostB = maxv(mostB, w.bullets);
             }
-            won += w.won;
-            mins += double(n) / 7200, hits += w.p[0].hits - hits0, kills += w.p[0].kills - kills0, drops += w.p[0].drops - drops0, flips += w.p[0].flips - flips0, score += double(w.p[0].score);
+            won += w.won, noDrop += !dropped;
+            mins += double(n) / 7200, hits += w.p[0].hits - hits0, kills += w.p[0].kills - kills0, drops += w.p[0].drops - drops0, flips += w.p[0].flips - flips0, score += double(w.p[0].mark);
             for (int c = 0; c < sim::kCuts; ++c) cuts += w.p[0].cut[c] - start.cut[c];
             kept[size_t(sd)] = w.p[0];
             gone[size_t(sd)] = !w.won;
@@ -194,10 +228,15 @@ static int simulate(int argc, char** argv) {
         const double k = 1.0 / runs;
         std::printf("%-15s %4d %3d  %7.2f %5.1f %7.1f %6.0f %6.1f %6.1f %6.1f %10.0f  %3d + %3d b   %6.0f\n", song(r).title, runs, won, mins * k, hits * k, bosses ? boss / bosses : 0, kills * k, cuts * k, drops * k, flips * k, score * k, most, mostB,
                     worst * 1e6);
+        if (causes) {
+            std::printf("    on the screen: enemies (most) / bullets  part 1 %.0f (%.0f) / %.0f,  part 2 %.0f (%.0f) / %.0f,  drop %.0f (%.0f),  headliner %.0f / %.0f\n", seen[0].foes / maxv(seen[0].n, 1.0), seen[0].most, seen[0].bullets / maxv(seen[0].n, 1.0),
+                        seen[1].foes / maxv(seen[1].n, 1.0), seen[1].most, seen[1].bullets / maxv(seen[1].n, 1.0), seen[2].foes / maxv(seen[2].n, 1.0), seen[2].most, seen[3].foes / maxv(seen[3].n, 1.0), seen[3].bullets / maxv(seen[3].n, 1.0));
+            std::printf("    %.0f kills a minute; first drop after %.0f s; records without a drop: %.0f of %d\n", kills / maxv(mins, 0.01), firstDrop / maxv(double(runs) - noDrop, 1.0), noDrop, runs);
+        }
         if (causes) std::printf("    the headliner loses a beat: %.1f, in a build %.1f, in a drop %.1f (it has %.0f)\n", lost[0] / maxv(spent[0], 1.0), lost[1] / maxv(spent[1], 1.0), lost[2] / maxv(spent[2], 1.0), double(w.boss.hpMax));
         if (causes)
             for (int b = 0; b < 2; ++b)
-                std::printf("    %-9s body %4.1f  bullet %4.1f  beam %4.1f  blast %4.1f  ring %4.1f  boss %4.1f  flood %4.1f\n", b ? "headliner" : "record", why[b][0] * k, why[b][1] * k, why[b][2] * k, why[b][3] * k, why[b][4] * k, why[b][5] * k, why[b][6] * k);
+                std::printf("    %-9s body %4.1f  bullet %4.1f  beam %4.1f  blast %4.1f  ring %4.1f  boss %4.1f  flood %4.1f  swarm %4.1f\n", b ? "headliner" : "record", why[b][0] * k, why[b][1] * k, why[b][2] * k, why[b][3] * k, why[b][4] * k, why[b][5] * k, why[b][6] * k, why[b][7] * k);
     }
     return 0;
 }

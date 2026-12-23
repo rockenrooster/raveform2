@@ -598,7 +598,7 @@ void Engine::census(char* out, size_t n) const {
 
 void Engine::swarm(float midi, float vel, float pan) {
     const int k = clampv(int(midi), 0, 127);
-    if (time_ - swarmAt_[k] < 0.11) return;
+    if (time_ - swarmAt_[k] < 0.11 || swarmLoad_ > 7) return;  // (more than that at once is no music, and a phone has other things to play)
     swarmAt_[k] = time_;
     swarmLoad_ += 1;
     voice(-1, g_pluck[side_], midi, vel * 1.15f / std::sqrt(1 + 0.4f * swarmLoad_), pan, 0.3f);

@@ -14,6 +14,7 @@ constexpr int kPlayers = 2;
 
 enum class Foe : u8 {
     Tick, Note, Kick, Hat, Snare, Wobble, Wob2, Echo, Chord, Loop, Siren, Clap, Sub, Glitch, ArpHead, ArpBody, Peak, Drone, Phaser, Stereo, Mute,
+    Crackle,             // the swarm (sim/swarm.cpp)
     Count
 };
 constexpr int kFoes = int(Foe::Count);
@@ -51,6 +52,12 @@ enum class Mash : u8 { LaserShow, Downpour, WallOfSound, Swarm, Turntablism, Cha
 constexpr int kMashes = int(Mash::Count), kMashAt = 100;  // (in an offer: kMashAt + which)
 struct MashDef { const char* name; const char* brief; Cut a, b; };
 extern const MashDef kMash[kMashes];
+
+// Singles, the first game's boosts: a small record lies on the big one for a while. Fly over it, and for a few bars something outrageous is true.
+enum class Single : u8 { Rainbow, DoubleTime, Fireworks, Giant, SlowJam, Magnet, BlackHole, Lightning, Confetti, Chorus, Count };
+constexpr int kSingles = int(Single::Count), kSingleAt = 10;  // (as a pickup: kSingleAt + which)
+struct SingleDef { const char* name; const char* what; float beats; u32 col; };
+extern const SingleDef kSingle[kSingles];
 
 enum class Phase : u8 { LeadIn, Part1, Pick1, Part2, Pick2, BossIn, Boss, RunOut, Over };
 enum class Mode : u8 { Set, After, Listen };

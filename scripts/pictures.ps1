@@ -5,13 +5,16 @@ param([string[]]$Names = @(), [switch]$Install)
 $p = '--scene play --fresh --taught --bot steady --tier 3'
 $all = [ordered]@{
     title = @('--scene game --fresh --seed 5 --tier 3', 260)
+    climb = @("$p --record 1 --side A --seed 6 --phase part1 --at 40", 120)
+    swarm = @("$p --record 7 --side A --seed 9 --phase part2 --at 5 --cuts harmony:1", 60)
+    pour  = @("$p --record 6 --side A --seed 3 --phase part1 --at 47 --cuts harmony:2,sequencer:1,sidechain:1 --no-hud", 300)
     start = @("$p --record 1 --seed 5 --no-hud", 200)
     drop  = @("$p --record 1 --seed 5 --phase part2 --at 30 --cuts harmony:2,splash:1,hype --no-hud", 430)
     b     = @("$p --record 1 --side B --seed 8 --phase part1 --at 40 --no-hud", 40)
     mash  = @("$p --record 7 --side B --seed 5 --phase part1 --at 26 --no-hud", 40)
     boss  = @("$p --record 1 --seed 5 --phase boss --at 12", 60)
     choir = @("$p --record 9 --seed 14 --phase bossdead --at 4.6 --no-hud", 170)
-    cuts  = @("$p --record 2 --seed 5 --phase part2 --at 0 --cuts hi-hats:2,laser:2,quills:2,blot:1,sidechain:2,feedback:2,harmony:2", 472)
+    cuts  = @("$p --record 1 --seed 5", 1512)
     '5'   = @("$p --record 5 --seed 11 --phase part2 --at 44 --cuts random:10", 60)
 }
 $do = @($(if ($Names.Count) { $Names } else { $all.Keys }) | ForEach-Object { [pscustomobject]@{ n = "$_"; a = $all["$_"][0]; f = $all["$_"][1] } })

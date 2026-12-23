@@ -805,6 +805,29 @@ void dancer(Mesh& m) {
     m.radius = 1.9f;
 }
 
+// One of the swarm, by hand as well, for there are hundreds: twelve facets, chrome in front, a burning tail.
+void crackle(Mesh& m) {
+    const int n = 6;
+    const V3 nose{0.66f, 0, 0}, tail{-0.44f, 0, 0};
+    auto facet = [&](V3 a, V3 b, V3 c, u8 metal, u8 rough, u8 glow, u8 tint) {
+        const V3 nn = norm(cross(b - a, c - a));
+        for (const V3& q : {a, b, c}) {
+            MeshVertex v{};
+            v.p[0] = q.x, v.p[1] = q.y, v.p[2] = q.z;
+            v.n[0] = i8(nn.x * 127), v.n[1] = i8(nn.y * 127), v.n[2] = i8(nn.z * 127);
+            v.mat[0] = metal, v.mat[1] = rough, v.mat[2] = glow, v.mat[3] = tint;
+            m.i.push_back(u16(m.v.size())), m.v.push_back(v);
+        }
+    };
+    for (int i = 0; i < n; ++i) {
+        const float a0 = kTau * float(i) / float(n), a1 = kTau * float(i + 1) / float(n);
+        const V3 p0{0.02f, 0.26f * std::cos(a0), 0.26f * std::sin(a0)}, p1{0.02f, 0.26f * std::cos(a1), 0.26f * std::sin(a1)};
+        facet(nose, p0, p1, 215, 60, 45, 120);
+        facet(tail, p1, p0, 0, 120, 255, 255);
+    }
+    m.radius = 0.7f;
+}
+
 }  // namespace
 
 void sculptAll(ModelPack& out, const char* only) {
@@ -829,6 +852,9 @@ void sculptAll(ModelPack& out, const char* only) {
     Mesh d;
     dancer(d);
     put(Mdl::Dancer, d);
+    Mesh c;
+    crackle(c);
+    put(Mdl::Crackle, c);
     std::printf("dancer %zu triangles; all: %zu vertices, %zu triangles, %zu KB\n", d.i.size() / 3, out.verts.size(), out.idx.size() / 3,
                 (out.verts.size() * sizeof(MeshVertex) + out.idx.size() * 2) >> 10);
 }

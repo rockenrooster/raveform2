@@ -48,6 +48,7 @@ In Bot::play(const World& w, int who) {
                 for (int i = 0; i < w.enemies; ++i) {
                     const Enemy& e = w.e[i];
                     if (!e.on || e.birth > 0.8f || (e.side != 2 && e.side != q.side) || e.stun > 0.3f) continue;
+                    if (len2(e.pos - q.pos) > 144) continue;
                     if (clumsy && (len2(e.pos - q.pos) > 30 || hashf(u32(e.id) + u32(w.beat * 0.25)) < 0.25f)) continue;
                     const float r = kFoe[int(e.type)].r + 1.4f + (e.type == Foe::Kick && e.state ? 1.6f : 0.0f);
                     const V2 g = e.pos + e.vel * t - at;

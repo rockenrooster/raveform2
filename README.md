@@ -36,17 +36,23 @@ It is the sequel to [RAVEFORM](https://github.com/rockenrooster/raveform).
 - **The Needle** sweeps round the record and plays it. What it touches sounds, and fires. Each side has its own Needle.
 - **FLIP**: the crowd near you is thrown in the air, the bullets round you are gone. On the beat it is **in the mix**: wider, harder, and
   ready again at once.
-- Fill the crowd's hype and press **DROP**: the world holds its breath, the border tears across the record, and for eight bars
-  everything is yours.
+- **The swarm** dances over the record in hundreds of lights. Mow it down.
+- The song climbs, the swarm gathers round the rim, and then **the beat drops** as they pour in: the border tears across the record, both sides play at
+  once, and for eight bars everything is yours. Fill the crowd's hype and press **DROP** to have it whenever you like.
+- **Singles** lie on the record now and then. Fly over one: RAINBOW, GIANT, BLACK HOLE, FIREWORKS and six more, for a few bars.
 - The ring round your ship is its life: each hit takes a segment.
-- The fallen leave **notes**. Gather enough and three **cuts** open around you, in the middle of the fight: fly into one, stay two beats,
+- The fallen leave **notes**. Each makes everything worth more: a chain without an end, until a hit halves it. Gather enough and three **cuts** open around you, in the middle of the fight: fly into one, stay two beats,
   and it is yours.
 - **Your cuts are your band.** Half of them are an instrument that joins the song, and their weapon goes off on the notes they play: the big
   kick drum is a cut too. Look at the record's label: your music is printed there, and the needle plays it.
 - Some cuts go together. Two of them, well worn in, become a **mashup**: LASER SHOW, DOWNPOUR, ORCHESTRA, TURNTABLISM and five more.
 - Out of cells? **REWIND**: the record spins back three seconds. You get one with every record.
 
-<p align="center"><img src="docs/pictures/cuts.jpg" width="860" alt="Three cuts open around the ship in the middle of a fight; the player's own band is printed on the record's label"></p>
+<p align="center"><img src="docs/pictures/climb.jpg" width="860" alt="Two bars to the drop: the swarm has gathered round the record as a curtain of lights and closes in"></p>
+
+<p align="center"><img src="docs/pictures/pour.jpg" width="860" alt="The beat has dropped: both sides at once, the swarm pours in"></p>
+
+<p align="center"><img src="docs/pictures/cuts.jpg" width="860" alt="Three cuts open around the ship while the song climbs to its drop"></p>
 
 <p align="center"><img src="docs/pictures/ship.jpg" width="860" alt="The ship on three records: a crystal needle in a ring of cells, open in front"></p>
 

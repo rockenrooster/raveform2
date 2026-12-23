@@ -362,16 +362,24 @@ void Game::uiPlay() {
     // Score and what a kill is worth now.
     glass(true);
     const i64 sum = total();
-    scoreShown_ += (float(sum) - scoreShown_) * 0.22f;
-    char n[48];
-    commas(i64(scoreShown_ + 0.5f), n, sizeof n);
-    if (std::fabs(float(sum) - scoreShown_) < 2) commas(sum, n, sizeof n);
+    scoreShown_ += (double(sum) - scoreShown_) * 0.22;
+    char n[48], num[48];
+    commas(i64(scoreShown_ + 0.5), n, sizeof n);
+    if (std::fabs(double(sum) - scoreShown_) < 2) commas(sum, n, sizeof n);
     if (mode_ != sim::Mode::Listen) {
         ui_.text(n, left, 26 * dp + env_.top, 14 * dp, kGroove, ink(1), {kLeft, 0.02f});
-        std::snprintf(n, sizeof n, "X%d", q.mult());
-        ui_.text(n, left, 50 * dp + env_.top, 11 * dp, kGroove, accent(glass_ ? 0 : 1), {kLeft, 0.02f});
+        // The chain: what everything is worth now. It swells as it grows, and turns to danger's colour when a hit halves it.
+        const double was = chainShown_;
+        chainShown_ += (double(q.chain) - chainShown_) * (double(q.chain) < chainShown_ ? 0.10 : 0.35);
+        if (std::fabs(double(q.chain) - chainShown_) < 1.5) chainShown_ = double(q.chain);
+        chainPop_ = maxv(damp(chainPop_, 0, 7, 0.016f), sat(float(chainShown_ - was) * 0.12f));
+        commas(1 + i64(chainShown_ + 0.5), num, sizeof num);
+        std::snprintf(n, sizeof n, "X%s", num);
+        const float cs = (12.5f + 2.2f * chainPop_) * dp;
+        ui_.text(n, left, 50 * dp + env_.top, cs, kGroove, double(q.chain) < chainShown_ ? shownDanger() : accent(glass_ ? 0 : 1), {kLeft, 0.02f});
+        const float cw = maxv(ui_.width(n, 12.5f * dp, kGroove, 0.02f) + 14 * dp, 48 * dp);
         for (int i = 0; i < (w_->players > 1 ? 0 : q.rewinds); ++i) {  // rewinds held: two arrows back
-            const float x = left + 48 * dp + float(i) * 24 * dp;
+            const float x = left + cw + float(i) * 24 * dp;
             ui_.text("<<", x, 50 * dp + env_.top, 9 * dp, kText, ink(0.9f), {kLeft, -0.35f});
         }
         // Notes gathered toward the next cut.
@@ -381,6 +389,24 @@ void Game::uiPlay() {
         if (xpShown_ > 0.02f) ui_.box(left + bw * xpShown_ * 0.5f, by, maxv(bw * xpShown_, 5 * dp), 5 * dp, 2.5f * dp, full >= 1 ? accent(2, 0.65f + 0.35f * m_.kick) : accent(glass_ ? 1 : 3));
         std::snprintf(n, sizeof n, "CUT %d", q.level + 1);
         ui_.text(n, left + bw + 8 * dp, by, 7 * dp, kText, ink(0.75f), {kLeft, 0.12f});
+    }
+    // What plays just now, and for how long; and the names of the singles that lie on the record.
+    if (mode_ != sim::Mode::Listen) {
+        float y = 90 * dp + env_.top;
+        for (int k = 0; k < sim::kSingles; ++k) {
+            if (q.single[k] <= 0) continue;
+            const V4 c = shown(singleColour(k, glass_), 1);
+            const float w = 104 * dp, u = q.single[k] / sim::kSingle[k].beats;
+            ui_.text(sim::kSingle[k].name, left, y, 8 * dp, kGroove, c, {kLeft, 0.04f, 0, 1.8f * dp, paper(0.7f)});
+            ui_.box(left + w * 0.5f, y + 9.5f * dp, w, 3 * dp, 1.5f * dp, ink(0.2f)), ui_.box(left + w * u * 0.5f, y + 9.5f * dp, maxv(w * u, 3 * dp), 3 * dp, 1.5f * dp, c);
+            y += 24 * dp;
+        }
+        for (const sim::Pickup& c : w_->pick) {
+            V2 px;
+            if (!c.on || c.kind < sim::kSingleAt || !onScreen(ground(c.pos, 3.3f), px)) continue;
+            const int k = c.kind - sim::kSingleAt;
+            ui_.text(sim::kSingle[k].name, px.x, px.y, 9 * dp, kGroove, ink(1), {kMid, 0.04f, 0, 3 * dp, paper(0.8f)});
+        }
     }
     // The groove along the top: how far the record has played, or how much is left of the headliner.
     const float gw = W * 0.30f, gy = 22 * dp + env_.top;
@@ -395,9 +421,38 @@ void Game::uiPlay() {
         const float u = float(sat(float((w_->beat - w_->start) / maxv(w_->phaseEnd - w_->start, 1.0)))), all = (w_->phase == Phase::Part2 ? 0.5f : 0.0f) + 0.5f * u;
         if (mode_ != sim::Mode::Listen) {
             ui_.box(cx, gy, gw, 2.5f * dp, 1.2f * dp, ink(0.28f));
+            // The song's form can be read ahead, as in the first game: it climbs in four steps, then it drops.
+            const double from = w_->rising || w_->own ? w_->riseFrom : (w_->dir.riseAt >= 0 ? w_->dir.riseAt : -1), span = maxv(w_->phaseEnd - w_->start, 1.0);
+            for (int half = 0; half < 2; ++half) {
+                const bool now = half == (w_->phase == Phase::Part2);
+                if (now ? from < 0 : half == 0) continue;  // (behind us)
+                const float a = now ? float((from - w_->start) / span) : 0.5f, d = now ? float(16 / span) : 1.0f / 6, x0 = cx - gw * 0.5f + gw * 0.5f * float(half);
+                for (int k = 0; k < 4; ++k) {
+                    const float h = (4.0f + 2.2f * float(k)) * dp, w = gw * 0.5f * d / 4;
+                    ui_.box(x0 + gw * 0.5f * a + w * (float(k) + 0.5f), gy, w - 1.5f * dp, h, 1.2f * dp, accent(glass_ ? 0 : 1, now && w_->rising ? 0.95f : 0.55f));
+                }
+                const float x1 = x0 + gw * 0.5f * (a + d), wd = x0 + gw * 0.5f - x1;
+                ui_.box(x1 + wd * 0.5f, gy, wd - 2 * dp, 11 * dp, 3 * dp, accent(2, now && w_->dropping ? 0.70f + 0.30f * m_.kick : 0.62f));
+            }
             ui_.box(cx - gw * 0.5f + gw * all * 0.5f, gy, maxv(gw * all, 2.0f), 2.5f * dp, 1.2f * dp, ink(0.95f));
+            const double left = (w_->rising || w_->building ? w_->dropFrom : from) - w_->beat;
+            if (w_->rising || w_->building) {
+                char t[32];
+                const int bars = int(std::ceil(left / 4 - 0.01));
+                if (bars > 1) std::snprintf(t, sizeof t, "DROP IN %d", bars), ui_.text(t, cx, gy + 19 * dp, 9 * dp, kGroove, accent(2, 0.75f + 0.25f * m_.kick), {kMid, 0.08f, 0, 2.2f * dp, paper(0.7f)});
+            }
             ui_.box(cx - gw * 0.5f + gw * all, gy, 9 * dp, 9 * dp, 4.5f * dp, accent(glass_ ? 0 : 1), ink(1), 1.4f * dp);
             ui_.box(cx, gy, 2 * dp, 9 * dp, 0, ink(0.5f)), ui_.box(cx + gw * 0.5f, gy, 2 * dp, 13 * dp, 0, ink(0.8f));
+        }
+    }
+    if (w_->building && mode_ != sim::Mode::Listen) {
+        const double left = w_->dropFrom - w_->beat;
+        const int n2 = int(std::ceil(left - 0.02));
+        if (n2 >= 1 && n2 <= 3) {
+            const float ph = float(double(n2) - left);  // 0 as the number falls
+            char t[8];
+            std::snprintf(t, sizeof t, "%d", n2);
+            ui_.text(t, cx, H * 0.53f, (74 + 46 * std::exp(-7 * maxv(ph, 0.0f))) * dp, kGroove, accent(glass_ ? 0 : 2, 0.92f * (1 - 0.75f * sat(ph))), {kMid, 0, 14 * dp});
         }
     }
     glass(false);
@@ -459,12 +514,20 @@ void Game::uiPlay() {
     // What to do, said once.
     if (mode_ == sim::Mode::Set) {
         const double in = w_->beat - w_->start;
-        if (w_->phase == Phase::LeadIn && in > 5) hint(0, "LEFT THUMB FLIES. YOUR SHIP FIRES:|ITS SHOTS PLAY THE TUNE.", 7);
-        if (w_->phase == Phase::Part1 && in > 17) hint(1, "THE NEEDLE PLAYS THE RECORD.|WHAT IT TOUCHES FIRES.", 6);
-        if (w_->phase == Phase::Part1 && in > 33 && q.flips == 0) hint(2, "FLIP THE RECORD TO THE OTHER SIDE.|ON THE BEAT IS BEST.", 14);
-        if (w_->phase == Phase::Part1 && q.xp > 6 && q.level == 0) hint(6, "THEY DROP NOTES. GATHER THEM:|ENOUGH OF THEM MAKE A CUT.", 6);
-        if (q.hype >= 1 && q.drops == 0) hint(3, "THE CROWD IS READY. PRESS DROP.", 12);
-        if (w_->phase == Phase::Part2 && in > 8) hint(4, "AIM WITH THE RIGHT THUMB|AND YOU FIRE TWICE AS FAST.", 6);
+        // Part 1: who fires, what falls, the other side, the climb. Part 2: the needle, the singles, the second thumb.
+        if (w_->phase == Phase::LeadIn && in > 4) hint(0, "LEFT THUMB FLIES. YOUR SHIP FIRES:|ITS SHOTS PLAY THE TUNE.", 6);
+        if (w_->phase == Phase::Part1) {
+            if (w_->rising) hint(3, "THE SONG CLIMBS, THE SWARM GATHERS.|PRESS DROP, OR LET THE SONG DO IT.", 7, true);
+            else if (in > 6 && q.chain > 4 && !w_->dropping) hint(6, "THEY DROP NOTES. GATHER THEM:|ENOUGH OF THEM MAKE A CUT.", 5);
+            if (in > 15 && in < 27 && q.flips == 0) hint(2, "FLIP THE RECORD TO THE OTHER SIDE.|ON THE BEAT IS BEST.", 7);
+        }
+        if (w_->phase == Phase::Part2 && !w_->rising && !w_->dropping) {
+            for (const sim::Pickup& c : w_->pick)
+                if (c.on && c.kind >= sim::kSingleAt) hint(7, "A SINGLE LIES ON THE RECORD.|FLY OVER IT.", 6);
+            if (in > 4) hint(1, "THE NEEDLE PLAYS THE RECORD.|WHAT IT TOUCHES FIRES.", 5);
+            if (in > 26) hint(4, "AIM WITH THE RIGHT THUMB|AND YOU FIRE TWICE AS FAST.", 6);
+            if (q.flips == 0) hint(2, "FLIP THE RECORD TO THE OTHER SIDE.|ON THE BEAT IS BEST.", 8);
+        }
     }
     // Below, or above where a sign stands below; with signs in both places they wait (drawUi stops their time).
     const float hh = 74 * dp, low = H - env_.bottom - hh, high = env_.top + 38 * dp;
@@ -675,23 +738,25 @@ void Game::uiResult() {
     float y = H * 0.17f;
     ui_.text(S::song(w_->setup.record + 1).title, x, y, 19 * dp, kGroove, ink(in), {kLeft, 0.02f});
     y += 40 * dp;
-    const i64 got = total() - recordFrom_;
+    const i64 got = marked();
     commas(i64(double(got) * double(easeOutCubic(sat((screenT_ - 0.3f) / 1.1f)))), n, sizeof n);
-    ui_.text(n, x, y, 27 * dp, kGroove, accent(glass_ ? 0 : 1), {kLeft, 0.01f});
-    if (newBest_ && screenT_ > 1.4f) ui_.text("NEW BEST", x + ui_.width(n, 27 * dp, kGroove, 0.01f) + 16 * dp, y, 9 * dp, kText, ink(0.7f + 0.3f * std::sin(time_ * 7)), {kLeft, 0.2f});
+    const float gs = minv(27 * dp, 27 * dp * (W - env_.right - 16 * dp - x) / maxv(ui_.width(n, 27 * dp, kGroove, 0.01f), 1.0f));
+    ui_.text(n, x, y, gs, kGroove, accent(glass_ ? 0 : 1), {kLeft, 0.01f});
     y += 38 * dp;
     if (cert_ < 4) {
         commas(certScore(w_->setup.record, maxv(cert_ + 1, 2)), n, sizeof n);
         std::snprintf(s, sizeof s, "%s AT %s", certName(maxv(cert_ + 1, 2)), n);
         ui_.text(s, x, y, 9 * dp, kText, ink(0.75f), {kLeft, 0.14f});
     }
+    if (newBest_ && screenT_ > 1.4f) ui_.text("NEW BEST", x + 250 * dp, y, 9 * dp, kText, ink(0.7f + 0.3f * std::sin(time_ * 7)), {kRight, 0.2f});
     y += 26 * dp;
     auto row = [&](const char* k, const char* v) {
         ui_.text(k, x, y, 9.5f * dp, kText, ink(0.75f), {kLeft, 0.12f});
         ui_.text(v, x + 250 * dp, y, 10.5f * dp, kGroove, ink(1), {kRight, 0.02f});
         y += 23 * dp;
     };
-    std::snprintf(s, sizeof s, "%d", q.kills - a.kills), row("SILENCED", s);
+    commas(q.kills - a.kills, n, sizeof n), row("SILENCED", n);
+    commas(1 + q.chain, n, sizeof n), std::snprintf(s, sizeof s, "X%s", n), row("CHAIN", s);
     const int fl = q.flips - a.flips, mx = q.mixes - a.mixes;
     std::snprintf(s, sizeof s, "%d%%", fl ? mx * 100 / fl : 0), row("FLIPS IN THE MIX", s);
     std::snprintf(s, sizeof s, "%d", q.drops - a.drops), row("BEATS DROPPED", s);

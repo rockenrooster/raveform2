@@ -20,7 +20,7 @@ void World::stepEnemies() {
         for (i16& h : head) h = -1;
         for (int i = 0; i < enemies; ++i) {
             Enemy& x = e[i];
-            if (!x.on || x.type == Foe::Note || x.type == Foe::Loop || x.type == Foe::ArpBody || x.type == Foe::Drone) continue;
+            if (!x.on || x.type == Foe::Note || x.type == Foe::Loop || x.type == Foe::ArpBody || x.type == Foe::Drone || (x.type == Foe::Crackle && x.link >= 0)) continue;
             const int cx = clampv(int((x.pos.x + 27) * 0.37f), 0, G - 1), cy = clampv(int((x.pos.y + 27) * 0.37f), 0, G - 1);
             for (int yy = maxv(cy - 1, 0); yy <= minv(cy + 1, G - 1); ++yy)
                 for (int xx = maxv(cx - 1, 0); xx <= minv(cx + 1, G - 1); ++xx)
@@ -43,11 +43,15 @@ void World::stepEnemies() {
         if (!x.on) continue;
         const FoeDef& d = kFoe[int(x.type)];
         const bool live = x.side == 2 || active(x.side);
-        const float pace = live ? 1.0f : 0.25f, dt = kDt * pace, db = dBeat * pace;
+        const float pace = (live ? 1.0f : 0.25f) * drag, dt = kDt * pace, db = dBeat * pace;
         x.flash = maxv(0.0f, x.flash - 7 * kDt);
         if (x.birth > 0) {
             x.birth -= dBeat;
-            if (x.birth <= 0) emit(Ev::Land, x.pos, {}, d.r, 0, int(x.type), 0, x.side);
+            if (x.type == Foe::Crackle) {
+                if (x.link >= 0) x.pos = slot(flock[x.link], x.k);  // it comes up where its figure is by then
+            } else if (x.birth <= 0) {
+                emit(Ev::Land, x.pos, {}, d.r, 0, int(x.type), 0, x.side);
+            }
             continue;
         }
         x.age += db;
@@ -57,7 +61,7 @@ void World::stepEnemies() {
             x.y += x.vy * kDt;
             x.spin += 9 * kDt;
             if (x.y <= 0) {
-                if (x.vy < -3.5f) emit(Ev::Slam, x.pos, {}, d.r, 0, int(x.type), 0, x.side);
+                if (x.vy < -3.5f && x.type != Foe::Crackle) emit(Ev::Slam, x.pos, {}, d.r, 0, int(x.type), 0, x.side);
                 x.y = 0, x.vy = 0;
             }
         }
@@ -77,7 +81,7 @@ void World::stepEnemies() {
         // own sixteenth and fires with the others.) Told ahead, so that the sound is there on time and the eye sees it coming.
         const int sd = x.side == 2 ? q.side : x.side;
         const double grid = setup.record < 3 ? 1.0 : 0.5;
-        if (live && x.type != Foe::Drone && x.playAt < 0 && x.fireAt < 0) {
+        if (live && x.type != Foe::Drone && x.type != Foe::Crackle && x.playAt < 0 && x.fireAt < 0) {
             const float rel = wrapPi(angleOf(x.pos) - needle(sd)) * needleDir(sd);
             if (rel > 0 && rel < turn * 0.5f * maxv(boss.on ? ab(boss.needleRate) : 1.0f, 0.4f)) {
                 const double at = beat + double(rel / turn);
@@ -96,6 +100,7 @@ void World::stepEnemies() {
         const float bs = 7.2f;
 
         switch (x.type) {
+            case Foe::Crackle: stepCrackle(x, n, dist, live); break;
             case Foe::Tick: {  // one hop a beat
                 const float ph = float(beat - std::floor(beat));
                 if (passed(beat, dBeat, 1)) x.dir = rot(n, (hashf(u32(x.id) * 7u + u32(i64(beat))) - 0.5f) * 0.9f);
@@ -300,7 +305,7 @@ void World::stepEnemies() {
         }
         if (!x.on) continue;
         // The crowd leaps on the beat with everything else. (What hops or charges has its own time.)
-        const float leap = x.type == Foe::Tick || x.type == Foe::Kick || x.type == Foe::Clap || x.type == Foe::Note || x.type == Foe::Siren || x.type == Foe::Glitch ? 1.0f : surge;
+        const float leap = x.type == Foe::Tick || x.type == Foe::Kick || x.type == Foe::Clap || x.type == Foe::Note || x.type == Foe::Siren || x.type == Foe::Glitch || (x.type == Foe::Crackle && x.link >= 0) ? 1.0f : surge;
         if (x.type != Foe::ArpBody && x.type != Foe::Loop) x.pos = inside(x.pos + x.vel * (dt * leap), x.type == Foe::Drone ? 27.0f : 25.2f);
         const float l = len(x.pos);
         if (l < kSpindle + d.r * 0.8f && x.type != Foe::Drone) x.pos = norm(x.pos, n) * (kSpindle + d.r * 0.8f);
@@ -310,7 +315,7 @@ void World::stepEnemies() {
         for (int k = 0; k < players; ++k) {
             const Player& v = p[k];
             if (!v.here || v.down || (x.side != 2 && v.side != x.side)) continue;
-            if (len2(v.pos - x.pos) < sq(d.r * 0.82f + 0.34f)) hurtPlayer(k, x.pos, Why::Body);
+            if (len2(v.pos - x.pos) < sq(x.type == Foe::Crackle ? 0.50f : d.r * 0.82f + 0.34f)) hurtPlayer(k, x.pos, x.type == Foe::Crackle ? Why::Swarm : Why::Body);
             if (x.type == Foe::Echo)
                 for (const V2& t : x.trail)
                     if (len2(v.pos - t) < sq(0.62f)) hurtPlayer(k, t, Why::Body);

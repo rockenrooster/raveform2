@@ -46,12 +46,14 @@ private:
     void cannons(DrawList& d, const SidePal* pal, int each);  // confetti from all round the rim
     void firework(DrawList& d, const SidePal* pal);
     Fx fx_[160];
-    int fxAt_ = 0, partyBeat_ = -1;
+    float inked_ = 0;                // how much of their colour the fallen of the swarm have poured out just now
+    int fxAt_ = 0, partyBeat_ = -1, popped_ = 0;  // popped_: how many of the swarm burst in this frame
     bool finale_ = false;
     Rng rng_{31};
 };
 
 const char* foeName(sim::Foe f);
+V3 singleColour(int single, int side);  // a single's own light
 V3 cutColour(int cut);  // the stronger of its sleeve's two inks, as light
 
 }  // namespace rv

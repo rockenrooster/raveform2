@@ -28,6 +28,8 @@ music, sounds, icon. The engines are this project's own: LACQUER (Vulkan 1.1 ren
 | Do the songs still please, as in play (the shots are the tune, the kick is quiet)? Against the first game's ten approved tracks; are the scores right | `scripts\ears.ps1 [-Songs 2,4] [-Level 2] [-Shots 4] [-Band 2]`; `raveform2_headless.exe check` |
 | Is every note of every tune a shot, at every gear, and none without shots; how loud the shots stand under the band (`-Write` sets `tune.inc`, then rebuild) | `raveform2_headless.exe played [n]`; `scripts\shots-mix.ps1 [-Write]` |
 | What each cut and mashup is worth (no trap among them) | `scripts\worth.ps1 [-Records 3,6] [-Seeds 6]` |
+| **The spirit in numbers:** how full the screen is, kills a minute, the first drop, who hits whom (DESIGN.md section 0 has the first game's) | `raveform2_headless.exe sim --record 3 --seeds 8 --skill 0 --why`; bar by bar: `--seeds 1 --trace` |
+| Which effects make the noise in a scene | `scripts\loud.ps1 -Record 5 [-Phase boss]` |
 | Every effect by itself: loud, bright, rough | `raveform2_headless.exe shots each build/ears/shots; python -I -B tools\shots.py build/ears/shots src/audio/shots.h` |
 | Play against the song (guns, hits, needle notes) | `scripts\mix.ps1 -Records 1,5 [-Phase drop]`: effects belong 5 dB or more under the song |
 | Models and typefaces after a change in `src\forge` | `build\dev\raveform2_forge.exe assets models\|font` (a third argument names the only models sculpted finely: for drafts) |
@@ -47,7 +49,7 @@ music, sounds, icon. The engines are this project's own: LACQUER (Vulkan 1.1 ren
 
 Arguments (argv; on Android the `args` extra of debuggable builds): `--scene game|play|look|low|sheet`, `--record 1..10`, `--phase
 part1|pick1|part2|pick2|bossin|boss|drop|runout`, `--at beats`, `--screen title|crate|settings|pause|result|over`, `--cuts
-harmony:3,hi-hats:2,hype_man:1,laser_show|random:8|hype`, `--bot steady|child|new`, `--seed n`, `--tier 0..3`, `--seconds n` (measure, log `RVBENCH`),
+harmony:3,hi-hats:2,hype_man:1,laser_show,rainbow|random:8|hype` (singles too: they are given after `--at`), `--bot steady|child|new`, `--seed n`, `--tier 0..3`, `--seconds n` (measure, log `RVBENCH`),
 `--taught` (no hints), `--side A|B`, `--shot x.png --frames n`, `--strip n --strip-step n`, `--res WxH`, `--fixed`, `--fresh`, `--no-hud`, `--no-audio`,
 `--silent`, `--offscreen`, `--validate`, `--flow`, `--net host|join:a.b.c.d`, `--net-lag ms`, `--net-wrong steps` (a guest that goes
 wrong on purpose), `--net-freeze ms` (one that stands still once). For measuring: `--without disc,sky,crowd,bars,mesh,parts,beams,sprites,liquid,bloom`, `--breath 0.5..1`, `--msaa n`,
@@ -66,6 +68,8 @@ wrong on purpose), `--net-freeze ms` (one that stands still once). For measuring
 - The first game's play-test rules hold here too: `..\Raveform\docs\GAME_DESIGN.md` (read-only) is the list, `docs/DESIGN.md` 4, 7 and 8 say what
   was carried over. Above all: by itself the ship fires at half the thumb's rate; everything keeps the beat; upgrades come in the field,
   are felt at once, seen and heard; the game shows what combines; the tempo starts at 110 BPM and climbs.
+- **Keep the spirit of the first game** (the owner, 2026-12-23): DESIGN.md section 0 says what it is, with numbers. A screen full of small enemies that the
+  player mows down, the song's own build and drop, pick-ups, big numbers, easy.
 - The bullets play the tune; the big kick drum comes from a cut (SIDECHAIN), all other kicks and thumps stay quiet (2026-12-23).
 - Music: melodic and pleasant like the first game's, never harsh. The ship: nothing that looks like an airplane.
 - You cannot hear or see motion: report measurements, not that something sounds good.

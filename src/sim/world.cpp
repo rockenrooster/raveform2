@@ -84,6 +84,7 @@ int World::nearest(V2 at, int side, float within, bool withBoss) const {
         if (x.type == Foe::ArpBody && x.link >= 0) continue;  // the head leads
         float q = len2(x.pos - at);
         if (x.type == Foe::Note) q *= 1.25f;                   // what walks at you comes before what sits still
+        if (x.type == Foe::Crackle && q > sq(2.3f)) q = q * 1.15f + 70.0f;  // the swarm when nothing else is near: shots go through it anyway
         if (q < d) d = q, best = i;
     }
     if (withBoss && boss.on && !boss.dead) {
@@ -118,7 +119,7 @@ Enemy* World::spawn(Foe f, V2 at, int side, float birth) {
     x.type = f, x.side = u8(side);
     x.pos = x.home = inside(at);
     // The crowd is there to be mown down, on every record; what is left of it, the big ones, keeps up with the ship.
-    x.hp = x.hpMax = d.hp * (d.cost < 1 ? minv(hpScale(), 1 + 0.12f * float(setup.record + setup.stage)) : hpScale());
+    x.hp = x.hpMax = f == Foe::Crackle ? d.hp : d.hp * (d.cost < 1 ? minv(hpScale(), 1 + 0.12f * float(setup.record + setup.stage)) : hpScale());
     if (f == Foe::Stereo) x.hp2 = x.hp = x.hpMax * 0.5f;
     x.birth = birth;
     x.id = nextId++;
@@ -126,7 +127,7 @@ Enemy* World::spawn(Foe f, V2 at, int side, float birth) {
     x.k = rng.f();
     x.spin = rng.f(0, kTau);
     for (V2& t : x.trail) t = x.pos;
-    emit(Ev::Spawn, x.pos, {}, birth, d.r, int(f), 0, side);
+    if (f != Foe::Crackle) emit(Ev::Spawn, x.pos, {}, birth, d.r, int(f), 0, side);
     return &x;
 }
 
@@ -221,10 +222,26 @@ void World::kill(int i, int who) {
     const bool air = x.y > 0.35f;
     ++q.kills;
     q.sinceKill = 0;
-    q.score += i64(d.score) * q.mult() * (air ? 2 : 1) * (dropping ? 2 : 1) / ((x.flags & kRush) ? 4 : 1);
-    addHype(who, d.hype * (air ? 1.5f : 1.0f) / (1 + 0.50f * float(setup.record)));  // (the later, the more fall: a drop stays something to wait for)
-    emit(Ev::Kill, x.pos, x.vel, d.r, x.y, int(x.type), (air ? 1 : 0) | (x.height > 0.5f ? 2 : 0), x.side);
-    if (setup.mode != Mode::Listen) spill(x.pos, (x.flags & kRush) ? 1 : 1 + int(d.cost));
+    q.earn(double(d.score * (air ? 2 : 1) * (dropping ? 2 : 1)) / ((x.flags & kRush) ? 4 : 1));
+    addHype(who, d.hype * (air ? 1.5f : 1.0f) / (1 + (x.type == Foe::Crackle ? 1.5f : 0.50f) * float(setup.record)));  // (the later, the more fall: a drop stays something to wait for)
+    emit(Ev::Kill, x.pos, x.vel, d.r, x.y, int(x.type), (air ? 1 : 0) | (x.height > 0.5f ? 2 : 0) | (x.type == Foe::Crackle ? x.flags & 0x30 : 0), x.side);
+    if (setup.mode == Mode::Listen) return;
+    if (q.on(Single::Confetti) && !sparkling && (x.type != Foe::Crackle || rng.chance(0.30f)))
+        for (int k = 0; k < 3; ++k)
+            if (Shot* c = shoot(who, 2, x.pos, ddir(rng.f() * kTau) * 12.0f, 1.6f * hpScale(), 0.34f, 1.5f, 0)) c->side = dropping ? u8(2) : x.side, c->hue = u8(1 + rng.i(6));
+    if (x.flags & kGold && x.type != Foe::Crackle) {  // what was inside
+        int k = 0;
+        for (int n = 0; n < 24 && ((dir.played >> (k = rng.i(kSingles))) & 1); ++n) {}
+        dir.played = u16(dir.played | 1 << k);
+        lay(kSingleAt + k, x.pos), spill(x.pos, 12), q.earn(double(d.score) * 9);
+        if (q.cells < q.cellsMax) lay(0, x.pos + V2{2.2f, 1.2f});
+    }
+    if (x.type == Foe::Crackle) {  // one in a handful leaves a note
+        if (rng.chance(dustNote(setup.record) * (q.on(Single::Magnet) ? 2.5f : 1.0f))) spill(x.pos, 1);
+        if (rng.chance(0.75f)) return;
+    } else {
+        spill(x.pos, (x.flags & kRush) ? 1 : 1 + int(d.cost));
+    }
     if (x.type == Foe::Wobble)
         for (int k = 0; k < 3; ++k) {
             const V2 v = ddir(x.spin + kTau * float(k) / 3);
@@ -288,7 +305,7 @@ void World::hurtBoss(int k, float dmg, V2 at, int who) {
     }
     boss.hp -= d;
     boss.flash = maxv(boss.flash, q.open ? 0.6f : 0.2f);
-    p[who].score += i64(d * 6 * float(p[who].mult()));
+    p[who].earn(double(d) * 6);
     addHype(who, d * 0.0009f);
     if (boss.id == 4 && !dropping && ++boss.given % 7 == 0) {  // MIRRORBALL hands every seventh shot back, as a spot of light
         const V2 in = norm(at - p[who].pos), n = norm(at - q.pos, in * -1.0f);
@@ -321,7 +338,7 @@ void World::hurtPlayer(int i, V2 from, Why why) {
     ++q.hits;
     --q.cells;
     q.safe = 2.6f;
-    q.hype *= 0.5f;
+    q.hype *= 0.5f, q.chain /= 2, q.own /= 2;
     q.vel += norm(q.pos - from) * 9.0f;
     emit(Ev::Hurt, q.pos, q.pos - from, float(q.cells), 0, i, int(why), q.side);
     for (int k = 0; k < bullets; ++k)  // the panic clears the air
@@ -342,6 +359,7 @@ void World::hurtPlayer(int i, V2 from, Why why) {
 }
 
 void World::clearAll(bool reward) {
+    for (Flock& f : flock) f.on = false;
     for (int i = 0; i < bullets; ++i)
         if (b[i].on) b[i].on = false, emit(Ev::Clear, b[i].pos, {}, 0, 0, 0, 0, b[i].side);
     for (Beam& q : beam) q.on = false;
@@ -349,7 +367,8 @@ void World::clearAll(bool reward) {
     for (Ring& q : ring) q.on = false;
     for (int i = 0; i < enemies; ++i)
         if (e[i].on) {
-            if (reward) p[0].score += kFoe[int(e[i].type)].score;
+            if (reward) p[0].earn(kFoe[int(e[i].type)].score);
+            if (reward && e[i].type == Foe::Crackle && rng.chance(dustNote(setup.record))) spill(e[i].pos, 1);
             e[i].on = false;
             emit(Ev::Pop, e[i].pos, {}, kFoe[int(e[i].type)].r, 0, int(e[i].type), 0, e[i].side);
         }
@@ -366,12 +385,14 @@ void World::begin(const Setup& st, const Player* carry, int n, double from) {
     nextId = 1;
     beat = start = from;
     dBeat = st.bpm / (60.0f * kTick);
+    drag = 1;
     for (int i = 0; i < kPlayers; ++i) {
         p[i] = carry ? carry[i] : Player{};
         Player& q = p[i];
         q.here = i < players, q.down = false;
         q.pos = {players > 1 ? (i ? 3.0f : -3.0f) : 0.0f, 9.0f};
         q.vel = {};
+        q.mark = q.own = 0;
         q.safe = 2.5f;
         q.side = u8(players > 1 ? i : 0);
         q.flipWait = 0, q.fresh = 0, q.charge = 0, q.muted = 0;
@@ -392,14 +413,17 @@ void World::begin(const Setup& st, const Player* carry, int n, double from) {
 
 void World::phaseTo(Phase ph) {
     phase = ph;
+    rising = false;
     start = beat;
     const double bar = std::floor(beat / 4 + 1e-9) * 4;
     switch (ph) {
         case Phase::Part1:
-            phaseEnd = bar + 80;
             dir = Director{};
+            dir.riseAt = bar + 32;  // eight bars of groove, four of build, eight of drop: the form the first game's play tests ended with
+            phaseEnd = dir.riseAt + 48;
             dir.nextAt = bar;
-            dir.cellAt = bar + 60;
+            dir.cellAt = bar + 40;
+            dir.singleAt = setup.record == 0 && setup.stage == 0 ? -1 : bar + 20;
             break;
         case Phase::Pick1:
         case Phase::Pick2:
@@ -413,9 +437,11 @@ void World::phaseTo(Phase ph) {
             }
             break;
         case Phase::Part2:
-            phaseEnd = bar + 96;
+            dir.riseAt = bar + 48;
+            phaseEnd = dir.riseAt + 48;
             dir.nextAt = bar;
             dir.cellAt = bar + 48;
+            dir.singleAt = bar + 10, dir.goldAt = bar + 26;
             break;
         case Phase::BossIn:
             phaseEnd = bar + 8;
@@ -423,7 +449,7 @@ void World::phaseTo(Phase ph) {
                 if (!p[i].down) p[i].cells = maxv(p[i].cells, minv(3, p[i].cellsMax));  // nobody meets a headliner on their last cell
             bossBegin();
             break;
-        case Phase::Boss: phaseEnd = 1e12; break;
+        case Phase::Boss: phaseEnd = 1e12, dir.singleAt = beat + 24; break;
         case Phase::RunOut: phaseEnd = bar + 20; break;
         case Phase::Over: phaseEnd = 1e12; break;
         default: break;
@@ -449,6 +475,71 @@ void World::spill(V2 at, int value) {
     }
 }
 
+void World::lay(int kind, V2 at) {
+    Pickup* q = nullptr;
+    for (Pickup& c : pick)
+        if (!c.on && !q) q = &c;
+    if (!q) return;
+    *q = {true, u8(kind), inside(at, 21.5f), 0};
+    if (len(q->pos) < 3) q->pos = norm(q->pos, {0, 1}) * 3.0f;
+    if (kind >= kSingleAt) emit(Ev::SingleIn, q->pos, {}, 0, 0, 0, kind - kSingleAt);
+}
+
+void World::grant(int i, Single k) {
+    Player& q = p[i];
+    if (k == Single::BlackHole) {  // it opens at once, ahead of the ship
+        for (Whirl& w : whirl)
+            if (!w.on) {
+                w = {true, q.side, inside(q.pos + q.aimAt * 6.5f, 20), 0, 9, 1};
+                break;
+            }
+    }
+    int playing = 0, least = -1;
+    for (int n = 0; n < kSingles; ++n)
+        if (q.single[n] > 0 && n != int(k)) {
+            ++playing;
+            if (least < 0 || q.single[n] < q.single[least]) least = n;
+        }
+    if (playing >= 3) q.single[least] = 0;  // three at once, as in the first game: one more replaces the oldest
+    q.single[int(k)] = kSingle[int(k)].beats;
+    emit(Ev::Single, q.pos, {}, kSingle[int(k)].beats, 0, i, int(k));
+}
+
+void World::singles(int i, i64 n16, bool on16) {
+    Player& q = p[i];
+    const bool runs = phase == Phase::Part1 || phase == Phase::Part2 || phase == Phase::Boss;
+    for (float& t : q.single)
+        if (runs) t = maxv(0.0f, t - dBeat);
+    if (!runs) return;
+    if (q.on(Single::Giant)) {
+        q.safe = maxv(q.safe, 0.10f);
+        if (on16) area(q.pos, 2.4f, 3.0f * hpScale(), dropping ? 2 : q.side, i, 6);
+    }
+    if (q.on(Single::Lightning) && on16 && (n16 & 3) == 0) {  // from one to the next, nine of them
+        V2 from = q.pos;
+        i16 had[9];
+        int n = 0;
+        while (n < 9) {
+            int best = -1;
+            float d = n ? 34.0f : 120.0f;
+            for (int k = 0; k < enemies; ++k) {
+                const Enemy& x = e[k];
+                if (!x.on || x.birth > 0.4f || !(dropping || x.side == 2 || x.side == q.side) || len2(x.pos - from) > d) continue;
+                bool old = false;
+                for (int m = 0; m < n; ++m) old = old || had[m] == k;
+                if (!old) best = k, d = len2(x.pos - from);
+            }
+            if (best < 0) break;
+            const V2 at = e[best].pos;
+            had[n++] = i16(best);
+            emit(Ev::Zap, from, at, 1, 0, 1, 0, q.side);
+            hurt(best, 3.5f * hpScale(), from, i);
+            from = at;
+        }
+        if (boss.on && !boss.dead && len2(boss.part[0].pos - q.pos) < 250) emit(Ev::Zap, q.pos, boss.part[0].pos, 1, 0, 1, 0, q.side), hurtBoss(0, 5.0f * hpScale(), boss.part[0].pos, i);
+    }
+}
+
 void World::stepLoot() {
     const bool calm = phase == Phase::Pick1 || phase == Phase::Pick2;
     for (Loot& q : loot) {
@@ -463,11 +554,11 @@ void World::stepLoot() {
             Player& v = p[i];
             if (!v.here || v.down || q.t < 0.35f) continue;
             const V2 d = v.pos - q.pos;
-            const float l = len(d), reach = phase == Phase::RunOut ? 60.0f : (dropping || calm ? 11.0f : 3.6f);
-            if (l < reach) q.vel = norm(d) * maxv(len(q.vel), 7.0f + 16.0f * (1 - l / reach));  // it comes to the ship
+            const float l = len(d), reach = phase == Phase::RunOut || v.on(Single::Magnet) ? 60.0f : (dropping || calm ? 11.0f : 3.6f);
+            if (l < reach) q.vel = norm(d) * maxv(len(q.vel), (v.on(Single::Magnet) ? 17.0f : 7.0f) + 16.0f * (1 - l / reach));  // it comes to the ship
             if (l > 0.95f) continue;
             q.on = false;
-            v.xp += float(q.v);
+            v.xp += float(q.v), v.chain += q.v, v.own += q.v;
             emit(Ev::Loot, q.pos, {}, float(q.v), 0, i);
             while (v.xp >= v.need()) {
                 v.xp -= v.need();
@@ -674,18 +765,17 @@ void World::doFlip(int i, bool onBeat) {
     }
 }
 
+// Somebody drops the beat. While the song is building anyway, its drop comes at once, and lasts as long as it would have.
 void World::doDrop(int i) {
     Player& q = p[i];
     building = true;
     dropBy = i;
+    const double songs = rising ? dropFrom : 0;
     dropFrom = (std::floor((beat + 3.0) / 4) + 1) * 4;
+    dropTo = rising ? songs + 32 : dropFrom + 32;
+    own = rising, rising = false;
     ++q.drops;
-    dir.floodAt = -1;
-    for (int k = 0; k < bullets; ++k)
-        if (b[k].on) b[k].on = false, emit(Ev::Clear, b[k].pos, {}, 0, 0, 0, 0, b[k].side);
-    for (Beam& x : beam) x.on = false;
-    for (Blast& x : blast) x.on = false;
-    for (Ring& x : ring) x.on = false;
+    hush();
     emit(Ev::BuildStart, q.pos, {}, float(dropFrom - beat), 0, i, 0, 2, dropFrom);
 }
 
@@ -731,7 +821,10 @@ void World::weapons(int i, bool on16, i64 n16) {
     // Everything the ship fires is on the song's grid. A thumb on the stick fires twice as often as the ship by itself.
     const int sq = q.lv(Cut::Sequencer);
     const int base = q.aimed ? kThumbSteps[sq] : kAutoSteps[sq];
-    q.steps = minv(base * (q.charge > 0 || dropping ? 2 : 1), 16);
+    const bool twice = q.charge > 0 || dropping || q.on(Single::DoubleTime);
+    q.steps = minv(base * (twice ? 2 : 1), 16);
+    // RAINBOW opens every shot into five; CHORUS has two more ships fire them.
+    const int fan2 = q.on(Single::Rainbow) ? 2 : 0, crew = q.on(Single::Chorus) ? 1 : 0;
     const double from = beat - double(dBeat);
     const i64 nA = i64(std::floor(beat * q.steps + 1e-9)), wasA = i64(std::floor(from * q.steps + 1e-9));
     if (q.firing && useA && nA != wasA) {
@@ -746,7 +839,12 @@ void World::weapons(int i, bool on16, i64 n16) {
             const float o = float(k) - float(lanes - 1) * 0.5f;
             const V2 d = lanes == 5 ? rot(dirv, o * 0.085f) : dirv;
             const V2 at = q.pos + d * 1.1f + perp(dirv) * (o * (lanes == 5 ? 0.22f : 0.42f));
-            if (Shot* x = shoot(i, 0, at, d * 36.0f, (lanes == 5 ? 0.85f : 1.0f) * boost * (accent ? 2.2f : 0.85f), accent ? 0.46f : 0.28f, 0.66f, pierce)) x->side = dropping ? u8(2) : u8(0), x->accent = accent, x->tone = tone;
+            for (int w = -crew; w <= crew; ++w)
+                for (int r = -fan2; r <= fan2; ++r) {
+                    const V2 way = r ? rot(d, float(r) * 0.17f) : d, from2 = at + perp(dirv) * (2.5f * float(w)) - (w ? dirv * 1.3f : V2{});
+                    if (Shot* x = shoot(i, 0, from2, way * 36.0f, (lanes == 5 ? 0.85f : 1.0f) * boost * (accent ? 2.2f : 0.85f) * (r || w ? 0.7f : 1.0f), accent ? 0.46f : 0.28f, 0.66f, pierce))
+                        x->side = dropping ? u8(2) : u8(0), x->accent = accent, x->tone = tone, x->hue = fan2 ? u8(r + 3) : u8(0);
+                }
         }
         emit(Ev::Shoot, q.pos + dirv * 1.2f, dirv, float(lanes), accent ? 1.0f : 0.0f, i, int(tone), 0);
         if (const int dl = q.lv(Cut::Delay))
@@ -758,7 +856,7 @@ void World::weapons(int i, bool on16, i64 n16) {
             }
     }
     // The brush: every eighth under a thumb, every beat by itself.
-    const int stepsB = (q.aimed ? 2 : 1) * (q.charge > 0 || dropping ? 2 : 1);
+    const int stepsB = (q.aimed ? 2 : 1) * (twice ? 2 : 1);
     const i64 n8 = i64(std::floor(beat * stepsB + 1e-9)), was8 = i64(std::floor(from * stepsB + 1e-9));
     if (q.firing && useB && n8 != was8) {
         const bool accent = n8 % stepsB == 0;
@@ -766,7 +864,12 @@ void World::weapons(int i, bool on16, i64 n16) {
         const float dmg = 2.5f * (1 + 0.80f * float(q.lv(Cut::HeavyInk))) * boost * (accent ? 1.4f : 1.0f);
         const int note = tuneStep(double(n8) / stepsB, stepsB < 2 ? 0.25 : 1.0 / stepsB, kTune, [&](int k) { return setup.tune[k] != 0; });
         const u8 tone = note >= 0 ? setup.tune[note] : u8(0);
-        if (Shot* x = shoot(i, 1, q.pos + dirv * 1.2f, dirv * 25.0f, dmg, wide, 0.62f, 3)) x->side = dropping ? u8(2) : u8(1), x->accent = accent, x->tone = tone;
+        for (int w = -crew; w <= crew; ++w)
+            for (int r = -(fan2 ? 1 : 0); r <= (fan2 ? 1 : 0); ++r) {
+                const V2 way = r ? rot(dirv, float(r) * 0.55f) : dirv;
+                if (Shot* x = shoot(i, 1, q.pos + way * 1.2f + perp(dirv) * (2.5f * float(w)), way * 25.0f, dmg * (r || w ? 0.7f : 1.0f), wide, 0.62f, 3))
+                    x->side = dropping ? u8(2) : u8(1), x->accent = accent, x->tone = tone, x->hue = fan2 ? u8(2 * r + 3) : u8(0);
+            }
         emit(Ev::Brush, q.pos + dirv * 1.2f, dirv, wide, accent ? 1.0f : 0.0f, i, int(tone), 1);
     }
     if (side == 1 && !dropping) q.steps = stepsB;
@@ -788,7 +891,7 @@ void World::weapons(int i, bool on16, i64 n16) {
     const bool flock = q.has(Mash::Swarm);
     if (plays(RiffRun) && useB && q.target >= 0)  // two quills a note
         for (int k = 0; k < (flock ? 4 : 2); ++k)
-            if (Shot* x = shoot(i, 2, q.pos, rot(dirv, (k & 1 ? 1.0f : -1.0f) * (0.35f + 0.45f * rng.f() + 0.5f * float(k / 2))) * 13.0f, 1.5f * boost, 0.32f, flock ? 3.4f : 2.2f, flock ? 3 : 0)) x->side = mark;
+            if (Shot* x = shoot(i, 2, q.pos, rot(dirv, (k & 1 ? 1.0f : -1.0f) * (0.35f + 0.45f * rng.f() + 0.5f * float(k / 2))) * 13.0f, 1.5f * boost, 0.32f, flock ? 2.6f : 1.6f, flock ? 2 : 0)) x->side = mark;
     if (plays(RiffStab) && useA && q.firing)
         for (int n = 0; n < (q.has(Mash::LaserShow) ? 3 : 1); ++n) {
             const V2 way = n ? rot(dirv, n == 1 ? 0.30f : -0.30f) : dirv, end = q.pos + way * 34.0f;
@@ -907,6 +1010,7 @@ void World::stepPlayer(int i, const In& in) {
 
     const i64 n16 = i64(std::floor(beat * 4 + 1e-9)), w16 = i64(std::floor((beat - double(dBeat)) * 4 + 1e-9));
     weapons(i, n16 != w16, n16);
+    singles(i, n16, n16 != w16);
     if (const int sl = q.lv(Cut::Slipmat); sl && n16 != w16 && bandAt(RiffRoll, sl, q.side, n16) && len2(q.vel) > 30) area(q.pos - norm(q.vel) * 1.4f, 1.6f, 2.2f * float(sl), dropping ? 2 : q.side, i, 2);
 
     // The needle's gift.
@@ -945,6 +1049,14 @@ void World::stepTwo() {
 // ---- What flies ------------------------------------------------------------------------------------------------------------------------------
 
 void World::stepShots() {
+    bursting = 4;
+    auto bang = [&](Shot& q) {
+        if (q.spent || bursting <= 0 || !p[q.owner].on(Single::Fireworks) || q.kind == 2) return;
+        q.spent = true, --bursting;
+        const Shot was = q;
+        area(was.pos, 2.0f, maxv(was.dmg * 0.8f, 0.6f), was.side, was.owner, 4);
+        emit(Ev::Blast, was.pos, {}, 2.0f, 1, 6, int(u32(tick) % 6), was.side);
+    };
     // A grid of four-metre cells over the enemies.
     constexpr int G = 14;
     static_assert(G * 4 >= 54);
@@ -1002,7 +1114,17 @@ void World::stepShots() {
                     q.last[2] = q.last[1], q.last[1] = q.last[0], q.last[0] = v.id;
                     if (v.type != Foe::Sub && v.type != Foe::Siren && v.type != Foe::Note) v.vel += norm(q.vel) * (q.kind == 1 ? 3.6f : 1.1f);
                     const V2 at = v.pos;
+                    if (v.type == Foe::Crackle) {  // a shot goes through the swarm as if it were not there
+                        sparkling = q.kind == 2 && q.hue;
+                        hurt(k, maxv(q.dmg, 0.5f), q.pos - norm(q.vel) * 0.5f, q.owner);
+                        sparkling = false;
+                        bang(q);
+                        continue;
+                    }
+                    sparkling = q.kind == 2 && q.hue;
                     hurt(k, q.dmg, q.pos - norm(q.vel) * 0.5f, q.owner);
+                    sparkling = false;
+                    bang(q);
                     if (st > 0 && !dropping) {  // STEREO: the hit is heard on the other side of the record, by whoever is nearest there
                         int other = -1;
                         float d = 36;
@@ -1046,7 +1168,7 @@ void World::stepHazards() {
             if (const int sw = p[k].lv(Cut::Subwoofer); sw && p[k].side == q.side && len2(p[k].pos - q.pos) < 30) drag = minv(drag, sw == 1 ? 0.62f : (sw == 2 ? 0.44f : 0.28f));
         q.t += kDt * pace;
         q.life -= kDt * pace;
-        q.pos += q.vel * (kDt * pace * drag * surge);
+        q.pos += q.vel * (kDt * pace * drag * this->drag * surge);
         if (q.life <= 0 || len2(q.pos) > 28 * 28) {
             q.on = false;
             continue;
@@ -1132,6 +1254,25 @@ void World::stepHazards() {
     for (Whirl& w : whirl) {
         if (!w.on) continue;
         w.t += db;
+        if (w.lv == 9) {  // it draws everything in for four beats, then lets go
+            for (int i = 0; i < enemies; ++i) {
+                Enemy& x = e[i];
+                if (!x.on || x.type == Foe::Sub || !(dropping || x.side == 2 || x.side == w.side)) continue;
+                const V2 d = w.pos - x.pos;
+                const float l = len(d);
+                if (l > 17 || l < 0.4f) continue;
+                if (x.type == Foe::Crackle) x.link = -1;
+                x.vel += (norm(d) * (75.0f - 2.5f * l) + perp(norm(d)) * 26.0f) * kDt, x.stun = maxv(x.stun, 0.1f);
+            }
+            for (int k = 0; k < bullets; ++k)
+                if (b[k].on && (dropping || b[k].side == w.side || b[k].side == 2) && len2(b[k].pos - w.pos) < 196) b[k].vel = b[k].vel * 0.96f + norm(w.pos - b[k].pos) * 0.5f, b[k].on = len2(b[k].pos - w.pos) > 1.2f;
+            if (w.t >= 4) {
+                w.on = false;
+                area(w.pos, 7.5f, 16.0f * hpScale(), dropping ? 2 : w.side, 0, 20);
+                emit(Ev::Blast, w.pos, {}, 7.5f, 1, 7, 0, w.side);
+            }
+            continue;
+        }
         const float r = 5.5f + 1.2f * float(w.lv);
         for (int i = 0; i < enemies; ++i) {
             Enemy& x = e[i];
@@ -1159,6 +1300,10 @@ void World::stepHazards() {
             if (l < 4.5f) q.pos += norm(d) * ((4.8f - l) * 5.0f * kDt);
             if (l < 1.1f) {
                 q.on = false;
+                if (q.kind >= kSingleAt) {
+                    grant(k, Single(q.kind - kSingleAt));
+                    continue;
+                }
                 if (q.kind == 0) v.cells = minv(v.cells + 1, v.cellsMax), emit(Ev::Cell, v.pos, {}, float(v.cells), 0, k);
                 else addHype(k, 0.12f);
                 emit(Ev::Pickup, q.pos, {}, 0, 0, q.kind);
@@ -1179,25 +1324,40 @@ void World::step(const In* in) {
     }
     alive[0] = alive[1] = 0;
     for (int i = 0; i < enemies; ++i)
-        if (e[i].on) ++alive[e[i].side == 1 ? 1 : 0];
+        if (e[i].on && e[i].type != Foe::Crackle) ++alive[e[i].side == 1 ? 1 : 0];
     // The drop comes and goes on its bars.
     if (building && beat >= dropFrom) {
-        building = false, dropping = true;
-        dropTo = dropFrom + 32 + 8 * double(p[dropBy].lv(Cut::Encore));
+        building = false, dropping = true, rising = false;
+        if (const int en = p[dropBy].lv(Cut::Encore)) dropTo += 4 + 4 * double(en);
         emit(Ev::DropStart, p[dropBy].pos, {}, float(dropTo - dropFrom), 0, dropBy, 0, 2, dropTo);
-        area(p[dropBy].pos, 60, 3.0f, 2, dropBy, 16);
+        // The first beat shakes them all, but it leaves the swarm alone: that pours in now, and is there to be mown down.
+        const V2 mid = p[dropBy].pos;
+        for (int i = 0; i < enemies; ++i)
+            if (e[i].on && e[i].birth <= 0.4f && e[i].type != Foe::Crackle) {
+                if (e[i].type != Foe::Sub) e[i].vel += norm(e[i].pos - mid) * 9.0f;
+                hurt(i, 3.0f, mid, dropBy);
+            }
+        if (boss.on && !boss.dead) hurtBoss(0, 6.0f, boss.part[0].pos, dropBy);
     }
     if (dropping && beat >= dropTo) {
         area(p[dropBy].pos, 16, 8.0f, 2, dropBy, 18);
         dropping = false;
-        p[dropBy].hype = p[dropBy].has(Mash::StageDive) ? 0.45f : 0.0f;
+        if (own)
+            for (int i = 0; i < players; ++i) p[i].hype = kept[i];  // the song's own drop is a gift
+        else p[dropBy].hype = p[dropBy].has(Mash::StageDive) ? 0.45f : 0.0f;
+        own = false;
         for (int i = 0; i < players; ++i) p[i].safe = maxv(p[i].safe, 1.5f);
         emit(Ev::DropEnd, p[dropBy].pos, {}, 0, 0, dropBy);
     }
+    bool slow = false;
+    for (int i = 0; i < players; ++i) slow = slow || (p[i].here && !p[i].down && p[i].on(Single::SlowJam));
+    drag += ((slow ? 0.42f : 1.0f) - drag) * 0.03f;
     for (int i = 0; i < players; ++i) stepPlayer(i, in[i]);
     if (players > 1) stepTwo();
     stepLoot();
     stepDirector();
+    crowd();
+    stepFlocks();
     stepEnemies();
     stepShots();
     if (boss.on) bossStep();

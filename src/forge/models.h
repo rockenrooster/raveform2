@@ -17,6 +17,7 @@ enum class Mdl : u8 {
     Stylus, ToneArm,
     ShipWire, ShipCell5, ShipCell6, ShipCell7, ShipCell8,
     Dancer,
+    Crackle,
     Count
 };
 constexpr int kModels = int(Mdl::Count);

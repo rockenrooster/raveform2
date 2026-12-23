@@ -41,11 +41,12 @@ private:
     void event(const sim::Event& e);
     void hear(float dt);
     void camera(float dt, Picture& p);
+    void songFrom();                  // the band goes on from where the world is: on its way up, in the drop, or in the groove
     void levelFor(sim::Phase ph);
     void finishRecord(bool won);
     sim::Setup setupFor(int rec, sim::Mode mode) const;
     void say(const char* text, const char* sub = nullptr, float hold = 1.6f, bool big = false);
-    void hint(int bit, const char* text, float hold);
+    void hint(int bit, const char* t, float hold, bool now = false);  // one after the other; `now`: this one cannot wait
     sim::In hands();
     void playMusic(int rec, double fromBeat, int level, int side);
     void applyVolumes();
@@ -81,6 +82,7 @@ private:
     void uiPartner();
     void openRecord(int rec, int side, const char* sub);
     void ahead(sim::Player& q) const;   // its own hands' steps still under way
+    i64 marked() const { return w_->p[0].mark + (w_->players > 1 ? w_->p[1].mark : 0); }  // this record's, for the certification
     i64 total() const { return w_->p[0].score + (w_->players > 1 ? w_->p[1].score : 0); }
 
     // hud.cpp
@@ -141,7 +143,7 @@ private:
     sim::Mode mode_ = sim::Mode::Set;
     sim::Player atStart_[sim::kPlayers];
     int stageN_ = 0;               // afterhours
-    i64 setScore_ = 0, recordFrom_ = 0;
+    i64 setScore_ = 0;
     int cert_ = 0;
     bool newBest_ = false;
 
@@ -210,12 +212,20 @@ private:
     double bossBeat_ = -99;           // the last hit on a headliner that was heard
     struct Heard { double beat = -99; int n = 0; };
     Heard heard_[snd::kShots];          // each effect: the moment it last sounded, how many times on it
+    // The swarm bursts by the dozen: one note on each thirty-second, up and down the song's scale.
+    int dusted_ = 0, dustRun_ = 0;
+    double dustBeat_ = -99;
+    float dustPan_ = 0, dustBed_ = 0;
+    float songAgain_ = 0;             // after a jump in time: seconds until the band is told again where it is
+    int partLv_ = 0;                  // how much of the band this part has now
     double thump_[4] = {-99, -99, -99, -99};  // the last low thump: their blast, ours, an enemy that lands, a headliner's step
+    bool deep_ = false;               // SLOW JAM: the song is muffled
     float slowFor_ = 0;               // seconds of slow motion left
     double lootBeat_ = -99;           // notes gathered in a row climb the scale
     int lootRun_ = 0;
     float xpShown_ = 0;
-    float scoreShown_ = 0;
+    double scoreShown_ = 0, chainShown_ = 0;
+    float chainPop_ = 0;
     int hapticBeat_ = -1;
     int killsNow_ = 0, killRun_ = 0;  // this frame; one after the other without a pause
     double killBeat_ = -99;

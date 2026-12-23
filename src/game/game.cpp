@@ -11,6 +11,7 @@
 namespace rv {
 
 using sim::Ev;
+using sim::Foe;
 using sim::Phase;
 namespace S = snd;
 
@@ -18,12 +19,12 @@ const char* certName(int c) {
     static const char* k[] = {"", "SILVER", "GOLD", "PLATINUM", "DIAMOND"};
     return k[clampv(c, 0, 4)];
 }
-// What the steady bot makes on each record (CLUB, never aiming, with the crate a set brings there; scripts\balance.ps1 prints it): GOLD is a little
+// What the steady bot makes on each record (CLUB, never aiming; between a single record and one in a whole set, scripts\balance.ps1 prints both): GOLD is a little
 // below that, PLATINUM wants a thumb that aims and flips in the mix, DIAMOND nearly twice as much. After a change to the rules: measure again.
 i64 certScore(int rec, int c) {
-    static const int kPar[10] = {95000, 140000, 215000, 180000, 320000, 425000, 840000, 730000, 400000, 1100000};
+    static const int kPar[10] = {22000000, 50000000, 100000000, 110000000, 145000000, 150000000, 235000000, 205000000, 175000000, 340000000};
     static const double k[] = {0, 0, 0.85, 1.35, 1.90};
-    return i64(double(kPar[clampv(rec, 0, 9)]) * k[clampv(c, 0, 4)] / 1000 + 0.5) * 1000;
+    return i64(double(kPar[clampv(rec, 0, 9)]) * k[clampv(c, 0, 4)] / 100000 + 0.5) * 100000;
 }
 
 Content* makeGame() { return new Game(); }
@@ -50,6 +51,13 @@ bool Game::init(const Args& a, const Env& e, const ModelPack&, const FontPack& f
         startRecord(clampv(a.record, 0, 9), sim::Mode::Set, true, a.side == 1);
         giveCuts(a.cuts);
         if (a.at > 0 || a.phase[0]) fastForward(double(a.at), a.phase), giveCuts(std::strstr(a.cuts, "hype") ? "hype" : "");
+        for (int k = 0; k < sim::kSingles; ++k) {  // singles play for a few bars only: they are given last (rainbow, slow_jam)
+            char low[24];
+            int n = 0;
+            for (const char* c = sim::kSingle[k].name; *c && n < 23; ++c) low[n++] = *c == ' ' ? '_' : char(*c + 32);
+            low[n] = 0;
+            if (std::strstr(a.cuts, low)) w_->grant(me_, sim::Single(k));
+        }
         openOn(a.screen);
         return true;
     }
@@ -123,7 +131,7 @@ void Game::fastForward(double to, const char* phase) {
     eye_.settle(mine().side, w_->dropping);
     camT_ = 99, fade_ = 0, sayT_ = 99;
     camAt_ = camEye_ = {};
-    scoreShown_ = float(mine().score);
+    scoreShown_ = double(mine().score), chainShown_ = double(mine().chain);
 }
 
 void Game::openOn(const char* n) {
@@ -158,7 +166,7 @@ void Game::flow() {
     if (screen_ == Screen::Play && flowAt_ == 10 && w_->phase == Phase::Part2 && w_->beat - w_->start > 20) tap(3), flowAt_ = 11;
     else if (screen_ == Screen::Pause && screenT_ > 1.2f) tap(20);
     else if (screen_ == Screen::Result && screenT_ > 2) {
-        RV_LOG("flow: record %d done: %s, %lld points, %d hits, %d of 10 screens fine", w_->setup.record + 1, certName(cert_), (long long)(mine().score - recordFrom_), mine().hits - atStart_[0].hits, w_->setup.record + 1);
+        RV_LOG("flow: record %d done: %s, %lld points, %d hits, %d of 10 screens fine", w_->setup.record + 1, certName(cert_), (long long)marked(), mine().hits - atStart_[0].hits, w_->setup.record + 1);
         flowAt_ = 10;
         if (w_->setup.record == 9) quit_ = true;
         else tap(30);
@@ -310,7 +318,6 @@ void Game::startRecord(int rec, sim::Mode mode, bool fresh, int side) {
     w_->begin(setupFor(rec, mode), atStart_, 1, 0);
     mine().side = u8(side);
     if (save_.level == 0 && fresh) mine().cellsMax = maxv(mine().cellsMax, 7), mine().cells = mine().cellsMax;
-    recordFrom_ = mine().score;
     char after[32];
     std::snprintf(after, sizeof after, "AFTERHOURS  %d", stageN_ + 1);
     openRecord(rec, side, mode == sim::Mode::After ? after : (mode == sim::Mode::Listen ? "LISTEN" : nullptr));
@@ -338,7 +345,7 @@ void Game::openRecord(int rec, int side, const char* sub) {
     listenAt_ = 0;
     camT_ = 0;
     fade_ = 1;
-    scoreShown_ = float(mine().score);
+    scoreShown_ = double(mine().score), chainShown_ = double(mine().chain);
     say(S::song(rec + 1).title, sub, 3.4f, true);
 }
 
@@ -360,11 +367,18 @@ void Game::levelFor(Phase ph) {
     }
 }
 
+void Game::songFrom() {
+    if (w_->rising || w_->building) audio_.build(w_->rising ? w_->riseFrom : w_->beat, w_->dropFrom);
+    else if (w_->dropping) audio_.build(w_->beat, w_->beat + 0.05), audio_.dropEnds(w_->dropTo, w_->phase == Phase::Boss ? 3 : (w_->own ? 0 : maxv(partLv_, 1)));
+    else if (w_->phase == Phase::Part1 || w_->phase == Phase::Part2) audio_.level(maxv(partLv_, 1), w_->beat);
+    else if (w_->phase == Phase::Boss) audio_.level(3, w_->beat);
+}
+
 void Game::finishRecord(bool won) {
     sim::Player& q = mine();
     const sim::Player& a = atStart_[me_];
     save_.kills += q.kills - a.kills, save_.flips += q.flips - a.flips, save_.mixes += q.mixes - a.mixes, save_.drops += q.drops - a.drops;
-    const i64 got = total() - recordFrom_;
+    const i64 got = marked();
     cert_ = 0, newBest_ = false;
     if (won) {
         cert_ = 1;
@@ -582,8 +596,8 @@ void Game::say(const char* t, const char* sub, float hold, bool big) {
     std::snprintf(sub_, sizeof sub_, "%s", sub ? sub : "");
     sayT_ = 0, sayHold_ = hold, sayBig_ = big, sayHuge_ = false;
 }
-void Game::hint(int bit, const char* t, float hold) {
-    if (save_.taught & (1 << bit)) return;
+void Game::hint(int bit, const char* t, float hold, bool now) {
+    if ((save_.taught & (1 << bit)) || (hintT_ > 0.25f && !now)) return;
     save_.taught |= 1 << bit;
     std::snprintf(hint_, sizeof hint_, "%s", t);
     hintT_ = hold;
@@ -604,6 +618,8 @@ void Game::event(const sim::Event& e) {
             if (++h.n > 2) return;
             if (h.n == 2) g *= 0.5f;
         }
+        static const bool tell = std::getenv("RV_SFX") != nullptr;  // scripts\loud.ps1: which effects make the noise
+        if (tell) std::printf("SFX %.3f %d %.3f %.1f event %d\n", w_->beat, id, double(g * vol), double(semis), int(e.type));
         audio_.shot(id, g * vol, pan, semis, at);
     };
     auto buzz = [&](int k) {
@@ -653,6 +669,10 @@ void Game::event(const sim::Event& e) {
             }
             break;
         case Ev::Kill: {
+            if (Foe(e.a) == Foe::Crackle) {
+                if (here) ++dusted_, dustPan_ = pan;
+                break;
+            }
             ++killsNow_;
             if (killsNow_ > 5) break;  // many at once are one sound
             // One after the other they climb the song's own scale and come down again; the thicker they fall, the softer each.
@@ -663,18 +683,18 @@ void Game::event(const sim::Event& e) {
             const int at = killRun_ % 18 < 10 ? killRun_ % 18 : 18 - killRun_ % 18;
             const float note = kStep[major][at % 5] + (at >= 5 ? 12.0f : 0.0f);
             if (big) sfx(S::PopBig, 0.36f, -3);
-            sfx(S::Pop, (big ? 0.34f : 0.30f) / (1 + 0.45f * killHeat_), note);
+            sfx(S::Pop, (big ? 0.30f : 0.24f) / (1 + 0.45f * killHeat_), note);
             killHeat_ = minv(killHeat_ + 1, 8.0f);
             if (e.w > 0.3f) sfx(S::Glass, 0.20f, 0);
             break;
         }
-        case Ev::Hit: if (e.v >= 2 && rng_.chance(0.5f)) sfx(S::Spark, 0.12f, rng_.f(-4, 4)); break;
+        case Ev::Hit: if (e.v >= 2 && Foe(e.a) != Foe::Crackle && rng_.chance(0.5f)) sfx(S::Spark, 0.12f, rng_.f(-4, 4)); break;
         case Ev::Flip: {
             if (flipAhead_) {  // heard and seen when the thumb did it
                 flipAhead_ = false;
                 break;
             }
-            sfx(S::Whoosh, 0.80f, e.b ? 2.0f : -2.0f);
+            sfx(S::Whoosh, 0.60f, e.b ? 2.0f : -2.0f);
             sfx(e.w > 0.5f ? S::Scratch2 : S::Scratch1, e.w > 0.5f ? 0.42f : 0.28f);
             audio_.side(e.b);
             buzz(3);
@@ -697,7 +717,7 @@ void Game::event(const sim::Event& e) {
         case Ev::Land: ++landed_; break;
         case Ev::BlastWarn: if (e.a == 1 && here) sfx(S::RevCym, 0.13f, 4); break;  // a wave is coming, on the next beat
         case Ev::Ring: if (e.a == 0 && here) sfx(S::Whoosh, 0.26f, -4); break;
-        case Ev::Toss: sfx(S::Toss, minv(0.14f + 0.03f * e.v, 0.4f)); break;
+        case Ev::Toss: sfx(S::Toss, minv(0.12f + 0.012f * e.v, 0.28f)); break;
         case Ev::Hurt:
             sfx(S::Hurt, 0.95f);
             buzz(2);
@@ -713,6 +733,11 @@ void Game::event(const sim::Event& e) {
             buzz(1);
             say("DROP THE BEAT", "HYPE IS FULL", 1.8f);
             break;
+        case Ev::Rise:  // the song climbs to its own drop: four bars of roll and rise, the swarm gathers round the rim
+            if (behind) break;
+            audio_.build(w_->riseFrom, e.beat);
+            audio_.crowd(0.09f), audio_.shot(S::CheerS, 0.30f);
+            break;
         case Ev::BuildStart:
             if (behind) break;
             hintT_ = minv(hintT_, 0.2f);
@@ -722,8 +747,8 @@ void Game::event(const sim::Event& e) {
             break;
         case Ev::DropStart:
             if (behind) break;
-            audio_.dropEnds(e.beat, w_->phase == Phase::Boss ? 3 : 2);
-            say("DROP", nullptr, 1.5f, true), sayHuge_ = true;
+            audio_.dropEnds(e.beat, w_->phase == Phase::Boss ? 3 : (w_->own ? 0 : maxv(partLv_, 1)));
+            say("DROP", nullptr, 0.95f, true), sayHuge_ = true;
             buzz(4);
             break;
         case Ev::DropEnd: sfx(S::Boom, 0.75f), audio_.crowd(0.035f), buzz(2); break;
@@ -731,6 +756,14 @@ void Game::event(const sim::Event& e) {
         // are quiet, ours heavier, and what blows on the same beat is heard once.
         case Ev::Blast: {
             const bool own = e.w > 0.5f;
+            if (e.a == 6) {  // FIREWORKS
+                if (here) sfx(S::Spark, 0.10f, float(e.b % 3) * 5), sfx(S::PopBig, 0.10f, 6);
+                break;
+            }
+            if (e.a == 7) {
+                sfx(S::Impact, 0.6f), sfx(S::Boom, 0.55f, -3), sfx(S::Glass, 0.35f, -12), buzz(3);
+                break;
+            }
             if (std::fabs(w_->beat - thump_[own]) < 0.06) break;
             thump_[own] = w_->beat;
             if (own) sfx(e.v > 3 ? S::Boom : S::PopBig, minv(0.20f + 0.10f * e.v, 0.7f) * (e.a == 2 || e.a == 3 ? 0.45f : (e.a == 1 ? 0.6f : 1.0f)), 3 - e.v);  // (a splash and a blot have their instruments)
@@ -739,7 +772,15 @@ void Game::event(const sim::Event& e) {
         }
         case Ev::Beam: sfx(S::Zap, 0.34f, -5); break;
         case Ev::Laser: sfx(S::Zap, 0.13f, 0); break;
-        case Ev::Zap: if (!e.a && rng_.chance(0.5f)) sfx(S::Zap, 0.08f, 7); break;  // (STEREO's echo is heard in the tune)
+        case Ev::SingleIn: if (!behind) sfx(S::Glass, 0.20f, 12), sfx(S::Whoosh, 0.16f, 7); break;
+        case Ev::Single: {
+            if (behind) break;
+            sfx(S::Scratch2, 0.34f, 2), sfx(S::Charge, 0.42f, 5), audio_.shot(S::CheerS, 0.45f), buzz(2);
+            for (int k = 0; k < 5; ++k) audio_.shot(S::Glass, 0.15f, 0, float(k == 0 ? 0 : (k == 1 ? 7 : (k == 2 ? 12 : (k == 3 ? 19 : 24)))), (std::floor(w_->beat * 8) + 1 + double(k)) / 8);
+            say(sim::kSingle[e.b].name, sim::kSingle[e.b].what, 1.7f);
+            break;
+        }
+        case Ev::Zap: if (e.v > 0.5f) { sfx(S::Zap, 0.15f, 0); break; } if (!e.a && rng_.chance(0.5f)) sfx(S::Zap, 0.08f, 7); break;  // (STEREO's echo is heard in the tune)
         case Ev::Slam: {
             const bool big = e.a >= 200;  // a headliner's
             if (big && e.v > 3) buzz(1);
@@ -768,7 +809,7 @@ void Game::event(const sim::Event& e) {
         case Ev::Choice:
             if (behind) break;
             sfx(S::Whoosh, 0.30f, 5), sfx(S::Shield, 0.30f, 7);
-            hint(5, "FLY INTO A RING AND STAY TWO BEATS:|THE CUT IS YOURS. IT IS SAFE IN THERE.", 9);
+            hint(5, "FLY INTO A RING AND STAY TWO BEATS:|THE CUT IS YOURS. IT IS SAFE IN THERE.", 8, true);
             break;
         case Ev::Taken:
             sfx(S::Scratch1, 0.26f), sfx(S::Pickup, 0.28f), sfx(S::NeedleDrop, 0.35f), buzz(1);
@@ -926,6 +967,7 @@ void Game::stepWorld(float dt, DrawList& d) {
             for (int i = 0; i < w_->bullets; ++i)
                 if (len2(w_->b[i].pos - q.pos) < 120) w_->b[i].on = false;
             pastN_ = 0;
+            songAgain_ = 0.25f;
         }
         return;
     }
@@ -973,7 +1015,8 @@ void Game::camera(float dt, Picture& p) {
         V2 want = lead;
         float zoom = 1.0f, low = 0;
         if (w_->boss.on && !w_->boss.dead) want = lerp(want, w_->boss.pos, 0.20f), zoom = 1.12f;
-        if (w_->building) zoom *= 1 - 0.24f * float(sat(1 - (w_->dropFrom - w_->beat) / 5));
+        if (w_->rising) zoom *= 1 - 0.13f * float(sat((w_->beat - w_->riseFrom) / 16));  // the walls come nearer
+        if (w_->building) zoom *= 1 - (w_->rising ? 0.14f : 0.24f) * float(sat(1 - (w_->dropFrom - w_->beat) / 5));
         if (w_->dropping) {
             const float u = float(w_->beat - w_->dropFrom);
             zoom *= 1.10f + 0.30f * std::exp(-u * 0.55f), low = 0.55f * std::exp(-u * 0.4f);
@@ -1037,6 +1080,35 @@ void Game::frame(float dt, Picture& p) {
     killsNow_ = 0, killHeat_ = damp(killHeat_, 0, 3, dt);
     if (slowFor_ > 0 && screen_ == Screen::Play && (slowFor_ -= dt) <= 0) audio_.speed(1, 0.5f), speed_ = 1;
     if (screen_ != Screen::Play) slowFor_ = 0;
+    if (songAgain_ > 0 && (songAgain_ -= dt) <= 0 && screen_ == Screen::Play) songFrom();
+    if (screen_ == Screen::Play && dusted_ > 0) {
+        const double at = std::ceil(clock_ * 8 + 0.02) / 8;
+        if (at > dustBeat_ + 0.06 || at < dustBeat_ - 1) {
+            static const float kStep[2][5] = {{0, 3, 5, 7, 10}, {0, 2, 4, 7, 9}};
+            dustRun_ = at - dustBeat_ < 0.30 && at >= dustBeat_ ? dustRun_ + 1 : 0;
+            dustBeat_ = at;
+            const int k = dustRun_ % 18 < 10 ? dustRun_ % 18 : 18 - dustRun_ % 18;
+            static const bool tell = std::getenv("RV_SFX") != nullptr;
+            if (tell) std::printf("SFX %.3f %d %.3f 0 swarm %d\n", at, int(S::Pop), double(minv(0.036f + 0.007f * float(dusted_), 0.085f) / (1 + 0.05f * float(minv(dustRun_, 20)))), dusted_);
+            audio_.shot(S::Pop, minv(0.036f + 0.007f * float(dusted_), 0.085f) / (1 + 0.05f * float(minv(dustRun_, 20))), dustPan_, 12 + kStep[S::song(rec_ + 1).scale[2] == 4][k % 5] + (k >= 5 ? 12.0f : 0.0f), at);
+        }
+    }
+    dusted_ = 0;
+    if (screen_ == Screen::Play && (w_->phase == Phase::Part1 || w_->phase == Phase::Part2 || w_->phase == Phase::Boss)) {  // the record crackles as they come nearer
+        dustBed_ = damp(dustBed_, minv(0.035f + 0.00016f * float(w_->dust[mine().side]), 0.060f), 2, dt);
+        audio_.crackle(dustBed_);
+        // The band grows inside a part as well: half of itself, then all of it, before the song begins to climb.
+        const double in = w_->beat - w_->start;
+        const int lv = w_->phase == Phase::Part1 ? (in < 15 ? 1 : 2) : (w_->phase == Phase::Part2 ? (in < 31 ? 2 : 3) : 0);
+        if (lv > 0 && lv != partLv_ && !w_->rising && !w_->building && !w_->dropping) {
+            if (lv > partLv_ && partLv_ > 0 && in > 4) audio_.level(lv, std::floor(clock_ / 4 + 1) * 4);
+            partLv_ = lv;
+        }
+    }
+    {   // SLOW JAM: the song goes under water with them
+        const bool deep = screen_ == Screen::Play && w_->drag < 0.75f && !w_->dropping && !w_->rising;
+        if (deep != deep_) deep_ = deep, audio_.muffle(deep ? 1700.0f : 20000.0f, 0.5f);
+    }
     if (landed_) audio_.shot(S::Rim, minv(0.05f + 0.008f * float(landed_), 0.11f), 0, 5), landed_ = 0;  // a group lands together, on the beat (a tick: no drum but the player's own)
     if (screen_ == Screen::Crate) {  // the record in the middle is the one that plays
         const int mid = clampv(int(std::floor(crate_ + 0.5f)), 0, 9);
@@ -1058,6 +1130,7 @@ void Game::frame(float dt, Picture& p) {
         mine().hype = 1;
     }
     const bool demo = screen_ != Screen::Play && screen_ != Screen::Pause;
+    if (demo) w_->dir.riseAt = -1;  // (behind the menus the song does not drop: words could not be read over two worlds)
     if (demo && screen_ != Screen::Result && screen_ != Screen::Over && w_->alive[0] + w_->alive[1] < 6 && w_->phase != Phase::Over) w_->dir.nextAt = minv(w_->dir.nextAt, w_->beat + 1);
     eye_.update(dt * (rewind_ > 0 ? 0.0f : 1.0f));
     if (!w_->dropping && eye_.side.split && !eye_.closing()) {  // the side we are on takes the record back
@@ -1091,7 +1164,7 @@ void Game::frame(float dt, Picture& p) {
     if (two_ && screen_ == Screen::Play && !truly.down) ahead(mine());
     camera(dt, p);
     stage_.calm = damp(stage_.calm, screen_ == Screen::Play && (w_->phase == Phase::Pick1 || w_->phase == Phase::Pick2 || w_->phase == Phase::LeadIn) ? 1.0f : 0.0f, 2, dt);
-    const float build = w_->building ? float(sat(1 - (w_->dropFrom - w_->beat) / 5)) : 0;
+    const float build = w_->building ? float(sat(1 - (w_->dropFrom - w_->beat) / 5)) : 0, climb = w_->rising ? float(sat((w_->beat - w_->riseFrom) / 16)) : (w_->building ? 1.0f : 0.0f);
     // The arm comes down as a record starts and goes up when it stops.
     const bool lifted = screen_ == Screen::Pause || (screen_ == Screen::Settings && back_ == Screen::Pause) || screen_ == Screen::Over || (screen_ == Screen::Play && w_->phase == Phase::LeadIn && w_->beat < 0.8);
     const float was = stage_.armUp;
@@ -1139,20 +1212,20 @@ void Game::frame(float dt, Picture& p) {
         b.col[0] = packRgba8({c.x, c.y, c.z}, 0.28f), b.col[1] = packRgba8(lerp({c.x, c.y, c.z}, {1, 1, 1}, 0.5f), 0.20f);
         p.d.bursts.add(b);
     }
-    p.d.excite = clampv(0.25f + 0.45f * me.hype + 0.35f * m_.level + (w_->dropping ? 0.5f : 0.0f) - 0.35f * stage_.calm + 0.55f * eye_.cheer, 0.0f, 1.2f);
+    p.d.excite = clampv(0.25f + 0.45f * me.hype + 0.35f * m_.level + (w_->dropping ? 0.5f : 0.0f) + 0.45f * climb - 0.35f * stage_.calm + 0.55f * eye_.cheer, 0.0f, 1.2f);
     p.d.sway = stage_.calm;
-    p.d.barsTall = 2.0f + 1.4f * me.hype + (w_->dropping ? 1.6f : 0.0f);
+    p.d.barsTall = 2.0f + 1.4f * me.hype + (w_->dropping ? 1.6f : 1.2f * climb);
     p.ground.dt = dt * (screen_ == Screen::Pause ? 0.06f : (rewind_ > 0 ? 0.5f : 1.0f));
     p.ground.suck = build * build * 1.1f;
-    p.ground.dyeFade = w_->dropping ? 0.45f : 0.62f;
+    p.ground.dyeFade = w_->dropping ? 0.95f : 0.68f;
 
     // The lens.
     Post& o = p.post;
     const float fl = eye_.flash * (save_.calm ? 0.25f : 1.0f);
     o.exposure = 1 + 0.65f * fl - 0.28f * build;
     o.split = (eye_.split + 0.0025f * m_.kick + 0.010f * build) * (save_.calm ? 0.4f : 1.0f);
-    o.vignette = (nside ? 0.22f : 0.38f) + 0.35f * build;
-    o.saturation = 1.06f - 0.55f * eye_.hurt * 0.6f - (rewind_ > 0 ? 0.65f : 0.0f) + 0.10f * (w_->dropping ? 1.0f : 0.0f);
+    o.vignette = (nside ? 0.22f : 0.38f) + 0.35f * build + 0.16f * climb;
+    o.saturation = 1.06f - 0.55f * eye_.hurt * 0.6f - (rewind_ > 0 ? 0.65f : 0.0f) + 0.10f * (w_->dropping ? 1.0f : 0.0f) - 0.38f * climb * climb;  // (the colours drain, and come back with the drop)
     o.tint = lerp(V3{1, 1, 1}, V3{1.25f, 0.62f, 0.66f}, 0.55f * eye_.hurt);
     o.bloom = nside ? 0.34f : 0.62f;
     if (screen_ == Screen::Pause || (screen_ == Screen::Settings && back_ == Screen::Pause)) o.exposure *= 0.55f, o.saturation = 0.75f;
