@@ -1,4 +1,6 @@
 // B2B: two players, one record, each on a side. The link carries hands and words; this decides what they mean.
+#include <SDL3/SDL.h>
+
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -46,6 +48,10 @@ void Game::leaveBooth(const char* why) {
 
 void Game::boothPump(float) {
     if (link_.state() == State::Off) return;
+    if (args_.netFreeze > 0 && two_ && !link_.isHost() && w_->tick > 2400) {
+        RV_LOG("net: standing still for %d ms", args_.netFreeze);
+        SDL_Delay(u32(args_.netFreeze)), args_.netFreeze = 0;
+    }
     const double now = nowSeconds();
     if (args_.netLag > 0) {
         if (now < lagAt_) return;

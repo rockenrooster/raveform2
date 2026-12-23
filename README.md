@@ -40,6 +40,10 @@ players on one Wi-Fi, each on a side: flip on the same beat and you play *back t
 |---|---|
 | ![](docs/pictures/choir.jpg) | ![](docs/pictures/5.jpg) |
 
+It runs at 60 frames a second on a Motorola One 5G Ace, a budget phone of 2021 (this is its screen, in the middle of a drop):
+
+![](docs/pictures/moto.jpg)
+
 ## Made of
 
 Everything is made in code, by this repository: no samples, no textures, no models from elsewhere, no game engine.

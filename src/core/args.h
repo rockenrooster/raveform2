@@ -25,6 +25,7 @@ struct Args {
     int msaa = 0, full = 0;       // measurements: samples a pixel; the full shaders on a small tier (or -1 the light ones on a big one)
     float mirror = -1;            // measurements: the mirror's size
     int netWrong = 0;             // tests: a guest's world goes another way every so many steps
+    int netFreeze = 0;            // tests: a guest stands still once, for so many milliseconds
     int netLag = 0;               // tests: this side looks at the network only every so many milliseconds, unevenly
     bool flow = false;            // the bot goes through every screen of a whole set, then the game closes
     char cuts[200] = "";          // a build to start with: "harmony:3,splash:2" or "random:8"

@@ -21,9 +21,11 @@ Started 2026-12-22. Version 0.1.0, nothing published, no release key made (both 
 
 - Music: -8.4 to -9.9 LUFS (louder moments), peak -0.4 dB; the kick stands 7 to 13 dB over the bass in the four-to-the-floor songs.
   Against the first game's medley: 235 partials at once instead of 144, wider, brighter, 4 dB louder at the same crest factor.
-- **Motorola One 5G Ace** (Adreno 619, 60 Hz, tier 0: 1200x540 filled up to 2400x1080), GPU a frame: 11.7 ms in ordinary play,
-  13.4 in a headliner's fight, 14.8 in a drop with both worlds on the screen (it was 30 to 37 at first). 22 seconds of play through
-  a drop: 59.9 FPS, no late frame. CPU 2.5 ms a frame. Tier 1 there: 38 FPS, so it is not used.
+- **Motorola One 5G Ace** (Adreno 619, 60 Hz, tier 0: 1200x540 filled up to 2400x1080), GPU a frame: 13.3 ms in ordinary play with
+  smoothed edges, 14.8 in a drop with both worlds on the screen (it was 30 to 37 at first). Five and a half minutes through every
+  screen, a whole record, its headliner and drops: 59.7 FPS, 5 late frames of 19,717, no late sound buffer, memory flat at 185 MB,
+  half a degree warmer. CPU 2.0 to 2.9 ms a frame.
+- The other tiers on it, for judging faster phones: LOW 13 ms, MEDIUM 23, HIGH 40, the full path (PC only) 100 and 159.
 - Its sound: 0.35 to 0.40 of the time in a drop, a worst buffer of 1.1 bursts with three in reserve, none late; 37 ms from filling a
   buffer to hearing it, measured and followed by the picture. First start ever: 1.1 s for all pipelines, 1.3 s to the title.
 - PC (RX 9070 XT, 2400x1080), GPU a frame: tier 0 0.25 ms, tier 1 0.4, tier 2 0.8, tier 3 1.3 (in a drop).
@@ -31,18 +33,21 @@ Started 2026-12-22. Version 0.1.0, nothing published, no release key made (both 
   of 24 for records 1 to 10. The steady bot finishes every record and whole sets, on WAREHOUSE too.
 - A whole set through every screen by itself (`--flow`): no fault, GOLD or PLATINUM on all ten.
 - B2B on one PC: 3 to 12 ms between the two musics, hands 83 ms ahead; with an uneven link (13 to 76 ms) and an overloaded PC, a
-  whole record and 92 comparisons without a difference.
+  whole record and 92 comparisons without a difference. Between the Moto and the PC over Wi-Fi: 34 comparisons without a difference,
+  5 to 9 ms apart, 5 waiting frames in 70 seconds.
+- The simulation's bits: all ten records from the first beat to the last, with one player and with two, equal on ARM and x86.
 
 ## Found on the phone and fixed
 
 - The GPU hung in every multisampled pass: none on Adreno, edges are smoothed as the picture is put on the screen (on the lowest
   tier only while one world is showing).
 - Pieces of the crowd and the bars missing in whole tiles: vertex shaders with constant arrays. Corners are computed now.
-- The drop cost twice as much as ordinary play: every pixel computed both worlds. Patches, tiles and models are sorted by world.
+- The drop cost 21 ms against 12 in ordinary play: every pixel computed both worlds. Patches, tiles and models are sorted by world.
 - Thin lasers broke into dashes; a light cone ended in a hard edge; the score was dark on dark while a flip was still climbing the
   sky; the crate could name the side that was not playing.
 - B2B against the PC: the worlds drifted apart (ARM fuses multiply and add; the simulation's sine was built without the flag that
-  forbids it), and after a repair ENet threw the hands away for half a minute (its throttle). Both fixed, both have a test.
+  forbids it), and after a repair ENet threw the hands away for half a minute (its throttle). When one side stood still for two
+  seconds, the guest followed old news and jumped five beats ahead and back. All fixed, each has a test.
 
 ## Found on the emulator and fixed
 
@@ -53,6 +58,7 @@ Started 2026-12-22. Version 0.1.0, nothing published, no release key made (both 
 
 ## Open
 
-- Performance, sound delay and feel on a real phone (the Moto was in another session's hands all night).
-- B2B between two real phones.
 - The owner's ears and thumbs.
+- Fast phones (HIGH and ULTRA, 120 Hz) are estimated from the Moto's numbers, not measured: the OnePlus 12R only when the owner says so.
+- B2B between two real phones (tried: phone and PC, emulator and PC, two PCs).
+- Publishing, and the release key (without it the release APK is signed with the debug key: do not hand that one out).

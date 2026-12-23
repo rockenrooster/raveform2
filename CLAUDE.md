@@ -32,7 +32,7 @@ part1|pick1|part2|pick2|bossin|boss|drop|runout`, `--at beats`, `--screen title|
 harmony:3,splash:1|random:8|hype`, `--bot steady|child|new`, `--seed n`, `--tier 0..3`, `--seconds n` (measure, log `RVBENCH`),
 `--side A|B`, `--shot x.png --frames n`, `--strip n --strip-step n`, `--res WxH`, `--fixed`, `--fresh`, `--no-hud`, `--no-audio`,
 `--silent`, `--offscreen`, `--validate`, `--flow`, `--net host|join:a.b.c.d`, `--net-lag ms`, `--net-wrong steps` (a guest that goes
-wrong on purpose). For measuring: `--without disc,sky,crowd,bars,mesh,parts,beams,sprites,liquid,bloom`, `--breath 0.5..1`, `--msaa n`,
+wrong on purpose), `--net-freeze ms` (one that stands still once). For measuring: `--without disc,sky,crowd,bars,mesh,parts,beams,sprites,liquid,bloom`, `--breath 0.5..1`, `--msaa n`,
 `--smooth 0..2`, `--mirror f`, `--full`, `--lite`.
 
 ## Owner's rules

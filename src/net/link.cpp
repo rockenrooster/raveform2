@@ -283,7 +283,8 @@ void Link::got(const u8* d, u32 n, u8, double now) {
 }
 
 bool Link::hostBeat(double now, double& b) const {
-    if (!hisKnown_ || !hisRolls_ || samples_ < 6) return false;
+    // (Old news is no news: after a silence the host may well have stopped to wait for us.)
+    if (!hisKnown_ || !hisRolls_ || samples_ < 6 || common(now) - hisAt_ > 0.7) return false;
     b = hisBeat_ + (common(now) - hisAt_) * double(hisBps_);
     return true;
 }

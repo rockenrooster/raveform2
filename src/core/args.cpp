@@ -48,6 +48,7 @@ bool parseArgs(int argc, char** argv, Args& a) {
         else if (is("--lite")) a.full = -1;
         else if (is("--breath")) a.breath = float(std::atof(v)), ++i;
         else if (is("--net-wrong")) a.netWrong = std::atoi(v), ++i;
+        else if (is("--net-freeze")) a.netFreeze = std::atoi(v), ++i;
         else if (is("--net-lag")) a.netLag = std::atoi(v), ++i;
         else if (is("--phase")) str(a.phase, sizeof a.phase, v), ++i;
         else if (is("--screen")) str(a.screen, sizeof a.screen, v), ++i;
