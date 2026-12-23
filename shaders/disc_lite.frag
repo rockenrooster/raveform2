@@ -20,7 +20,18 @@ layout(constant_id = 1) const int kMirror = 0;
 void main() {
     float r = length(vP), th = atan(vP.y, vP.x);
     vec2 uv = domainUv(vP);
-    mediump float b = sideB(vP);
+    mediump float b, bd = 0.0;
+    if (kWorld < 2) {
+        b = float(kWorld);
+    } else if (uSides.z > 0.0) {
+        float s = splitField(vP);
+        b = mix(uSides.x, 1.0 - uSides.x, smoothstep(-0.05, 0.05, s));
+        bd = exp(-abs(s) * 2.4);
+    } else {
+        float s = uFlip.z - length(vP - uFlip.xy);
+        b = mix(uSides.y, uSides.x, smoothstep(-uFlip.w, uFlip.w, s));
+        bd = exp(-abs(s) * 2.4) * uSides.w;
+    }
     mediump vec4 dye = textureLod(uDye, uv, 0.0), rad = textureLod(uRad, uv, 0.0);
     mediump float q = max3(dye.rgb);
     bool lab = r < uDisc.y;
@@ -96,8 +107,7 @@ void main() {
     }
     c = mix(a, c, b);
     if (vWedge.a > 0.5) c = mix(uSide[0].acc[0].rgb * (0.05 + 0.5 * uPulse.x) + 0.01, uSide[1].vinyl.rgb * 0.45, b);
-    if (kWorld == 2 && b > 0.0005 && b < 0.9995 || kWorld == 2 && uSides.z > 0.0) {  // the border: a bright ridge
-        mediump float bd = border(vP, 0.42);
+    if (kWorld == 2 && bd > 0.02) {  // the border: a bright ridge
         c = mix(c, refl * 1.15 + 0.10, smoothstep(0.12, 0.45, bd));
         c += mix(uSide[0].acc[1].rgb, vec3(1.0), 0.5) * (2.2 * bd * bd * bd);
     }

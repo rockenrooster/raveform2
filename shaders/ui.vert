@@ -18,10 +18,10 @@ layout(location = 4) flat out vec4 vP;
 layout(location = 5) flat out vec4 vQ;
 layout(location = 6) flat out vec4 vBox;
 layout(location = 7) flat out vec4 vOwn;
-const vec2 kQ[6] = vec2[6](vec2(-1, -1), vec2(1, -1), vec2(1, 1), vec2(-1, -1), vec2(1, 1), vec2(-1, 1));
 void main() {
     Rec R = rec[gl_InstanceIndex];
-    vec2 k = kQ[gl_VertexIndex];
+    int i = gl_VertexIndex;  // two triangles
+    vec2 k = vec2(i == 1 || i == 2 || i == 4 ? 1.0 : -1.0, i == 2 || i == 4 || i == 5 ? 1.0 : -1.0);
     float grow = R.p.x < 0.5 ? 0.0 : R.p.z + R.p.w + 1.5;
     vec2 l = k * (R.box.zw + grow);
     vL = l;

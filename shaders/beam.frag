@@ -5,10 +5,11 @@ layout(location = 0) in vec2 vUV;
 layout(location = 1) flat in vec4 vCol;
 layout(location = 2) flat in vec4 vMisc;
 layout(location = 3) in vec3 vPos;
+layout(location = 4) in float vB;
 layout(location = 0) out vec4 oCol;
 layout(set = 0, binding = 2) uniform sampler2D uNoise;
 void main() {
-    float b = sideB(vPos.xz);
+    float b = vMisc.y > 1.5 ? vB : sideB(vPos.xz);  // what belongs to one side is cut exactly at the border
     float here = vMisc.y > 1.5 ? 1.0 : (vMisc.y > 0.5 ? b : 1.0 - b);
     float y = abs(vUV.y), u = vUV.x;
     float a, core = 0.0;

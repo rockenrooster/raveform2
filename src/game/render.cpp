@@ -241,7 +241,7 @@ void Renderer::makeSized() {
         sky_ = makeImage(sw, sh, hdr_, kSampled | kColor);
         fSky_ = makeFb(pBloom_, &sky_.view, 1, sw, sh);
     }
-    if (tier_.lite) {
+    if (tier_.small()) {
         PassDesc g;
         g.color = VK_FORMAT_R8G8B8A8_UNORM, g.clear = false;
         pGrade_ = makePass(g);
@@ -272,16 +272,17 @@ void Renderer::makePipes() {
     auto comp = [&](Pipe& p, const char* cs) { jobs.push_back({&p, cs, {}}); };
     auto gfx = [&](Pipe& p, const GfxDesc& d) { jobs.push_back({&p, nullptr, d}); };
     GfxDesc f;
-    f.vs = "full.vert", f.pass = &presentPass(), f.fs = tier_.lite ? "present.frag" : "composite.frag", f.spec[0] = 1;
-    (tier_.lite ? gPresent_ : gComp_) = makeGfx(f);
+    f.vs = "full.vert", f.pass = &presentPass(), f.fs = tier_.small() ? "present.frag" : "composite.frag", f.spec[0] = 1;
+    if (tier_.small()) f.spec[1] = tier_.level >= 1;
+    (tier_.small() ? gPresent_ : gComp_) = makeGfx(f);
     GfxDesc u;
     u.vs = "ui.vert", u.fs = "ui.frag", u.pass = &presentPass(), u.blend = Blend::Premul;
     gUi_ = makeGfx(u);
 
     const u32 lite = tier_.lite;
-    if (lite) {
+    if (tier_.small()) {
         GfxDesc g;
-        g.vs = "full.vert", g.fs = "composite.frag", g.pass = &pGrade_, g.spec[1] = 1;
+        g.vs = "full.vert", g.fs = "composite.frag", g.pass = &pGrade_, g.spec[1] = lite;
         gfx(gComp_, g);
     }
     for (int wv = 2; wv >= 0; --wv) {
@@ -477,7 +478,7 @@ void Renderer::world(FrameU&, DrawList& d, bool mirror) {
     }
     if (d.bars && !(skip_ & kNoBars)) {
         const float c[4] = {pc, float(kBars), kDiscR + 0.95f, d.barsTall};
-        bind(gBars_[k][wv_], Binds{}, 0, c, 16);
+        bind(gBars_[k][wv_], Binds{}, barsOff_, c, 16);
         draw(18, u32(kBars));
     }
 }
@@ -526,6 +527,19 @@ bool Renderer::render(FrameU& f, DrawList& d, const Post& post, const Ground& g)
         return s.off;
     };
     beamOff_ = put(d.beams.v, d.beams.n, sizeof(Beam));
+    if (d.bars) {  // the spectrum three times round the edge, mirrored so it closes
+        static V4 bar[kBars][2];
+        const float* sp = &f.spec[0].x;
+        for (int i = 0; i < kBars; ++i) {
+            const float a = (float(i) + 0.5f) / float(kBars), t = a * 3, x = std::fabs(t - std::floor(t) - 0.5f) * 2;
+            const float at = clampv(0.02f + 0.9f * std::pow(x, 1.25f), 0.0f, 0.999f) * 63;
+            const int k = int(at);
+            const float lv = lerp(sp[k], sp[minv(k + 1, 63)], at - float(k));
+            bar[i][0] = {std::cos(a * kTau), std::sin(a * kTau), 0.10f + d.barsTall * std::pow(maxv(lv, 0.0f), 1.3f), kTau * (kDiscR + 0.95f) / float(kBars) * 0.31f};
+            bar[i][1] = {lv, x, 0, 0};
+        }
+        barsOff_ = put(bar, kBars, sizeof bar[0]);
+    }
     floorOff_ = put(d.floor.v, d.floor.n, sizeof(Sprite));
     spriteOff_ = put(d.sprites.v, d.sprites.n, sizeof(Sprite));
 
@@ -775,7 +789,7 @@ bool Renderer::render(FrameU& f, DrawList& d, const Post& post, const Ground& g)
     static_assert(sizeof cp <= 128);
     Binds c;
     c.tex[0] = {&scene_, Samp::Clamp}, c.tex[1] = {&up_[0], Samp::Clamp};
-    if (tier_.lite) {
+    if (tier_.small()) {
         const float turn[4] = {cp.rot[0], cp.rot[1], cp.rot[2], cp.rot[3]};
         cp.rot[0] = cp.rot[3] = 1, cp.rot[1] = cp.rot[2] = 0;
         beginPass(pGrade_, fGrade_, nullptr, vw, vh);

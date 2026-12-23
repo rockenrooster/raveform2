@@ -7,7 +7,6 @@ layout(location = 0) out vec2 vQ;
 layout(location = 1) flat out vec4 vCol;   // rgb, w cover (0 light, 1 ink)
 layout(location = 2) flat out vec2 vHow;   // x kind, y strength
 layout(push_constant) uniform PC { float uMirror; };
-const vec2 kQ[6] = vec2[6](vec2(-1, -1), vec2(1, -1), vec2(1, 1), vec2(-1, -1), vec2(1, 1), vec2(-1, 1));
 void main() {
     P p = part[gl_VertexIndex / 6];
     gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
@@ -25,7 +24,7 @@ void main() {
     float dist = length(e);
     vec3 f = e / dist;
     vec3 r = normalize(cross(vec3(0.0, 1.0, 0.0), f)), u = cross(f, r);
-    vec2 q = kQ[gl_VertexIndex % 6];
+    vec2 q = corner(gl_VertexIndex) * 2.0 - 1.0;
     float life = p.a.w / p.b.w;
     float s = p.size, a = smoothstep(0.0, 0.25, life);
     if (k < 0.5) {               // a streak along its way

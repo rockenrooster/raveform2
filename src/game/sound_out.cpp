@@ -2,6 +2,8 @@
 
 #include <SDL3/SDL.h>
 
+#include "game/platform.h"
+
 #ifdef __ANDROID__
 #include <aaudio/AAudio.h>
 #include <time.h>
@@ -15,10 +17,11 @@ struct SoundOut::Native {
     AAudioStream* s = nullptr;
     SoundOut* out = nullptr;
     int burst = 192, rate = 48000, size = 0, xruns = 0;
-    bool told = false;                  // a first measurement of the delay
+    bool told = false, placed = false;  // a first measurement of the delay; the thread sits on a fast core
     std::atomic<bool> broken{false};
     static aaudio_data_callback_result_t data(AAudioStream* s, void* user, void* to, int32_t frames) {
         Native* n = static_cast<Native*>(user);
+        if (!n->placed) n->placed = true, platform::pinToFastCores();
         n->measure(s);
         n->out->fill_(n->out->self_, static_cast<float*>(to), frames);
         return AAUDIO_CALLBACK_RESULT_CONTINUE;
@@ -63,8 +66,8 @@ bool SoundOut::openNative() {
     }
     n->rate = AAudioStream_getSampleRate(n->s);
     n->burst = maxv(AAudioStream_getFramesPerBurst(n->s), 32);
-    // Two bursts to start with; a third or fourth when the machine cannot keep up (tick).
-    n->size = AAudioStream_setBufferSizeInFrames(n->s, maxv(n->burst * 2, 256));
+    // About fifteen milliseconds to start with; more when the machine cannot keep up (tick). The picture follows whatever it is.
+    n->size = AAudioStream_setBufferSizeInFrames(n->s, maxv(n->burst * 2, (720 + n->burst - 1) / n->burst * n->burst));
     latency_ = float(n->size) / float(n->rate) + 0.020f;
     n_ = n;
     if (AAudioStream_requestStart(n->s) != AAUDIO_OK) {

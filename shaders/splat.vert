@@ -11,10 +11,9 @@ layout(set = 0, binding = 1, std430) readonly buffer Recs { Splat sp[]; };
 layout(location = 0) out vec2 vQ;
 layout(location = 1) flat out vec4 vHow;
 layout(location = 2) flat out vec4 vWhat;
-const vec2 kQ[6] = vec2[6](vec2(-1, -1), vec2(1, -1), vec2(1, 1), vec2(-1, -1), vec2(1, 1), vec2(-1, 1));
 void main() {
     Splat S = sp[gl_InstanceIndex];
-    vec2 q = kQ[gl_VertexIndex];
+    vec2 q = corner(gl_VertexIndex) * 2.0 - 1.0;
     vQ = q;
     vHow = S.how;
     vWhat = S.what;

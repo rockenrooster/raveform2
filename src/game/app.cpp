@@ -121,7 +121,7 @@ bool App::start() {
             if (!render_.splash(pic_.d, t)) SDL_Delay(8);
         });
     }
-    noMsaa_ = kept.noMsaa || std::strstr(gpu::caps().name, "Adreno (TM) 6");  // (the 619's driver hangs in a multisampled pass)
+    noMsaa_ = kept.noMsaa || std::strstr(gpu::caps().name, "Adreno");  // (the 619's driver hangs in every multisampled pass; edges are smoothed at the end instead)
     guard(true);
     render_.without(args_.without);
     if (!render_.init(how(tier), models_, font_.px.data(), FontPack::kSize, FontPack::kSize)) return false;

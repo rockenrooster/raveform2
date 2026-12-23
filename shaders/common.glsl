@@ -58,23 +58,34 @@ float hash2(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453)
 mat2 rot2(float a) { float c = cos(a), s = sin(a); return mat2(c, s, -s, c); }
 vec3 unpackCol(uint c) { vec3 v = vec3(c & 255u, (c >> 8) & 255u, (c >> 16) & 255u) / 255.0; return v * v; }
 
+// The corners of a square made of two triangles, 0..1. (Never a constant array indexed by the vertex: the Adreno 619's tile
+// renderer gets those wrong in its first pass and drops geometry from whole tiles.)
+vec2 corner(int i) {
+    i = i % 6;
+    return vec2(i == 1 || i == 2 || i == 4 ? 1.0 : 0.0, i == 2 || i == 4 || i == 5 ? 1.0 : 0.0);
+}
+float pick(vec4 v, int i) { return i == 0 ? v.x : (i == 1 ? v.y : (i == 2 ? v.z : v.w)); }
+
 float spec(float x) {   // the spectrum at 0..1 (bass to treble)
     float f = clamp(x, 0.0, 0.999) * 63.0;
     int i = int(f);
-    return mix(uSpec[i >> 2][i & 3], uSpec[min(i + 1, 63) >> 2][(i + 1) & 3], fract(f));
+    int j = min(i + 1, 63);
+    return mix(pick(uSpec[i >> 2], i & 3), pick(uSpec[j >> 2], j & 3), fract(f));
 }
 float wavef(float x) {  // the sound itself, x wraps at 1
     float f = fract(x) * 256.0;
     int i = int(f) & 255, j = (i + 1) & 255;
-    return mix(uWave[i >> 2][i & 3], uWave[j >> 2][j & 3], fract(f));
+    return mix(pick(uWave[i >> 2], i & 3), pick(uWave[j >> 2], j & 3), fract(f));
 }
 
 // ---- The border between the worlds ----------------------------------------------------------------------------------
 // Signed metres to the split (the waveform drawn across the record).
 float splitField(vec2 p) {
     vec2 n = uSplit.xy, t = vec2(-n.y, n.x);
+    float far = dot(p, n) - uSplit.z;
+    if (abs(far) > uSplit.w * 1.1 + 3.0) return far;  // nowhere near: no need to look at the wave
     float along = dot(p, t);
-    return dot(p, n) - uSplit.z + uSplit.w * wavef(along * 0.02 + 0.5) * smoothstep(60.0, 20.0, abs(along));
+    return far + uSplit.w * wavef(along * 0.02 + 0.5) * smoothstep(60.0, 20.0, abs(along));
 }
 // How much of side B a point of the ground belongs to.
 float sideB(vec2 p) {

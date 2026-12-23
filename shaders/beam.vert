@@ -14,17 +14,19 @@ layout(location = 0) out vec2 vUV;     // x along 0..1, y across -1..1
 layout(location = 1) flat out vec4 vCol;
 layout(location = 2) flat out vec4 vMisc;
 layout(location = 3) out vec3 vPos;
+layout(location = 4) out float vB;  // how much of side B is under it
 layout(push_constant) uniform PC { float uMirror; };
 const int kSeg = 12;
-const vec2 kQ[6] = vec2[6](vec2(0, -1), vec2(1, -1), vec2(1, 1), vec2(0, -1), vec2(1, 1), vec2(0, 1));
 void main() {
     Beam B = beam[gl_InstanceIndex];
-    vec2 q = kQ[gl_VertexIndex % 6];
+    vec2 q = corner(gl_VertexIndex);
+    q.y = q.y * 2.0 - 1.0;
     float u = (float(gl_VertexIndex / 6) + q.x) / float(kSeg);
     vec3 pa = B.a.xyz, pb = B.b.xyz;
     if (uMirror > 0.5) pa.y = -pa.y, pb.y = -pb.y;
     vec3 p = mix(pa, pb, u);
     vPos = p;
+    vB = sideB(p.xz);
     bool air = max(abs(pa.y), abs(pb.y)) > 3.0;            // light high in the air runs straight; what lies on the record curves with it
     vec3 w = air ? mix(bend(pa), bend(pb), u) : bend(p);
     vec3 ax = normalize(pb - pa + 1e-5);

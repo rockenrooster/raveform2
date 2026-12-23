@@ -12,11 +12,11 @@ layout(location = 0) out vec2 vQ;
 layout(location = 1) flat out vec4 vCol;
 layout(location = 2) flat out vec4 vMisc;
 layout(location = 3) out vec3 vPos;
+layout(location = 4) out float vB;
 layout(push_constant) uniform PC { float uMirror; };
-const vec2 kQ[6] = vec2[6](vec2(-1, -1), vec2(1, -1), vec2(1, 1), vec2(-1, -1), vec2(1, 1), vec2(-1, 1));
 void main() {
     Sprite S = spr[gl_InstanceIndex];
-    vec2 q = kQ[gl_VertexIndex];
+    vec2 q = corner(gl_VertexIndex) * 2.0 - 1.0;
     vQ = q;
     vCol = S.col;
     vMisc = S.misc;
@@ -34,5 +34,6 @@ void main() {
         vec3 f = normalize(uEye.xyz - w), r = normalize(cross(vec3(0.0, 1.0, 0.0), f)), u = cross(f, r);
         w += r * o.x + u * o.y + f * S.pos.w * 0.35;
     }
+    vB = sideB(vPos.xz);
     gl_Position = project(w);
 }

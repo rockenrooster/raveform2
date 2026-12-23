@@ -1,6 +1,6 @@
 # One turn on the shared phone, several measurements: install, then each run in -Runs ("name|app arguments").
 #   scripts\phone-bench.ps1 -Apk build\apk\game.apk -Runs 't1|--scene look --seconds 10 --tier 1','...' [-LockWait 600]
-param([string]$Serial = 'moto', [string]$Apk = '', [Parameter(Mandatory)][string[]]$Runs, [int]$LockWait = 600, [int]$Each = 45, [switch]$Shots, [double]$ShotAt = 5)
+param([string]$Serial = 'moto', [string]$Apk = '', [Parameter(Mandatory)][string[]]$Runs, [int]$LockWait = 600, [int]$Each = 45, [switch]$Shots, [double]$ShotAt = 3.2)
 . "$PSScriptRoot\env.ps1"
 $s = Resolve-RvSerial $Serial
 Assert-RvDevice $s

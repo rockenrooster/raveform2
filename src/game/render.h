@@ -71,7 +71,7 @@ private:
     // Per frame.
     struct Range { u32 off; int n; };
     Range meshR_[4][kModels];
-    u32 beamOff_ = 0, floorOff_ = 0, spriteOff_ = 0;
+    u32 beamOff_ = 0, floorOff_ = 0, spriteOff_ = 0, barsOff_ = 0;
     u32 head_ = 0;  // the next particle's slot
     int born_ = 0, triangles_ = 0;
 };
