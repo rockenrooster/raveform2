@@ -17,20 +17,25 @@ layout(set = 0, binding = 3) uniform mediump sampler2D uDye;
 layout(set = 0, binding = 5) uniform mediump sampler2D uRad;
 layout(set = 0, binding = 6) uniform mediump sampler2D uNoise;
 layout(set = 0, binding = 8) uniform mediump sampler2D uLabels;
+layout(set = 0, binding = 7) uniform mediump sampler2D uEnv;
 layout(constant_id = 1) const int kMirror = 0;
+layout(constant_id = 2) const int kGloss = 0;  // the liquid and the border mirror the sky (three more reads where they are)
+
+mediump vec3 envAt(vec3 d, float lod) { return min(textureLod(uEnv, octEncode(d), lod).rgb, vec3(12.0)); }
 
 void main() {
     float r = vPolar.x, th = vPolar.y;
     vec2 uv = domainUv(vP);
     mediump float b, bd = 0.0;
+    float s = 0.0;  // metres to the border
     if (kWorld < 2) {
         b = float(kWorld);
     } else if (uSides.z > 0.0) {
-        float s = splitField(vP);
+        s = splitField(vP);
         b = mix(uSides.x, 1.0 - uSides.x, smoothstep(-0.05, 0.05, s));
         bd = exp(-abs(s) * 2.4);
     } else {
-        float s = uFlip.z - length(vP - uFlip.xy);
+        s = uFlip.z - length(vP - uFlip.xy);
         b = mix(uSides.y, uSides.x, smoothstep(-uFlip.w, uFlip.w, s));
         bd = exp(-abs(s) * 2.4) * uSides.w;
     }
@@ -51,6 +56,19 @@ void main() {
     float iso = q * 7.0 - uEye.w * 0.35;
     mediump float isoW = fwidth(q * 7.0) + 0.02;
     mediump float line = smoothstep(isoW * 1.6, 0.0, abs(fract(iso) - 0.5) - 0.03) * smoothstep(0.9, 0.3, isoW) * smoothstep(0.02, 0.12, q);
+
+    // The liquid's own surface, and the sky in it.
+    vec3 V = vec3(0.0);
+    mediump vec3 gloss = vec3(0.0);
+    mediump float thick = smoothstep(0.03, 0.5, q), rim = 0.0;
+    if (kGloss == 1) V = normalize(uEye.xyz - vec3(vP.x, 0.0, vP.y));
+    if (kGloss == 1 && q > 0.03) {
+        const vec2 e = vec2(2.4 / 512.0, 0.0);
+        vec3 Nl = normalize(vec3((q - max3(textureLod(uDye, uv + e.xy, 0.0).rgb)) * 2.1, 0.55, (q - max3(textureLod(uDye, uv + e.yx, 0.0).rgb)) * 2.1));
+        gloss = envAt(reflect(-V, Nl), 1.25) * thick;
+        rim = 1.0 - sat(dot(Nl, V));
+        rim *= rim * rim;
+    }
 
     // The needle.
     bool own = abs(step(0.5, b) - uSides.x) < 0.5;
@@ -80,10 +98,11 @@ void main() {
         }
         a += base * (S.amb.rgb + rad.rgb * 1.4) * shade;
         a += refl * mix(S.vinyl.w, 1.0, vAux.y) * (0.6 + 0.4 * shade);
-        a += vWedge.rgb * S.groove.rgb * ((grooves * (0.16 + 0.75 * cut) + (1.0 - grooves) * 0.22) * shade);
+        a += vWedge.rgb * S.groove.rgb * ((grooves * (0.12 + 0.80 * cut) + (1.0 - grooves) * 0.20) * shade);
         a += vRain.rgb * (S.groove.w * grooves * (0.4 + 0.8 * cut));
         a += rad.rgb * (0.05 + 0.10 * cut * grooves);
         a += dye.rgb * (0.30 + 1.25 * q + line * (0.25 + q) * 0.9 / max(q, 0.01));
+        if (kGloss == 1) a += gloss * (0.05 + 0.5 * rim);
         a += mix(S.acc[0].rgb, S.acc[1].rgb, bandX) * (play * (0.12 + ringLine * vis * 1.3) * 0.42 * grooves * shade);
         a += mix(S.acc[1].rgb, vec3(1.0), 0.55) * (blade * 2.4) + S.acc[1].rgb * (trail * (0.10 + 0.55 * cut * grooves) * (0.8 + ringLine * vis));
         a += mix(S.acc[0].rgb, S.acc[1].rgb, 0.5 + 0.5 * sin(th * 2.0 + uBeat.z * 0.4)) * (led * (0.5 + 4.0 * vAux.x + 1.5 * uPulse.x));
@@ -95,11 +114,10 @@ void main() {
         if (lab) base = mix(S.acc[0].rgb * 0.8, vec3(0.93, 0.90, 0.86), mark);
         c = base * (S.amb.rgb * (0.80 + 0.31 * shade) + S.sunCol.rgb * (0.50 * shade) + rad.rgb * 0.5);
         c *= 1.0 - grooves * vis * 0.30 * smoothstep(0.55, 0.0, abs(lf - 0.5)) * (0.35 + cut) - (cut - 0.4) * grooves * 0.10;
-        mediump float thick = smoothstep(0.03, 0.5, q);
         mediump vec3 own2 = dye.rgb / max(q, 0.01);
         c *= exp(-((vec3(q) - dye.rgb) * 4.6 + q * 0.42) * (0.7 + thick));
         c = mix(c, c * own2 * 0.55, line * 0.75);
-        c += refl * (thick * 0.10);
+        c += kGloss == 1 ? gloss * 0.16 : refl * (thick * 0.10);
         c = mix(c, refl, mix(S.vinyl.w, 0.85, vAux.y));
         c += vRain.rgb * (S.groove.w * grooves * (0.35 + 0.8 * cut) * shade) + vWedge.rgb * S.groove.rgb * (0.12 * grooves * shade);
         c = mix(c, mix(S.acc[0].rgb, S.acc[1].rgb, bandX), sat(play * ringLine * mix(0.5, 1.0, vis) * 0.85));
@@ -110,7 +128,12 @@ void main() {
     c = mix(a, c, b);
     if (vWedge.a > 0.5) c = mix(uSide[0].acc[0].rgb * (0.05 + 0.5 * uPulse.x) + 0.01, uSide[1].vinyl.rgb * 0.45, b);
     if (kWorld == 2 && bd > 0.02) {  // the border: a bright ridge
-        c = mix(c, refl * 1.15 + 0.10, smoothstep(0.12, 0.45, bd));
+        mediump vec3 chrome = refl * 1.15 + 0.10;
+        if (kGloss == 1) {
+            vec2 away = uSides.z > 0.0 ? uSplit.xy : -normalize(vP - uFlip.xy + 1e-4);
+            chrome = envAt(reflect(-V, normalize(vec3(away.x * s * 1.9, 0.6, away.y * s * 1.9))), 0.5) * 1.15 + 0.03;
+        }
+        c = mix(c, chrome, smoothstep(0.12, 0.45, bd));
         c += mix(uSide[0].acc[1].rgb, vec3(1.0), 0.5) * (2.2 * bd * bd * bd);
     }
     oCol = vec4(mix(c, mix(uSide[0].haze.rgb, uSide[1].haze.rgb, b), vSky.a), 1.0);

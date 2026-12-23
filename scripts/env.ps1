@@ -272,10 +272,10 @@ function Start-RvApp {
     }
     Invoke-RvWake $Serial
     Stop-RvApp $Serial
-    $cmd = "am start -W -n $RV_ACTIVITY"
+    $cmd = "timeout 25 am start -W -n $RV_ACTIVITY"  # (-W never returns when the app ends before its first frame)
     if ($AppArgs) { $cmd += " --es args '$AppArgs'" }
     & $RV_ADB -s $Serial shell $cmd | Out-Null
-    if ($LASTEXITCODE -ne 0) { throw "am start failed on $Serial" }
+    if ($LASTEXITCODE -ne 0) { throw "the app did not come up on $Serial (exit $LASTEXITCODE)" }
     Start-Sleep -Milliseconds 300
     return Get-RvPid $Serial
 }

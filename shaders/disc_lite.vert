@@ -48,7 +48,7 @@ void main() {
         vec3 hv = normalize(l + V);
         float hn = max(dot(hv, N), 0.05), ht = dot(hv, T3) / hn, hr = dot(hv, R3) / hn;
         vec3 c = uLamp[2 * i + 1].rgb / (1.0 + d2 * uLamp[2 * i].w * uLamp[2 * i].w);
-        wedge += c * ((exp(-ht * ht * 150.0) + 0.22 * exp(-ht * ht * 22.0)) * exp(-hr * hr * 1.7));
+        wedge += c * ((exp(-ht * ht * 150.0) + 0.15 * exp(-ht * ht * 22.0)) * exp(-hr * hr * 1.7));
         float s = abs(dot(l + V, R3));
         rain += (rainbow((s - 0.40) / 0.30) + 0.8 * rainbow((s * 0.5 - 0.40) / 0.30)) * exp(-ht * ht * 26.0) * (0.25 * lum(c) + 0.30 * c);
     }

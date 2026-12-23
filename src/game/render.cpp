@@ -308,7 +308,7 @@ void Renderer::makePipes() {
         d.world = u32(wv);
         d.pass = &pScene_, d.depthTest = d.depthWrite = true, d.mesh = true, d.attrs = 1 | 4;
         d.vs = lite ? "disc_lite.vert" : "disc.vert", d.fs = lite ? "disc_lite.frag" : "disc.frag";
-        d.spec[0] = u32(tier_.lamps), d.spec[1] = lite ? u32(tier_.reflect > 0) : u32(tier_.taps);
+        d.spec[0] = u32(tier_.lamps), d.spec[1] = lite ? u32(tier_.reflect > 0) : u32(tier_.taps), d.spec[2] = lite && tier_.level > 0;
         gfx(gDisc_[wv], d);  // the longest ones first
         for (int m = 0; m < (tier_.reflect > 0 ? 2 : 1); ++m) {
             const Pass* p = m ? &pRefl_ : &pScene_;

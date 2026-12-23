@@ -27,7 +27,7 @@ static int tierFor(const gpu::Caps& c) {
     };
     if (std::strstr(c.name, "Adreno")) {
         const int n = number("Adreno");
-        return n >= 730 ? 2 : (n >= 640 ? 1 : 0);
+        return n >= 830 ? 3 : (n >= 730 && n != 810 ? 2 : (n >= 640 ? 1 : 0));
     }
     if (std::strstr(c.name, "Mali-G") || std::strstr(c.name, "Immortalis")) {
         const int n = number("-G");
@@ -248,8 +248,12 @@ void App::event(const SDL_Event& e) {
 
 Tier App::how(int level) const {
     Tier t = Tier::of(level);
-    // On a phone HIGH is the light path at a high resolution with everything that lives on it: it holds the display's own rate.
-    if (gpu::caps().mobile && level == 2) t.lite = true, t.half = false, t.skyDiv = 2, t.taps = 3;
+    // On a phone HIGH and ULTRA are the light path at a high resolution with everything that lives on it. (The full path costs two
+    // and a half times as much there for the same picture: 100 ms against 40 on an Adreno 619.)
+    if (gpu::caps().mobile && level >= 2) {
+        t.lite = true, t.half = false, t.skyDiv = 2, t.taps = 3;
+        if (level == 3) t.flow = 192, t.press = 14, t.dye = 768, t.crowd = 2400, t.reflect = 0.5f;
+    }
     if (noMsaa_) t.msaa = 1;
     if (args_.msaa) t.msaa = args_.msaa;
     if (args_.smooth >= 0) t.smooth = args_.smooth;
