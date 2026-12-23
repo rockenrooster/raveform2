@@ -41,6 +41,17 @@ float World::hpScale() const {
     // They must keep up with a ship that gains a cut every twenty seconds: tougher from record to record, and in its second half.
     return (1 + 0.55f * r + 0.07f * r * r) * (phase >= Phase::Part2 ? 1.35f : 1.0f) * (setup.level == 0 ? 0.8f : (setup.level == 2 ? 1.2f : 1.0f)) * (players > 1 ? 1.35f : 1.0f);
 }
+char World::bandAt(int riff, int level, int side, i64 n16) const {
+    const char c = riffAt(riff, level, n16);
+    if (riff != RiffPump || level <= 0 || !setup.kick[side & 1]) return c;
+    return (setup.kick[side & 1] >> (n16 & 31)) & 1 ? (level >= 3 ? 'X' : 'x') : (c == 'o' ? c : char(0));
+}
+float World::pitch(u8 tone) const {
+    int lo = 127, hi = 0;
+    for (u8 t : setup.tune)
+        if (t) lo = minv(lo, int(t)), hi = maxv(hi, int(t));
+    return tone && hi > lo ? sat(float(int(tone) - lo) / float(hi - lo)) : 0.5f;
+}
 V2 World::inside(V2 q, float r) const {
     const float l = len(q);
     return l > r ? q * (r / l) : q;
@@ -719,7 +730,10 @@ void World::weapons(int i, bool on16, i64 n16) {
     const double from = beat - double(dBeat);
     const i64 nA = i64(std::floor(beat * q.steps + 1e-9)), wasA = i64(std::floor(from * q.steps + 1e-9));
     if (q.firing && useA && nA != wasA) {
-        const bool accent = nA % q.steps == 0;  // the one on the beat: heavier, wider, and through one more
+        // The shot that plays a note of the tune is the heavy one: harder, wider, and through one more. The others carry it.
+        const int note = tuneStep(double(nA) / q.steps, 1.0 / q.steps, kTune, [&](int k) { return setup.tune[k] != 0; });
+        const bool accent = note >= 0;
+        const u8 tone = accent ? setup.tune[note] : u8(0);
         const int h = q.lv(Cut::Harmony);
         const int lanes = h == 0 ? 1 : (h == 1 ? 2 : (h == 2 ? 3 : 5));
         const int pierce = (q.lv(Cut::Sustain) == 0 ? 0 : (q.lv(Cut::Sustain) == 1 ? 1 : (q.lv(Cut::Sustain) == 2 ? 3 : 99))) + (accent ? 1 : 0);
@@ -727,9 +741,9 @@ void World::weapons(int i, bool on16, i64 n16) {
             const float o = float(k) - float(lanes - 1) * 0.5f;
             const V2 d = lanes == 5 ? rot(dirv, o * 0.085f) : dirv;
             const V2 at = q.pos + d * 1.1f + perp(dirv) * (o * (lanes == 5 ? 0.22f : 0.42f));
-            if (Shot* x = shoot(i, 0, at, d * 36.0f, (lanes == 5 ? 0.85f : 1.0f) * boost * (accent ? 2.0f : 1.0f), accent ? 0.46f : 0.30f, 0.66f, pierce)) x->side = dropping ? u8(2) : u8(0), x->accent = accent;
+            if (Shot* x = shoot(i, 0, at, d * 36.0f, (lanes == 5 ? 0.85f : 1.0f) * boost * (accent ? 2.2f : 0.85f), accent ? 0.46f : 0.28f, 0.66f, pierce)) x->side = dropping ? u8(2) : u8(0), x->accent = accent, x->tone = tone;
         }
-        emit(Ev::Shoot, q.pos + dirv * 1.2f, dirv, float(lanes), accent ? 1.0f : 0.0f, i, int(n16 & 15), 0);
+        emit(Ev::Shoot, q.pos + dirv * 1.2f, dirv, float(lanes), accent ? 1.0f : 0.0f, i, int(tone), 0);
         if (const int dl = q.lv(Cut::Delay))
             for (int k = 1; k <= dl; ++k) {
                 const int back = int(float(k) * 0.5f / dBeat);
@@ -745,14 +759,16 @@ void World::weapons(int i, bool on16, i64 n16) {
         const bool accent = n8 % stepsB == 0;
         const float wide = 0.80f * (1 + 0.60f * float(q.lv(Cut::WideBrush))) * (accent ? 1.15f : 1.0f);
         const float dmg = 2.5f * (1 + 0.80f * float(q.lv(Cut::HeavyInk))) * boost * (accent ? 1.4f : 1.0f);
-        if (Shot* x = shoot(i, 1, q.pos + dirv * 1.2f, dirv * 25.0f, dmg, wide, 0.62f, 3)) x->side = dropping ? u8(2) : u8(1), x->accent = accent;
-        emit(Ev::Brush, q.pos + dirv * 1.2f, dirv, wide, accent ? 1.0f : 0.0f, i, int(n8 & 7), 1);
+        const int note = tuneStep(double(n8) / stepsB, stepsB < 2 ? 0.25 : 1.0 / stepsB, kTune, [&](int k) { return setup.tune[k] != 0; });
+        const u8 tone = note >= 0 ? setup.tune[note] : u8(0);
+        if (Shot* x = shoot(i, 1, q.pos + dirv * 1.2f, dirv * 25.0f, dmg, wide, 0.62f, 3)) x->side = dropping ? u8(2) : u8(1), x->accent = accent, x->tone = tone;
+        emit(Ev::Brush, q.pos + dirv * 1.2f, dirv, wide, accent ? 1.0f : 0.0f, i, int(tone), 1);
     }
     if (side == 1 && !dropping) q.steps = stepsB;
     if (!on16) return;
     const bool beatNow = (n16 & 3) == 0;
     // The band: what goes off by itself does it on the steps its instrument plays (core/band.h).
-    auto plays = [&](int riff, int ahead = 0) { return riffAt(riff, q.lv(kRiffCut[riff]), n16 + ahead); };
+    auto plays = [&](int riff, int ahead = 0) { return bandAt(riff, q.lv(kRiffCut[riff]), side, n16 + ahead); };
     auto turn = [&](int whose) { return dropping || whose == 2 || whose == side; };  // whom it may touch
     if (dropping && beatNow) {  // the beat itself is a weapon while it is dropped
         area(q.pos, 4.4f, 2.0f, 2, i, 9);

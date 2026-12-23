@@ -10,6 +10,7 @@ enum Op : u8 { OpPlay, OpStop, OpLevel, OpSide, OpBuild, OpDropEnd, OpNeedle, Op
 
 // What a part of each role weighs in the mix before its own trim (decibels). Measured into place by tools/levels.
 #include "audio/levels.inc"
+#include "audio/tune.inc"
 
 Patch pluckPatch(int kind) {
     Patch p;
@@ -163,9 +164,26 @@ void Engine::load(int n) {
         };
         make(t.p->pat, t.steps, t.at);
         make(t.p->pat4 ? t.p->pat4 : t.p->pat, t.steps4, t.at4);
-        for (int k = 0; k < 2 && t.p->riff >= 0; ++k) make(kRiff[t.p->riff].pat[k + 1], t.up[k], t.upAt[k]);
+        for (int k = 0; k < 2 && t.p->riff >= 0; ++k) make(t.p->more[k] ? t.p->more[k] : kRiff[t.p->riff].pat[k + 1], t.up[k], t.upAt[k]);
         t.gain = dbGain(kRoleDb[int(t.p->role)] + t.p->db + partTrim(n, int(i)));
         t.cho.init();
+    }
+    // Who sings the tune: on each side the part that has it in the groove (and what joins it at the peak), and in the drop the drop's own.
+    std::memset(leads_, -1, sizeof leads_), std::memset(arp_, -1, sizeof arp_);
+    tuneLow_ = 127;
+    for (int sd = 0; sd < 3; ++sd) {
+        int n = 0;
+        for (int lo = 0; lo <= 4; ++lo)
+            for (int i = 0; i < int(parts_.size()) && n < 3; ++i) {
+                const Part& p = *parts_[size_t(i)].p;
+                if (p.role == Role::Lead && p.riff < 0 && p.lo == lo && (sd == 2 ? p.lo == 4 : p.side == sd && p.hi == 3)) leads_[sd][n++] = i8(i);
+            }
+    }
+    for (int i = 0; i < int(parts_.size()); ++i) {
+        const Track& t = parts_[size_t(i)];
+        if (t.p->role == Role::Arp && t.p->riff < 0 && t.p->side < 2 && arp_[t.p->side] < 0) arp_[t.p->side] = i8(i);
+        if (i == leads_[0][0])
+            for (const Step& x : t.steps) tuneLow_ = minv(tuneLow_, scaleNote(*song_, x.note, x.alter, x.oct + t.p->oct));
     }
     perBlock_ = double(song_->bpm) / 60 * kBlock / double(kSr);
     const float b = 60 / song_->bpm;
@@ -261,7 +279,11 @@ void Engine::playStep(int ti, const Step& s, double beat, bool four, float rest)
             const float hum = 1 + 0.05f * noise(rnd_);
             hit(ti, p.shot, acc * hum, p.pan, off, float(p.oct));
             if (s.kind == 3) hit(ti, p.shot, acc * 0.7f, p.pan, off + int(spb * 0.125f * kSr), float(p.oct));
-            if (p.role == Role::Kick && lv_ > 0) kickAt_ = time_ + double(off) / double(kSr);
+            if (p.role == Role::Kick && lv_ > 0) {
+                const double at = time_ + double(off) / double(kSr);
+                const float deep = p.riff >= 0 ? 1.0f : 0.30f + 0.70f * minv(kickNow_, 1.0f);
+                kickDeep_ = at - kickAt_ < 0.02 ? maxv(kickDeep_, deep) : deep, kickAt_ = at;
+            }
             cue(p.shot);
             break;
         }
@@ -301,6 +323,98 @@ void Engine::playStep(int ti, const Step& s, double beat, bool four, float rest)
             cue(n[c - 1]);
             break;
         }
+    }
+}
+
+int Engine::under(int midi, double beat, int which) const {
+    const ChordDef& c = chordAt(beat);
+    for (int m = midi - 3; m > midi - 26; --m)
+        for (int i = 0; i < c.n; ++i)
+            if (((m - c.root - c.iv[i]) % 12 + 12) % 12 == 0) {
+                if (which-- == 0) return m;
+                break;
+            }
+    return midi - 12;
+}
+
+int Engine::line(int side, i64 sixteenth, double beat, int top) const {
+    int note = 1 + int(((sixteenth % 8) + 8) % 8) / 2;
+    if (arp_[side] >= 0) {
+        const Track& a = parts_[size_t(arp_[side])];
+        const i64 len = i64(a.at.size());
+        int k = int(((sixteenth % len) + len) % len);
+        while (k > 0 && a.at[size_t(k)] < 0) --k;
+        if (a.at[size_t(k)] >= 0) note = a.steps[size_t(a.at[size_t(k)])].note;
+    }
+    int n[8];
+    const int c = chordNotes(chordAt(beat), tuneLow_ - 5, 4, n);
+    int m = n[(note - 1) % c] + 12 * ((note - 1) / c);
+    while (m > top - 3) m -= 12;
+    return m;
+}
+
+// A note of the tune, on a shot: in the voice the song sings it with, struck by the shot's own pluck; and what the cuts add to it.
+void Engine::tuneNote(int gun, int lead, int step, double when, float vel) {
+    const Track& L = parts_[size_t(lead)];
+    const bool four = lv_ == 4;
+    const Step& s = (four ? L.steps4 : L.steps)[size_t(step)];
+    const int m = scaleNote(*song_, s.note, s.alter, s.oct + L.p->oct);
+    const float len = (s.len > 1 ? float(s.len) : L.p->gate) * 0.25f * (1 + 0.5f * float(gunLong_.load(std::memory_order_relaxed)));
+    const int more = gunVoices_.load(std::memory_order_relaxed), deep = gunDeep_.load(std::memory_order_relaxed);
+    vel /= std::sqrt(1 + 0.20f * float(more) + (deep ? 0.15f + 0.08f * float(deep) : 0.0f));  // a wider sound, not a louder one
+    add({when, lead, step, u8(four), vel, 0, len});
+    for (int k = 1; k < 3; ++k)  // what else sings it at the peak
+        if (const int j = leads_[four ? 2 : L.p->side == 1][k]; j >= 0 && lv_ >= parts_[size_t(j)].p->lo && lead == leads_[four ? 2 : L.p->side == 1][0]) add({when, j, step, u8(four), vel, 0, len});
+    if (gun >= 0) add({when, gun, 0, 0, 0.72f * s.vel * vel, 0, 0, u8(m)});
+    for (int h = 0; h < more; ++h) add({when, lead, 0, 0, 0.46f * s.vel * vel, 0, len, u8(h == 2 ? m + 12 : under(m, when, h))});  // HARMONY: the chord's notes below it, then the octave
+    if (deep) add({when, lead, 0, 0, (0.34f + 0.10f * float(deep)) * s.vel * vel, 0, len, u8(m - 12)});
+}
+
+// A shot is a note. In play the song's tune is the ship's alone: the shot that comes with a note of it plays that note. The others carry it: on
+// the eighths the note that is still held once more, or the running line of the chord below it; between them one low note of the chord.
+void Engine::shoot(int ti, double b, int shots, float swing) {
+    const Part& p = *parts_[size_t(ti)].p;
+    const bool four = lv_ == 4;
+    const int sd = p.side, lead = byShots_.load(std::memory_order_relaxed) && lv_ > 0 && !(four && sd == 1) ? leads_[four ? 2 : sd][0] : -1;
+    const int notes = shots > 8 ? shots / 2 : shots;  // (nobody hears more than eight a beat as notes, and they are dear)
+    for (i64 k = i64(std::ceil(b * notes - 1e-6)); double(k) < (b + 0.25) * notes - 1e-6; ++k) {
+        const double at = double(k) / notes, x16 = at * 4;
+        const i64 x = i64(std::floor(x16 + 1e-6));
+        const bool grid = x16 - double(x) < 1e-3;
+        const double when = at + (grid && (x & 1) ? double(swing) : 0.0);
+        const float beat = k % notes == 0 ? 1.12f : 1.0f;
+        if (lead < 0) {  // beside a band that plays the tune itself: notes of the chord
+            const auto& st = parts_[size_t(ti)].steps;
+            if (!st.empty()) add({when, ti, gunStep_++ % int(st.size()), 0, (notes > 4 ? 0.55f : 0.75f) * beat, 0, notes > 4 ? 0.8f / float(notes) : 0.0f});
+            continue;
+        }
+        const Track& L = parts_[size_t(lead)];
+        const auto& la = four ? L.at4 : L.at;
+        const auto& ls = four ? L.steps4 : L.steps;
+        const int len = int(la.size()), begins = tuneStep(at, notes < 2 ? 0.25 : 1.0 / notes, len, [&](int i) { return la[size_t(i)] >= 0; });
+        if (begins >= 0) {
+            tuneNote(ti, lead, la[size_t(begins)], when, beat);
+        } else {
+            int back = 0;  // the note before: does it still sound?
+            while (back < 32 && la[size_t((((x - back) % len) + len) % len)] < 0) ++back;
+            const int i = la[size_t((((x - back) % len) + len) % len)];
+            const Step* s = i >= 0 ? &ls[size_t(i)] : nullptr;
+            const int top = s ? scaleNote(*song_, s->note, s->alter, s->oct + L.p->oct) : tuneLow_ + 7;
+            const bool held = s && back < s->len;
+            int m = 0;
+            float vel = 0;
+            if (grid && (x & 1) == 0) m = held ? top : line(sd, x, at, top), vel = held ? 0.60f : 0.66f;
+            else if (grid) {
+                const ChordDef& c = chordAt(at);
+                m = c.root;
+                while (m < tuneLow_ - 12) m += 12;
+                vel = 0.56f;
+            } else m = line(sd, x * 2 + 1, at, top), vel = 0.44f;
+            add({when, ti, 0, 0, vel * beat, 0, notes > 4 ? 0.8f / float(notes) : 0.0f, u8(m)});
+        }
+        // The brush by itself comes once a beat: what the tune has until the next stroke it draws along.
+        for (int j = 1; notes < 2 && j < 4; ++j)
+            if (const int i = la[size_t((((x + j) % len) + len) % len)]; i >= 0) tuneNote(-1, lead, i, at + 0.25 * j + ((x + j) & 1 ? double(song_->swing) * 0.25 : 0.0), 0.88f);
     }
 }
 
@@ -346,7 +460,7 @@ void Engine::sixteenth(i64 n) {
     if (fill) hit(-1, (n & 1) ? SnareTight : TomM, 0.20f + 0.10f * float(4 - (lvAt_ - b) * 4), (n & 1) ? 0.3f : -0.3f, 0, float(n & 3) * 1.5f);
 
     const float sw = (n & 1) ? song_->swing * 0.25f : 0;
-    const bool gunOn = gun_.load(std::memory_order_relaxed);
+    const bool gunOn = gun_.load(std::memory_order_relaxed), own = byShots_.load(std::memory_order_relaxed);
     const int shots = clampv(gunSteps_.load(std::memory_order_relaxed), 1, 16);
     for (int i = 0; i < int(parts_.size()); ++i) {
         Track& t = parts_[size_t(i)];
@@ -357,35 +471,19 @@ void Engine::sixteenth(i64 n) {
         const auto& st = four ? t.steps4 : t.steps;
         const int k = int(((n % i64(at.size())) + i64(at.size())) % i64(at.size()));
         if (p.role == Role::Gun) {  // the ship's own instrument: it sounds while the trigger is held
-            if (!gunOn || (lv_ == 4 ? !p.drop : p.side != side_)) continue;
-            const int m = int(st.size());
-            if (!m) continue;
-            // Every shot is the next note of its line, on the step the ship fires on; the one on the beat is the loud one. Up to eight a beat:
-            // beyond that (twelve, sixteen shots) every other one sounds, as nobody hears notes that close, and they are dear.
-            const int notes = shots > 8 ? shots / 2 : shots;
-            for (i64 k2 = i64(std::ceil(b * notes - 1e-6)); double(k2) < (b + 0.25) * notes - 1e-6; ++k2) {
-                const int next = gunStep_++ % m;
-                // A run is one line. On its sixteenths the other voices join it and SUSTAIN holds it (in a drop, when both sides' guns play,
-                // only side A's have others). More voices are a wider sound, not a louder one; and in a run each note is softer.
-                const bool main = k2 % maxv(notes / 4, 1) == 0;
-                const int more = main && !(lv_ == 4 && p.side == 1) ? gunVoices_.load(std::memory_order_relaxed) : 0, deep = main ? gunDeep_.load(std::memory_order_relaxed) : 0;
-                const float loud = (k2 % notes == 0 ? 1.25f : (notes > 4 ? 0.60f : 0.80f)) / std::sqrt(1 + 0.30f * float(more) + (deep ? 0.25f + 0.12f * float(deep) : 0.0f));
-                const float len = main ? 0.0f : 0.8f / float(notes);
-                const double when = double(k2) / notes + (notes == 4 ? double(sw) : 0.0);
-                for (int h = 0; h <= more && dues_ < 256; ++h) due_[dues_++] = {when, i, next, u8(four), loud * (h ? 0.55f : 1.0f), i8(h == 3 ? 4 : h), 0, len};
-                if (deep && dues_ < 256) due_[dues_++] = {when, i, next, u8(four), loud * (0.45f + 0.15f * float(deep)), 0, -1, len};
-            }
+            if (gunOn && (lv_ == 4 ? p.drop : p.side == side_)) shoot(i, b, shots, sw);
             continue;
         }
+        if (own && lv_ > 0 && p.riff < 0 && (p.role == Role::Lead || p.role == Role::Arp)) continue;  // the shots play these (the calm hums by itself)
         if (p.riff >= 0) {  // the player's band: as long as the ship carries the cut
             const int l = riff_[p.riff].load(std::memory_order_relaxed), had = riffHad_[p.riff];
             if (l != had) riffFrom_[p.riff] = had >= 0 && l > had ? b : -99, riffHad_[p.riff] = l;
-            if (l <= 0 || !(p.side == 2 || lv_ == 4 || p.side == side_)) continue;  // (also in a break: there it stands alone over the chords)
+            if (l <= 0 || (lv_ == 4 ? !p.drop : p.side != 2 && p.side != side_)) continue;  // (also in a break: there it stands alone over the chords)
             if (building && dropAt_ - b <= 1.01) continue;
             const auto& ra = l == 1 ? t.at : t.upAt[minv(l, 3) - 2];
             const int rs = ra[size_t(((n % i64(ra.size())) + i64(ra.size())) % i64(ra.size()))];
             const float fresh = 1 + 1.2f * sat(1 - float(b - riffFrom_[p.riff]) / 8);  // a new one steps forward for two bars
-            if (rs >= 0 && l >= 4 && dues_ < 256) due_[dues_++] = {b + double(sw) + (p.read == Read::Drum ? 0.75 : 0.0), i, rs, 3, 0.45f, 0, i8(p.read == Read::Drum ? 0 : 1)};  // a mashup's: doubled an octave up, a drum answered
+            if (rs >= 0 && l >= 4 && dues_ < 256) due_[dues_++] = {b + double(sw) + (p.read == Read::Drum ? 0.75 : 0.0), i, rs, 3, 0.45f, i8(p.read == Read::Drum ? 0 : 1)};  // a mashup's: doubled an octave up, a drum answered
             if (rs >= 0 && dues_ < 256) due_[dues_++] = {b + double(sw), i, rs, u8(l == 1 ? 0 : minv(l, 3)), fresh};
             continue;
         }
@@ -520,10 +618,15 @@ void Engine::block(St& out) {
                 due_[i] = due_[--dues_];
                 if (d.track <= -2) swarm(float(-2 - d.track), float(d.step / 256) * 0.01f, float(d.step % 256) / 127.5f - 1), tell(Role::Needle, side_, -2 - d.track, 1, 0.2f, d.beat);
                 else {
-                    const Track& t = parts_[size_t(d.track)];
-                    Step st = (d.from >= 2 ? t.up[d.from - 2] : (d.from ? t.steps4 : t.steps))[size_t(d.step)];
-                    st.vel *= d.vel, st.note = i8(st.note + d.up), st.oct = i8(st.oct + d.oct);
-                    playStep(d.track, st, d.beat, d.from == 1, d.len);
+                    Track& t = parts_[size_t(d.track)];
+                    if (d.midi) {
+                        t.used = true;
+                        voice(d.track, t.p->patch, float(d.midi), d.vel, t.p->pan, (d.len > 0 ? d.len : t.p->gate * 0.25f) * 60 / song_->bpm);
+                    } else {
+                        Step st = (d.from >= 2 ? t.up[d.from - 2] : (d.from ? t.steps4 : t.steps))[size_t(d.step)];
+                        st.vel *= d.vel, st.oct = i8(st.oct + d.oct);
+                        playStep(d.track, st, d.beat, d.from == 1, d.len);
+                    }
                 }
             } else {
                 ++i;
@@ -581,15 +684,22 @@ void Engine::block(St& out) {
     // The kick pushes the others down; they swing back within the beat.
     const float spb = song_ ? 60 / song_->bpm : 0.5f;
     const float since = float(time_ - kickAt_) / (spb * 0.72f);
-    const float dip = since < 0 || since > 1 ? 0 : (1 - since) * (1 - since) * minv(since * 40, 1.0f);
+    const float dip = (since < 0 || since > 1 ? 0 : (1 - since) * (1 - since) * minv(since * 40, 1.0f)) * kickDeep_;
+    // The song's own kick is a hint in play (a little more of one in a drop): the big one comes with SIDECHAIN. Its other low drums stand back too.
+    const bool own = byShots_.load(std::memory_order_relaxed);
+    kickNow_ += ((own ? (lv_ == 4 ? 0.50f : 0.25f) : 1.0f) - kickNow_) * 0.006f;
     for (Track& t : parts_) {
         const Part& p = *t.p;
         if (!t.used) continue;
         if (p.chorus > 0) t.cho.run(t.buf, p.chorus);
-        float g = t.gain * (1 - p.duck * dip) * (p.role == Role::Gun ? volFx_ : volMu_) * fade_;
+        float g = t.gain * (1 - p.duck * dip) * volMu_ * fade_;
+        if (own && p.riff < 0 && (p.role == Role::Gun || p.role == Role::Lead) && lv_ > 0) g *= dbGain(kTuneDb[songAt_][lv_ == 4 ? 2 : p.side & 1]);
+        if (p.riff < 0 && p.role == Role::Bass) g *= 1 + 0.60f * (1 - kickNow_);  // where the drum stands back the bass line carries the bottom
+        if (p.riff < 0 && p.role == Role::Kick) g *= kickNow_;
+        else if (p.riff < 0 && p.role == Role::Perc && p.shot >= TomL && p.shot <= TomH) g *= 0.35f + 0.65f * kickNow_;
         if (lv_ == 4 && (p.role == Role::Kick || p.role == Role::Bass)) g *= 1.22f;  // two bands at once stand on a wider floor
         St& bus = p.side == 2 || p.role == Role::Gun ? shared : side[p.side];
-        const float echo = p.role == Role::Gun ? 1 + 0.9f * float(gunEcho_.load(std::memory_order_relaxed)) : 1.0f;
+        const float echo = 1 + (p.role == Role::Gun ? 0.9f : (own && p.riff < 0 && p.role == Role::Lead ? 0.5f : 0.0f)) * float(gunEcho_.load(std::memory_order_relaxed));
         for (int i = 0; i < kBlock; ++i) {
             const float l = t.buf.l[i] * g, r = t.buf.r[i] * g;
             bus.l[i] += l, bus.r[i] += r;

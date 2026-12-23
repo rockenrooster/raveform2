@@ -89,13 +89,14 @@ void World::squad(Foe f, int n, int side) {
     }
 }
 
-// The tune, written on the record: angle is time, height is distance. The needle reads it.
-void World::melody(int side, int from, int notes, double startBeat) {
+// The tune, written on the record: angle is time, height is distance. It is the phrase the song has while the needle goes round next, so the
+// needle reads each note as it is heard, and as the ship shoots it.
+void World::melody(int side, int notes, double startBeat) {
     const double base = std::floor(startBeat / 8 + 0.999) * 8;  // where the next turn begins
     int lo = 127, hi = 0;
     for (int i = 0; i < setup.hooks; ++i) lo = minv(lo, int(setup.hook[i].pitch)), hi = maxv(hi, int(setup.hook[i].pitch));
     int made = 0;
-    const float first = float(from) * 8;
+    const float first = float(i64(base / 8 + 0.5) % 4) * 8;
     for (int i = 0; i < setup.hooks && made < notes; ++i) {
         const HookNote& h = setup.hook[i];
         if (h.beat < first || h.beat >= first + 8) continue;
@@ -128,17 +129,17 @@ void World::phrase(bool second) {
     if (setup.record == 0 && !second && setup.mode != Mode::After && setup.stage == 0) {  // the first minutes: one new thing at a time
         switch (n) {
             case 0: later(t, Foe::Tick, 9, here), later(t + 4, Foe::Tick, 9, here), later(t + 8, Foe::Tick, 12, here); return;
-            case 1: melody(here, 0, 8, t + 2), later(t + 4, Foe::Tick, 10, here), later(t + 8, Foe::Tick, 10, here); return;
+            case 1: melody(here, 8, t + 2), later(t + 4, Foe::Tick, 10, here), later(t + 8, Foe::Tick, 10, here); return;
             case 2: later(t, Foe::Tick, 16, there), later(t + 4, Foe::Hat, 3, there), later(t + 4, Foe::Tick, 10, here); return;
-            case 3: melody(there, 1, 8, t + 2), later(t + 2, Foe::Kick, 2, here), later(t + 8, Foe::Tick, 12, here); return;
+            case 3: melody(there, 8, t + 2), later(t + 2, Foe::Kick, 2, here), later(t + 8, Foe::Tick, 12, here); return;
             default: break;
         }
     }
-    // The tune comes back every other phrase, its next line each time.
+    // The tune comes back every other phrase.
     if ((n & 1) == 0) {
         const int side = (n & 2) ? there : here;
-        if (alive[side] < cap) melody(side, (n / 2) % 2, 8 + setup.record / 2, t + 2), budget -= 4;
-        if (setup.record >= 3 && alive[side ^ 1] < cap) melody(side ^ 1, ((n / 2) + 1) % 2, 6 + setup.record / 2, t + 2), budget -= 3;
+        if (alive[side] < cap) melody(side, 8 + setup.record / 2, t + 2), budget -= 4;
+        if (setup.record >= 3 && alive[side ^ 1] < cap) melody(side ^ 1, 6 + setup.record / 2, t + 2), budget -= 3;
     }
     // The cast: the first two at once, one more every phrase, the newest most of all.
     const int seenN = minv(2 + (second ? 2 : 0) + n / 2, R.castN);

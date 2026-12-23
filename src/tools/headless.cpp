@@ -93,6 +93,8 @@ static sim::Setup setupFor(int record, u64 seed, int level) {
     snd::HookNote h[80];
     st.hooks = hookNotes(s, h, 80);
     for (int i = 0; i < st.hooks; ++i) st.hook[i] = {h[i].beat, h[i].midi, h[i].len};
+    const Score sc = scoreOf(s);
+    std::memcpy(st.tune, sc.tune, sizeof st.tune), std::memcpy(st.kick, sc.kick, sizeof st.kick);
     return st;
 }
 
@@ -222,10 +224,14 @@ int main(int argc, char** argv) {
     e.init(true);
     std::printf("one-shots drawn in %.2f s\n", nowSeconds() - t0);
     if (argc >= 3 && !std::strcmp(argv[argc - 2], "ask")) g_ask = std::atoi(argv[argc - 1]), argc -= 2;
+    if (argc >= 3 && !std::strcmp(argv[argc - 2], "shots")) {  // as in play: the ship fires so many a beat and has the tune (0: nobody fires)
+        const int n = std::atoi(argv[argc - 1]);
+        e.byShots(true), e.gun(n > 0), e.gunSteps(maxv(n, 1)), argc -= 2;
+    }
     if (argc >= 3 && !std::strcmp(argv[argc - 2], "band")) {  // with the player's own band at this level, all of it
         const int l = std::atoi(argv[argc - 1]);
         for (int k = 0; k < kRiffs; ++k) e.band(k, l);
-        e.gunSound(l, l, l, l), e.gun(true), e.gunSteps(l >= 4 ? 16 : 4 * l), argc -= 2;
+        e.gunSound(l, l, l, l), e.byShots(true), e.gun(true), e.gunSteps(l >= 4 ? 16 : 4 * l), argc -= 2;
     }
     if (!std::strcmp(op, "levels") || !std::strcmp(op, "parts"))
         for (int k = 0; k < kRiffs; ++k) e.band(k, 3);
@@ -255,6 +261,52 @@ int main(int argc, char** argv) {
         std::printf("%s: %.1f LUFS (90%%), %.1f (median), rendered %.1fx faster than it plays, worst buffer %.0f%%\n", song(n).title, double(loudness(x)), double(loudness(x, 0.5f)),
                     std::atof(argv[5]) / (nowSeconds() - t1), double(e.worstMs()) * 100);
         return wav(argv[6], x) ? 0 : 1;
+    }
+    if (!std::strcmp(op, "played")) {  // in play the shots play the tune: is every note of its eight bars there, at every gear, and none without shots?
+        int bad = 0;
+        std::printf("%-15s%s\n", "notes heard of", "    A: none   2     4     6     8    12    16    B: none   1     2     4    drop: none   4     8    16   late at most");
+        for (int n = 1; n <= 10; ++n) {
+            if (argc >= 3 && std::atoi(argv[2]) != n) continue;  // (one song: scripts run four at a time)
+            const Song& sg = song(n);
+            const Score sc = scoreOf(sg);
+            int all = 0;
+            for (u8 t : sc.tune) all += t != 0;
+            std::printf("%-15s", sg.title);
+            float late = 0;
+            struct Gear { int side, lv, shots; };
+            static const Gear kGears[] = {{0, 2, 0}, {0, 2, 2}, {0, 2, 4}, {0, 2, 6}, {0, 2, 8}, {0, 2, 12}, {0, 2, 16}, {1, 2, 0}, {1, 2, 1}, {1, 2, 2}, {1, 2, 4}, {0, 4, 0}, {0, 4, 4}, {0, 4, 8}, {0, 4, 16}};
+            for (const Gear& g : kGears) {
+                auto one = std::make_unique<Engine>();
+                one->init(true);
+                one->byShots(true), one->gun(g.shots > 0), one->gunSteps(maxv(g.shots, 1));
+                one->play(n, 0, g.lv, g.side);
+                bool got[kTune] = {};
+                int extra = 0;
+                float x[512];
+                const double end = 33.0;
+                for (double b = 0; b < end; b += 256.0 / 48000 * double(sg.bpm) / 60) {
+                    one->mix(x, 256);
+                    Cue c;
+                    while (one->cue(1e9, c)) {
+                        if (c.role != Role::Lead || c.beat > 32.3 || (c.beat > 31.99 && sc.tune[kTune - 1] != c.pitch)) continue;  // (the next round's)
+                        bool known = false;
+                        for (int k = 0; k < kTune && !known; ++k) {  // the note it is: the same pitch, begun at most a little over a sixteenth before
+                            const double d = c.beat - double(k) / 4;
+                            if (sc.tune[k] == c.pitch && d > -0.03 && d < 0.34) known = true, got[k] = true, late = maxv(late, float(d));
+                        }
+                        extra += !known;
+                    }
+                }
+                int have = 0;
+                for (int k = 0; k < kTune; ++k) have += got[k];
+                const bool fine = g.shots ? have >= all - 1 && !extra : have == 0;  // (one may fall past the end)
+                bad += !fine;
+                std::printf("%s%5d%s", &g == &kGears[0] ? "    " : (g.shots == 0 ? "       " : ""), have, fine ? " " : "!");
+            }
+            std::printf("  of %d, %.2f beats\n", all, double(late));
+        }
+        std::printf(bad ? "%d gears lose notes or add some\n" : "every note of every tune is a shot\n", bad);
+        return bad ? 1 : 0;
     }
     if (!std::strcmp(op, "cost") && argc >= 5) {  // cost n A|B|drop level [band l]: what every part takes, alone, and the dearest 20 ms of all together
         const int n = std::atoi(argv[2]), lv = std::strcmp(argv[3], "drop") ? std::atoi(argv[4]) : 4;

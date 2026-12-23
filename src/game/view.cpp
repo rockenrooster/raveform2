@@ -134,7 +134,7 @@ void Eye::event(const sim::Event& e, const sim::World& w, DrawList& d, const Sid
     const bool mine = e.side >= 2 || e.side == side.side || side.split;
     switch (e.type) {
         case Ev::Shoot:
-            glow(ground(e.pos, 0.6f), 0.9f, 0.07f, own * 1.6f, 0);
+            glow(ground(e.pos, 0.6f), e.w > 0.5f ? 1.25f : 0.7f, 0.07f, own * (e.w > 0.5f ? 2.2f : 1.1f), 0);
             d.push.add({{e.pos.x, e.pos.y, 1.5f, 0.8f}, {e.dir.x, e.dir.y, kBlob, 0}, {e.dir.x * 1.6f, e.dir.y * 1.6f, 0, 0}});
             break;
         case Ev::Brush:
@@ -717,21 +717,29 @@ void Eye::draw(const sim::World& w, DrawList& d, FrameU& f, const SideState& s, 
         d.pourRipple({{b.pos.x, b.pos.y, b.rad * 1.1f, b.rad * 1.1f}, {1, 0, kRingS, 0.9f}, {0, 0.8f, 0, 0}});
     }
 
-    // ---- Our shots ----
+    // ---- Our shots: a note of the tune in the colour of its height, low to high; those between them small and pale ----
+    float toneAt[128];
+    for (float& t : toneAt) t = -1;
+    auto toned = [&](u8 tone, int sd) {
+        float& u = toneAt[tone & 127];
+        if (u < 0) u = w.pitch(tone);
+        const SidePal& P = pal[sd];
+        return u < 0.5f ? lerp(rgb(P.acc[0]), rgb(P.acc[1]), u * 2) : lerp(rgb(P.acc[1]), sd ? rgb(P.acc[2]) : lerp(rgb(P.acc[3]), V3{1, 1, 1}, 0.55f), u * 2 - 1);
+    };
     for (int i = 0; i < w.shots; ++i) {
         const sim::Shot& q = w.s[i];
         if (!q.on) continue;
         const V2 at = q.pos + q.vel * lead, n = norm(q.vel);
         const bool boltish = q.kind == 0 || q.kind == 4;
         if (boltish) {
-            const V3 c = q.kind == 4 ? rgb(pal[0].acc[0]) * 1.4f : rgb(pal[0].acc[3]) * 2.6f;
-            const float big = q.accent ? 1.9f : 0.92f;  // the shot on the beat is the big one
-            d.beams.add({v4(ground(at - n * (1.15f * (q.accent ? 1.5f : 0.85f) * (1 + 0.30f * float(w.p[q.owner].lv(sim::Cut::Sustain)))), 0.55f), 0.13f * big), v4(ground(at + n * 0.25f, 0.55f), 0.13f * big), v4(q.accent ? lerp(c, V3{3.2f, 3.2f, 3.2f}, 0.45f) : c, 1), {kBolt, q.side == 2 ? 2.0f : 0.0f, 0, 0}});
+            const V3 c = q.kind == 4 ? rgb(pal[0].acc[0]) * 1.4f : (q.tone ? toned(q.tone, 0) * 3.4f : rgb(pal[0].acc[3]) * 1.5f);
+            const float big = q.accent ? 1.9f : 0.80f;  // the melody's are the big ones
+            d.beams.add({v4(ground(at - n * (1.15f * (q.accent ? 1.5f : 0.85f) * (1 + 0.30f * float(w.p[q.owner].lv(sim::Cut::Sustain)))), 0.55f), 0.13f * big), v4(ground(at + n * 0.25f, 0.55f), 0.13f * big), v4(q.accent ? lerp(c, V3{3.2f, 3.2f, 3.2f}, 0.22f) : c, 1), {kBolt, q.side == 2 ? 2.0f : 0.0f, 0, 0}});
             if ((i & 1) == 0) light(at, 1.7f, rgb(pal[0].acc[3]) * 0.5f, 0);
             if ((i + int(time * 60)) % 3 == 0) ink(d, at, 0.55f, rgb(pal[0].acc[3]), 0.05f * d.rate);
         } else if (q.kind == 1) {  // a stroke of the brush, drying behind itself
             const V2 sd = perp(n);
-            const V3 c = rgb(pal[1].acc[0]);
+            const V3 c = q.tone ? toned(q.tone, 1) : rgb(pal[1].acc[0]);
             const float lf = sat(q.life / 0.2f);
             d.beams.add({v4(ground(at - sd * q.r - n * 0.35f, 0.5f), 0.20f), v4(ground(at + n * 0.25f, 0.5f), 0.30f), v4(c, lf), {kBolt, q.side == 2 ? 2.0f : 1.0f, 0, 0}});
             d.beams.add({v4(ground(at + sd * q.r - n * 0.35f, 0.5f), 0.20f), v4(ground(at + n * 0.25f, 0.5f), 0.30f), v4(c, lf), {kBolt, q.side == 2 ? 2.0f : 1.0f, 0, 0}});
@@ -764,7 +772,7 @@ void Eye::draw(const sim::World& w, DrawList& d, FrameU& f, const SideState& s, 
             const bool heard = kRiff[k].side == 2 || kRiff[k].side == s.side || w.dropping;
             const V3 c = gold ? cutColour(sim::kMashAt) : lerp(cutColour(int(sim::kRiffCut[k])), rgb(pal[s.side].acc[k % 3]), 0.35f);
             for (int n = 0; n < kRiffSteps; ++n) {
-                const char sign = riffAt(k, lv, n);
+                const char sign = w.bandAt(k, lv, s.side, n);
                 const V2 at = ddir(w.needleAt(s.side, double(n) / 4)) * rad;
                 if (!sign) {  // a rest: only its place
                     d.floor.add({v4(ground(at, 0.06f), 0.065f), v4(c * (s.side ? 0.8f : 0.7f), 0.5f), {kFloorDisc, 0, 0, 2}});

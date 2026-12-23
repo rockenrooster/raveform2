@@ -1,5 +1,7 @@
 // The ten records. Each is one tune with two arrangements: side A for the night, side B for the day; what is marked "drop"
 // joins when both play at once. All melodies are written for this game.
+#include <deque>
+
 #include "audio/patches.h"
 #include "audio/song.h"
 
@@ -62,7 +64,30 @@ struct Writer {
         add(RiffStab, play("riff stab", Role::Chord, A, 1, 4, Read::Stab, stab, 1, kRiff[RiffStab].pat[0], 0, {0.30f, 0, 0.35f, 0.15f, 0.3f}));
         add(RiffRun, play("riff run", Role::Arp, B, 1, 4, Read::ChordTone, harp(1.0f, 0.5f), 1, kRiff[RiffRun].pat[0], 0, {0.30f, 0, 0.25f, 0.1f, 0, -0.35f}));
         add(RiffTom, drum("riff tom", Role::Perc, B, 1, 4, TomL, kRiff[RiffTom].pat[0], 12, {0.30f, 0.15f, 0, 0, 0, 0}));
-        add(RiffPump, drum("riff pump", Role::Perc, AB, 1, 4, TomM, kRiff[RiffPump].pat[0], 7, {0.05f, 0.15f, 0, 0, 0, 0.12f}));
+        // SIDECHAIN is the big kick drum itself, on the steps this song has it: the song alone only hints at them (Engine::kickNow_).
+        for (int sd = 0; sd < 2; ++sd) {
+            const Part* k = nullptr;
+            for (const Part& p : s.parts)
+                if (p.role == Role::Kick && p.riff < 0 && p.side == sd && !k) k = &p;
+            if (!k) continue;
+            static std::deque<std::string> kept;  // (a part only points to its pattern)
+            const char* lv[3];
+            std::vector<Step> st;
+            readPattern(k->pat, true, st);
+            const int len = patternSteps(k->pat), shot = k->shot;
+            for (int l = 0; l < 3; ++l) {
+                std::string t(33, '.');
+                t[16] = '|';
+                for (int n = 0; n < 32; ++n)
+                    if (riffAt(RiffPump, l + 1, n) == 'o') t[size_t(n + (n >= 16))] = 'o';
+                for (const Step& x : st)
+                    for (int n = x.at; n < 32; n += len) t[size_t(n + (n >= 16))] = l == 2 ? 'X' : 'x';
+                kept.push_back(t);
+                lv[l] = kept.back().c_str();
+            }
+            Part& p = drum(sd ? "riff kick b" : "riff kick a", Role::Kick, sd, 1, 4, shot, lv[0]);
+            p.riff = RiffPump, p.more[0] = lv[1], p.more[1] = lv[2], p.drop = sd == 0;
+        }
         add(RiffSplash, drum("riff splash", Role::Hat, B, 1, 4, Ride, kRiff[RiffSplash].pat[0], 5, {0.20f, 0.10f, 0, 0, 0, -0.4f}));
         add(RiffSub, play("riff sub", Role::Bass, AB, 1, 4, Read::Root, roundBass(170), -1, kRiff[RiffSub].pat[0], -4, {0, 0, 0, 0.55f}));
         add(RiffZap, play("riff zap", Role::Arp, AB, 1, 4, Read::ChordTone, bell(3, 0.9f, 0.4f), 2, kRiff[RiffZap].pat[0], -3, {0.35f, 0, 0.40f, 0, 0, 0.35f}));
@@ -95,7 +120,7 @@ Song firstPress() {
     w.drum("b open", Role::Hat, B, 2, 3, HatO, kOff, 0, {0, 0.05f, 0, 0.1f, 0, 0.1f}).drop = false;
     w.drum("b shaker", Role::Hat, B, 1, 3, Shaker, "xoXoxoXoxoXoxoXo", 0, {0, 0, 0, 0, 0, -0.35f});
     w.drum("b conga", Role::Perc, B, 2, 3, Conga, "..x..x....x..xo.|..x..x..o.x..x.x", 0, {0, 0.25f, 0, 0, 0, 0.3f});
-    w.play("b bass", Role::Bass, B, 1, 3, Read::Root, organBass(), 0, "1..1..1.8..1..5.|1..1..1.8..5.78.", 0, {0, 0, 0, 0.3f}).drop = false;
+    w.play("b bass", Role::Bass, B, 1, 3, Read::Root, organBass(), 0, "1..1..1.8..1..5.|1..1..1.8..5.78.", 2.5f, {0, 0, 0, 0.3f}).drop = false;
     w.play("b piano", Role::Chord, B, 1, 3, Read::Stab, piano(0.46f), 0, "x-.x-.x-..x-.x-.|x-.x-.x-.x-.x-x.", 2, {0.16f, 0.22f, 0, 0.15f}).notes = 5;
     w.play("b fingers", Role::Arp, B, 0, 3, Read::ChordTone, piano(0.38f), 1, "1-2-3-5-3-2-4-3-|1-3-4-5-6-5-4-3-", 0, {0.36f, 0.1f, 0.12f});
     w.play("b strings", Role::Pad, B, 0, 3, Read::Stab, strings(1800), 0, kHold, 1, {0.35f, 0, 0, 0.3f, 0.3f});

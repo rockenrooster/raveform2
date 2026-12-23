@@ -36,6 +36,7 @@ struct Part {
     const char* pat = "";
     const char* pat4 = nullptr; // another pattern for the drop
     int riff = -1;              // one of the player's own band (kRiffs): it plays while the ship carries its cut
+    const char* more[2] = {};   // its second and third level, when they are not the table's
 };
 
 struct Step {
@@ -64,8 +65,12 @@ struct Song {
 constexpr int kSongs = 11;      // 0 the title's, 1..10 the records'
 const Song& song(int i);
 
+// What the rules need of a song: the note that begins on each sixteenth of the tune's eight bars (MIDI, 0: none), and on which sixteenths of two
+// bars each side's kick drum falls.
+struct Score { u8 tune[kTune]; u32 kick[2]; };
+Score scoreOf(const Song& s);
 struct HookNote { float beat; u8 midi; float len; };
-int hookNotes(const Song& s, HookNote* out, int max);  // sixteen beats of the tune
+int hookNotes(const Song& s, HookNote* out, int max);  // its thirty-two beats
 
 int patternSteps(const char* p);                            // its length in sixteenths
 void readPattern(const char* p, bool drum, std::vector<Step>& out);

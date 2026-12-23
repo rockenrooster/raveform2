@@ -106,12 +106,28 @@ int chordNotes(const ChordDef& c, int centre, int count, int* out) {
     return n;
 }
 
+Score scoreOf(const Song& s) {
+    Score r{};
+    std::vector<Step> st;
+    readPattern(s.hook, false, st);
+    for (const Step& x : st)
+        if (x.at < kTune) r.tune[x.at] = u8(scaleNote(s, x.note, x.alter, x.oct + 1));
+    for (const Part& p : s.parts) {
+        if (p.role != Role::Kick || p.riff >= 0 || p.side > 1 || r.kick[p.side]) continue;
+        const int len = patternSteps(p.pat);
+        readPattern(p.pat, true, st);
+        for (const Step& x : st)
+            for (int k = x.at; k < 32; k += len) r.kick[p.side] |= 1u << k;
+    }
+    return r;
+}
+
 int hookNotes(const Song& s, HookNote* out, int max) {
     std::vector<Step> st;
     readPattern(s.hook, false, st);
     int n = 0;
     for (const Step& x : st) {
-        if (x.at >= 64 || n >= max) break;
+        if (x.at >= kTune || n >= max) break;
         out[n++] = {float(x.at) / 4, u8(scaleNote(s, x.note, x.alter, x.oct)), float(x.len) / 4};
     }
     return n;

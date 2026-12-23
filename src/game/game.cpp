@@ -246,6 +246,8 @@ sim::Setup Game::setupFor(int rec, sim::Mode mode) const {
     S::HookNote h[80];
     st.hooks = S::hookNotes(s, h, 80);
     for (int i = 0; i < st.hooks; ++i) st.hook[i] = {h[i].beat, h[i].midi, h[i].len};
+    const S::Score sc = S::scoreOf(s);
+    std::memcpy(st.tune, sc.tune, sizeof st.tune), std::memcpy(st.kick, sc.kick, sizeof st.kick);
     return st;
 }
 
@@ -994,7 +996,7 @@ void Game::frame(float dt, Picture& p) {
     boothPump(dt);
     hear(dt);
     killsNow_ = 0, killHeat_ = damp(killHeat_, 0, 3, dt);
-    if (landed_) audio_.shot(S::Thud, minv(0.07f + 0.02f * float(landed_), 0.24f), 0, -3), landed_ = 0;  // a group lands together, on the beat
+    if (landed_) audio_.shot(S::Rim, minv(0.05f + 0.008f * float(landed_), 0.11f), 0, 5), landed_ = 0;  // a group lands together, on the beat (a tick: no drum but the player's own)
     if (screen_ == Screen::Crate) {  // the record in the middle is the one that plays
         const int mid = clampv(int(std::floor(crate_ + 0.5f)), 0, 9);
         if (mid != crateMid_) crateMid_ = mid, audio_.shot(S::Wood, 0.16f, 0, float(mid) - 3), audio_.shot(S::NeedleLift, 0.10f), save_.haptics ? platform::haptic(0) : void();
@@ -1022,6 +1024,8 @@ void Game::frame(float dt, Picture& p) {
         audio_.side(mine().side);
     }
     const sim::Player& me = mine();
+    const bool inPlay = (screen_ == Screen::Play || screen_ == Screen::Pause) && mode_ != sim::Mode::Listen;
+    audio_.byShots(inPlay);  // the tune is what the ship fires; the menus and LISTEN let the band play it
     audio_.gun(screen_ == Screen::Play && me.firing && !me.down && rewind_ <= 0);
     audio_.gunSteps(me.steps);
     {   // every cut is heard: the ship's own instrument grows, and the band behind it

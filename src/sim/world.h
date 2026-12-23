@@ -45,7 +45,8 @@ struct Shot {                // ours
     u8 owner = 0;
     V2 pos, vel;
     float r = 0.3f, dmg = 1, life = 1;
-    bool accent = false;     // the one on the beat
+    bool accent = false;     // the heavy one: side A's that plays a note of the tune, side B's on the beat
+    u8 tone = 0;             // which note (MIDI), 0 for those between
     int pierce = 0;
     u16 last[3] = {};        // whom it has hit
     float t = 0;
@@ -206,6 +207,8 @@ struct Setup {
     int players = 1;
     HookNote hook[80];
     int hooks = 0;
+    u8 tune[kTune] = {};           // the note of the tune that begins on each sixteenth of its eight bars (0: none): what the shots play
+    u32 kick[2] = {};              // the sixteenths of two bars each side's kick drum falls on: SIDECHAIN's
     int stage = 0;                 // afterhours: how many before this one
 };
 
@@ -287,6 +290,8 @@ struct World {
     float hard() const;                        // how the difficulty scales harm
     float thin() const;                        // what share of the bullets a pattern asks for really flies
     float hpScale() const;
+    char bandAt(int riff, int level, int side, i64 sixteenth) const;  // what an instrument of the player's band plays there (core/band.h; SIDECHAIN: the song's kick)
+    float pitch(u8 tone) const;                // where a note lies in the tune's range, 0..1
     V2 inside(V2 q, float r = 25.0f) const;
 
     void glide(Player& q, V2 move) const;       // a step of moving (also used to draw a ship ahead of its world)
@@ -317,7 +322,7 @@ struct World {
     void rush(int k);
     void squad(Foe f, int n, int side);
     void later(double at, Foe f, int n, int side);
-    void melody(int side, int from, int notes, double startBeat);
+    void melody(int side, int notes, double startBeat);
     // boss.cpp
     void bossBegin();
     void bossStep();
