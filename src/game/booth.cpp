@@ -130,7 +130,7 @@ void Game::boothWord(const net::Word& w) {
             link_.at(w_->tick);
             for (net::StepHash& h : hisHash_) h = {};
             ++repairs_;
-            eye_.side.side = mine().side, eye_.side.split = w_->dropping;
+            eye_.settle(mine().side, w_->dropping);
             flipAhead_ = false;
             return;
         default: return;

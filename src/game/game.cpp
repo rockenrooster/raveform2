@@ -113,8 +113,7 @@ void Game::fastForward(double to, const char* phase) {
     const bool rest = w_->phase == Phase::Pick1 || w_->phase == Phase::Pick2 || w_->phase == Phase::RunOut;
     audio_.muffle(20000, 0.01f), audio_.crackle(0.04f);
     playMusic(rec_, w_->beat, w_->dropping ? 4 : (rest ? 0 : 3), mine().side);
-    eye_.side.side = mine().side;
-    if (w_->dropping) eye_.side.split = true, eye_.side.normal = norm(V2{0.94f, 0.3f}), eye_.splitIn = 0.6f;
+    eye_.settle(mine().side, w_->dropping);
     camT_ = 99, fade_ = 0, sayT_ = 99;
     camAt_ = camEye_ = {};
     scoreShown_ = float(mine().score);
@@ -217,6 +216,8 @@ void Game::go(Screen s) {
             audio_.speed(1, 0.01f), speed_ = 1;
             heardRec_ = -1;
             preview(s == Screen::Crate ? crateAt_ : save_.last);
+        } else if (s == Screen::Crate) {
+            crateSide_ = mine().side;  // the side that plays already
         }
         audio_.muffle(s != Screen::Crate ? 900.0f : 20000.0f, 0.6f);
         audio_.crowd(s == Screen::Title ? 0.05f : 0.02f);
@@ -810,7 +811,7 @@ void Game::stepWorld(float dt, DrawList& d) {
         const int back = int(float(rewindBack_) * (u * u * (3 - 2 * u)) + 0.5f);
         std::memcpy(static_cast<void*>(w_), past_ + kState * size_t((pastAt_ - 1 - back + kPast * 4) % kPast), kState);
         w_->evs = 0;
-        eye_.side.side = mine().side, eye_.side.wave = false;
+        eye_.settle(mine().side, w_->dropping);
         clock_ = w_->beat;
         if (rewind_ <= 0) {
             sim::Player& q = mine();
@@ -832,6 +833,7 @@ void Game::stepWorld(float dt, DrawList& d) {
         if (demo || botPlays_) in[me_] = bot_.play(*w_, me_), flip_ = drop_ = false;
         else in[me_] = hands();
         if (demo) in[me_].drop = false, mine().safe = 1;
+        if (screen_ == Screen::Crate) in[me_].flip = false;  // (its button does that)
         w_->step(in);
         events(d);
         if (rewind_ > 0) return;
@@ -948,9 +950,8 @@ void Game::frame(float dt, Picture& p) {
     const bool demo = screen_ != Screen::Play && screen_ != Screen::Pause;
     if (demo && screen_ != Screen::Result && screen_ != Screen::Over && w_->alive[0] + w_->alive[1] < 6 && w_->phase != Phase::Over) w_->dir.nextAt = minv(w_->dir.nextAt, w_->beat + 1);
     eye_.update(dt * (rewind_ > 0 ? 0.0f : 1.0f));
-    if (!w_->dropping && eye_.side.split) {  // the split closes over the side we are on
-        eye_.side.split = false, eye_.splitIn = 0;
-        eye_.side.wave = true, eye_.side.centre = mine().pos, eye_.side.radius = 0.5f, eye_.side.glow = 1, eye_.side.side = mine().side;
+    if (!w_->dropping && eye_.side.split && !eye_.closing()) {  // the side we are on takes the record back
+        eye_.close();
         audio_.side(mine().side);
     }
     const sim::Player& me = mine();

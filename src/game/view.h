@@ -21,13 +21,16 @@ public:
     // Events since the last frame, as they come.
     void event(const sim::Event& e, const sim::World& w, DrawList& d, const SidePal* pal);
     void turn(V2 centre, int to);   // a flip rolls out from here
+    void close();                   // the drop is over: its border leaves the record
+    void settle(int to, bool dropping);  // straight to how it is (after a jump in time)
+    bool closing() const { return splitOut > 0; }
     void update(float dt);
     void draw(const sim::World& w, DrawList& d, FrameU& f, const SideState& s, const MusicState& m, float ahead, float time, int me);
 
     SideState side;            // the flip's wave, the split
     float shake = 0, punch = 0, split = 0, flash = 0, hurt = 0;
     V4 shock[3];               // world x, z, radius (m), strength: turned into screen waves by the camera
-    float splitIn = 0;         // the drop's border sliding in
+    float splitIn = 0, splitOut = 0;  // the drop's border sliding in; out again
     int me = 0;
     bool told = false;       // the next flip of mine has been shown already
     float quality = 1;         // fewer sparks on small machines

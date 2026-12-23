@@ -35,7 +35,7 @@ const char* foeName(Foe f) { return sim::kFoe[int(f)].name; }
 void Eye::reset() {
     for (Fx& f : fx_) f = Fx{};
     side = SideState{};
-    shake = punch = split = flash = hurt = splitIn = 0;
+    shake = punch = split = flash = hurt = splitIn = splitOut = 0;
     finale_ = false;
     for (V4& s : shock) s = V4{};
 }
@@ -104,7 +104,16 @@ void Eye::firework(DrawList& d, const SidePal* pal) {
 
 void Eye::turn(V2 centre, int to) {
     side.wave = true, side.centre = centre, side.radius = 0.2f, side.side = to, side.glow = 1;
+    if (closing()) side.split = false, splitOut = 0;
     told = true;
+}
+
+void Eye::close() { splitOut = maxv(splitOut, 0.001f); }
+
+void Eye::settle(int to, bool dropping) {
+    side.side = to, side.wave = false, splitOut = 0;
+    if (dropping && !side.split) side.normal = norm(V2{0.94f, 0.3f}), splitIn = 1;
+    side.split = dropping;
 }
 
 void Eye::event(const sim::Event& e, const sim::World& w, DrawList& d, const SidePal* pal) {
@@ -194,7 +203,7 @@ void Eye::event(const sim::Event& e, const sim::World& w, DrawList& d, const Sid
             break;
         case Ev::DropStart: {
             side.split = true;
-            splitIn = 0;
+            splitIn = splitOut = 0;
             const float a = w.p[w.dropBy].ang;
             side.normal = {std::sin(a) * 0.35f + 0.94f, std::cos(a) * 0.1f + 0.2f};
             side.normal = norm(side.normal);
@@ -337,9 +346,13 @@ void Eye::update(float dt) {
             if (s.w < 0.02f || s.z > 60) s = V4{};
         }
     if (side.split) {
-        splitIn = minv(splitIn + dt * 2.2f, 1.0f);
-        side.offset = lerp(-46, 0, easeOutCubic(splitIn));
+        // The other world storms in from beyond the sky, stops in the middle, and is swept out again when the drop is over.
+        splitIn = minv(splitIn + dt * 2.0f, 1.0f);
+        if (splitOut > 0) splitOut += dt * 1.5f;
+        const float far = 1 - splitIn;
+        side.offset = 175 * (far * far * far + splitOut * splitOut * splitOut);
         side.height = 1.2f + 2.2f * splitIn;
+        if (splitOut >= 1) side.split = false, splitOut = 0;
     }
 }
 

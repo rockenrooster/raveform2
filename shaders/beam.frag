@@ -15,6 +15,7 @@ void main() {
     float a, core = 0.0;
     if (vMisc.x < 0.5) {         // a cone of light through haze
         a = sq(1.0 - y * y) * mix(1.0, sq(1.0 - u), vMisc.w) * smoothstep(0.0, 0.03, u);
+        a *= mix(1.0, smoothstep(1.0, 0.72, u), sat(vMisc.w * 4.0));  // no edge where it meets the record: its pool goes on there
         float n = textureLod(uNoise, vPos.xz * 0.035 + vec2(vPos.y * 0.05 - uEye.w * 0.02, uEye.w * 0.013), 0.0).r;
         a *= mix(1.0, smoothstep(0.25, 0.8, n) * 1.5, vMisc.z);
     } else if (vMisc.x < 1.5) {  // a laser

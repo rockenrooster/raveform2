@@ -35,16 +35,16 @@ const u32 kCertCol[5] = {0x6a6a78, 0xc9d2de, 0xffc845, 0xe6f3ff, 0x8ff6ff};
 
 }  // namespace
 
-V4 Game::ink(float a) const { return eye_.side.side ? rgba(0x14162e, a) : rgba(0xffffff, a); }
-V4 Game::paper(float a) const { return eye_.side.side ? rgba(0xffffff, a) : rgba(0x07060f, a); }
+V4 Game::ink(float a) const { return glass_ ? rgba(0x14162e, a) : rgba(0xffffff, a); }
+V4 Game::paper(float a) const { return glass_ ? rgba(0xffffff, a) : rgba(0x07060f, a); }
 V4 Game::accent(int i, float a) const {
-    const SidePal& P = recordLook(w_->setup.record).side[eye_.side.side];
+    const SidePal& P = recordLook(w_->setup.record).side[glass_];
     const V4 c = P.acc[i & 3];
     return shown({c.x, c.y, c.z}, a);
 }
 
 V4 Game::shownDanger() const {
-    const V4 c = recordLook(w_->setup.record).side[eye_.side.side].danger;
+    const V4 c = recordLook(w_->setup.record).side[glass_].danger;
     return shown({c.x, c.y, c.z}, 1);
 }
 
@@ -62,7 +62,7 @@ bool Game::button(int id, float cx, float cy, float w, float h, const char* text
         const float beat = 1 + 0.018f * m_.kick;
         ui_.shadow(cx, cy, w * beat, h * beat, h * 0.5f, 16 * env_.dp, accent(0, 0.55f));
         ui_.gradient(cx, cy, w * k * beat, h * k * beat, h * 0.5f, down ? ink(1) : accent(1, 1), down ? ink(1) : accent(0, 1), true);
-        ui_.text(text, cx, cy, size * k, kGroove, down ? accent(0) : (eye_.side.side ? rgba(0xffffff) : rgba(0x07060f)));
+        ui_.text(text, cx, cy, size * k, kGroove, down ? accent(0) : (glass_ ? rgba(0xffffff) : rgba(0x07060f)));
     } else if (kind == 0) {
         ui_.box(cx, cy, w * k, h * k, h * 0.5f, down ? ink(0.95f) : paper(0.46f), ink(down ? 1.0f : 0.55f), 1.4f * env_.dp);
         ui_.text(text, cx, cy, size * k, kText, down ? paper(1) : ink(1), {kMid, 0.10f});
@@ -174,8 +174,12 @@ void Game::slide(int id, float x) {
         }
 }
 
+// The words turn over with the world behind them: what stands before the sky waits until the wave has climbed it.
+void Game::glass(bool sky) { glass_ = sky && eye_.side.wave && eye_.side.radius < 56 ? 1 - eye_.side.side : eye_.side.side; }
+
 void Game::drawUi(Picture& p, float dt) {
     hotN_ = 0;
+    glass(false);
     sayT_ += dt;
     hintT_ = maxv(0.0f, hintT_ - dt);
     (void)p;
@@ -201,13 +205,13 @@ void Game::uiTitle() {
     const float wName = ui_.width("RAVEFORM", size, kGroove, 0.02f), two = size * (1.32f + 0.05f * m_.kick), wTwo = ui_.width("2", two, kGroove), gap = size * 0.42f;
     const float x0 = cx - (wName + gap + wTwo) * 0.5f;
     TextOpt o;
-    o.align = kLeft, o.track = 0.02f, o.glow = eye_.side.side ? 0 : 10 * dp;
-    o.fade = eye_.side.side ? accent(0, in) : accent(1, in);
+    o.align = kLeft, o.track = 0.02f, o.glow = glass_ ? 0 : 10 * dp;
+    o.fade = glass_ ? accent(0, in) : accent(1, in);
     ui_.text("RAVEFORM", x0, y, size, kGroove, ink(in), o);
     TextOpt t;
-    t.align = kLeft, t.glow = eye_.side.side ? 0 : 14 * dp;
-    t.fade = accent(eye_.side.side ? 1 : 2, in);
-    ui_.text("2", x0 + wName + gap, y - size * 0.10f, two, kGroove, accent(eye_.side.side ? 0 : 1, in), t);
+    t.align = kLeft, t.glow = glass_ ? 0 : 14 * dp;
+    t.fade = accent(glass_ ? 1 : 2, in);
+    ui_.text("2", x0 + wName + gap, y - size * 0.10f, two, kGroove, accent(glass_ ? 0 : 1, in), t);
     ui_.text("EVERY RECORD HAS TWO SIDES", cx, y + size * 1.12f, H * 0.021f, kText, ink(in), {kMid, 0.42f, 0, 2 * dp, paper(0.55f * in)});
 
     const float by = H - 62 * dp - env_.bottom, bh = 56 * dp;
@@ -259,7 +263,7 @@ void Game::uiCrate() {
     ui_.text(s.title, cx, ty, 24 * dp, kGroove, ink(1), {kMid, 0.02f});
     char line[96], num[40];
     std::snprintf(line, sizeof line, "SIDE %c  %s  %d BPM", "AB"[crateSide_], kGenre[i][crateSide_], int(s.bpm));
-    ui_.text(line, cx, ty + 27 * dp, 9.5f * dp, kText, accent(eye_.side.side ? 0 : 1), {kMid, 0.16f, 0, 1.6f * dp, paper(0.5f)});
+    ui_.text(line, cx, ty + 27 * dp, 9.5f * dp, kText, accent(glass_ ? 0 : 1), {kMid, 0.16f, 0, 1.6f * dp, paper(0.5f)});
     if (save_.best[i] > 0) {
         commas(save_.best[i], num, sizeof num);
         std::snprintf(line, sizeof line, "%s  BEST %s", certName(save_.cert[i]), num);
@@ -337,6 +341,7 @@ void Game::uiPlay() {
     const bool picking = (w_->phase == Phase::Pick1 || w_->phase == Phase::Pick2);
     const float left = env_.left + 20 * dp, right = W - env_.right - 20 * dp;
     // Score and what a kill is worth now.
+    glass(true);
     const i64 sum = total();
     scoreShown_ += (float(sum) - scoreShown_) * 0.22f;
     char n[48];
@@ -345,7 +350,7 @@ void Game::uiPlay() {
     if (mode_ != sim::Mode::Listen) {
         ui_.text(n, left, 26 * dp + env_.top, 14 * dp, kGroove, ink(1), {kLeft, 0.02f});
         std::snprintf(n, sizeof n, "X%d", q.mult());
-        ui_.text(n, left, 50 * dp + env_.top, 11 * dp, kGroove, accent(eye_.side.side ? 0 : 1), {kLeft, 0.02f});
+        ui_.text(n, left, 50 * dp + env_.top, 11 * dp, kGroove, accent(glass_ ? 0 : 1), {kLeft, 0.02f});
         for (int i = 0; i < (w_->players > 1 ? 0 : q.rewinds); ++i) {  // rewinds held: two arrows back
             const float x = left + 48 * dp + float(i) * 24 * dp;
             ui_.text("<<", x, 50 * dp + env_.top, 9 * dp, kText, ink(0.9f), {kLeft, -0.35f});
@@ -357,7 +362,7 @@ void Game::uiPlay() {
         const float hp = sat(w_->boss.hp / maxv(w_->boss.hpMax, 1.0f));
         ui_.text(sim::kRecord[w_->setup.record].boss, cx, gy + 18 * dp, 8.5f * dp, kGroove, ink(1), {kMid, 0.06f});
         ui_.box(cx, gy, gw, 7 * dp, 3.5f * dp, paper(0.55f), ink(0.5f), 1 * dp);
-        const V4 dc = recordLook(w_->setup.record).side[eye_.side.side].danger;
+        const V4 dc = recordLook(w_->setup.record).side[glass_].danger;
         if (hp > 0) ui_.box(cx - gw * 0.5f * (1 - hp), gy, maxv(gw * hp, 7 * dp), 7 * dp, 3.5f * dp, shown(lerp(V3{dc.x, dc.y, dc.z}, V3{1, 1, 1}, w_->boss.flash * 0.6f), 1));
         for (float m : {0.33f, 0.68f}) ui_.box(cx - gw * 0.5f + gw * m, gy, 1.5f * dp, 11 * dp, 0, ink(0.7f));
     } else if (w_->phase == Phase::Part1 || w_->phase == Phase::Part2) {
@@ -365,10 +370,11 @@ void Game::uiPlay() {
         if (mode_ != sim::Mode::Listen) {
             ui_.box(cx, gy, gw, 2.5f * dp, 1.2f * dp, ink(0.28f));
             ui_.box(cx - gw * 0.5f + gw * all * 0.5f, gy, maxv(gw * all, 2.0f), 2.5f * dp, 1.2f * dp, ink(0.95f));
-            ui_.box(cx - gw * 0.5f + gw * all, gy, 9 * dp, 9 * dp, 4.5f * dp, accent(eye_.side.side ? 0 : 1), ink(1), 1.4f * dp);
+            ui_.box(cx - gw * 0.5f + gw * all, gy, 9 * dp, 9 * dp, 4.5f * dp, accent(glass_ ? 0 : 1), ink(1), 1.4f * dp);
             ui_.box(cx, gy, 2 * dp, 9 * dp, 0, ink(0.5f)), ui_.box(cx + gw * 0.5f, gy, 2 * dp, 13 * dp, 0, ink(0.8f));
         }
     }
+    glass(false);
     if (w_->players > 1) uiPartner();
     if (stall_ > 0.35f) ui_.text("WAITING FOR THE OTHER DJ", cx, H * 0.5f, 13 * dp, kText, ink(1), {kMid, 0.2f, 0, 2.4f * dp, paper(0.8f)});
     if (picking && w_->chosen[me_] && w_->players > 1 && other().here && !w_->chosen[me_ ^ 1]) ui_.text("THE OTHER DJ IS CHOOSING", cx, H * 0.30f, 11 * dp, kText, ink(0.9f), {kMid, 0.2f, 0, 2 * dp, paper(0.7f)});
@@ -401,7 +407,7 @@ void Game::uiPlay() {
         if (!ready) ui_.arc(x, y, r + 5 * dp, 0, 1 - q.flipWait / 2, 3 * dp, ink(0.9f));
         else {
             const float near = ph < 0.5f ? ph : 1 - ph;
-            ui_.arc(x, y, r + 5 * dp + 26 * dp * (1 - ph), 0, 1, 2.2f * dp, ph > 0.35f ? accent(eye_.side.side ? 0 : 1, 0.25f + 0.65f * ph) : ink(0.10f));
+            ui_.arc(x, y, r + 5 * dp + 26 * dp * (1 - ph), 0, 1, 2.2f * dp, ph > 0.35f ? accent(glass_ ? 0 : 1, 0.25f + 0.65f * ph) : ink(0.10f));
             if (near < 0.13f) ui_.arc(x, y, r + 5 * dp, 0, 1, 3.4f * dp, ink(0.9f), 6 * dp);
         }
         ui_.text("FLIP", x, y, 11.5f * dp, kGroove, rgba(0xffffff), {kMid, 0.04f, 0, 3.2f * dp, rgba(0x0a0a18, 0.85f)});
@@ -416,11 +422,12 @@ void Game::uiPlay() {
         ui_.box(x, y, r * 2, r * 2, r, full > 0 ? accent(2) : paper(0.55f), ink(full > 0 ? 1.0f : 0.35f), 1.6f * dp);
         const float v = w_->dropping ? float(sat(float((w_->dropTo - w_->beat) / maxv(w_->dropTo - w_->dropFrom, 1.0)))) : q.hype;
         ui_.arc(x, y, r + 6 * dp, 0, 1, 4.5f * dp, ink(0.16f));
-        if (v > 0.004f) ui_.arc(x, y, r + 6 * dp, 0, v, 4.5f * dp, full > 0 ? ink(1) : accent(eye_.side.side ? 0 : 1), full > 0 ? 6 * dp : 0);
-        ui_.text("DROP", x, y, 9.5f * dp, kGroove, full > 0 ? (eye_.side.side ? rgba(0xffffff) : rgba(0x07060f)) : ink(0.75f), {kMid, 0.03f});
+        if (v > 0.004f) ui_.arc(x, y, r + 6 * dp, 0, v, 4.5f * dp, full > 0 ? ink(1) : accent(glass_ ? 0 : 1), full > 0 ? 6 * dp : 0);
+        ui_.text("DROP", x, y, 9.5f * dp, kGroove, full > 0 ? (glass_ ? rgba(0xffffff) : rgba(0x07060f)) : ink(0.75f), {kMid, 0.03f});
         hot(2, x, y, r * 2.5f, r * 2.5f, true);
     }
     // Pause.
+    glass(true);
     {
         const float x = right - 8 * dp, y = 28 * dp + env_.top;
         ui_.box(x, y, 38 * dp, 38 * dp, 19 * dp, pressed_ == 3 ? ink(0.9f) : paper(0.40f), ink(0.5f), 1.3f * dp);
@@ -500,7 +507,7 @@ void Game::uiPick() {
         ui_.text(C.name, x, ny, ns, kGroove, tx);
         // Whose it is, and how far it goes.
         static const char* kSide[] = {"SIDE A", "SIDE B", "BOTH SIDES"};
-        ui_.text(kSide[C.side], x, ny + 20 * dp, 7.5f * dp, kText, down ? paper(0.8f) : accent(eye_.side.side ? 0 : 1), {kMid, 0.2f});
+        ui_.text(kSide[C.side], x, ny + 20 * dp, 7.5f * dp, kText, down ? paper(0.8f) : accent(glass_ ? 0 : 1), {kMid, 0.2f});
         // The words, broken where they fit.
         const char* t = C.what[minv(lv, 2)];
         char line[64];
@@ -537,8 +544,8 @@ void Game::uiSay() {
     const float size = (sayHuge_ ? 92.0f : (sayBig_ ? 40.0f : 21.0f)) * dp * (sayHuge_ ? 1.9f - 0.9f * in + 0.10f * sayT_ : 1.5f - 0.5f * in) * (1 + 0.03f * m_.kick), y = sayHuge_ ? H * 0.42f : (sayBig_ ? H * 0.34f : H * 0.235f);
     TextOpt o;
     o.track = 0.03f + 0.03f * sayT_;
-    o.glow = eye_.side.side ? 0 : 9 * dp;
-    if (sayBig_) o.fade = accent(eye_.side.side ? 0 : 1, out);
+    o.glow = glass_ ? 0 : 9 * dp;
+    if (sayBig_) o.fade = accent(glass_ ? 0 : 1, out);
     else o.outline = 2.4f * dp, o.edge = paper(0.75f * out);
     ui_.text(say_, cx, y, size, kGroove, ink(out), o);
     if (sub_[0]) ui_.text(sub_, cx, y - size * 0.5f - 15 * dp, 9.5f * dp, kText, ink(0.95f * out), {kMid, 0.30f, 0, 2 * dp, paper(0.6f * out)});
@@ -577,7 +584,7 @@ void Game::uiResult() {
     const V4 cc = rgba(kCertCol[cert_]);
     ui_.shadow(rx, ry, r * 2, r * 2, r, 30 * dp, {cc.x, cc.y, cc.z, 0.5f});
     ui_.record(rx, ry, r, time_ * 1.4f, {cc.x * 0.80f, cc.y * 0.80f, cc.z * 0.80f, 1}, accent(0), 0.36f, 0.2f, cert_ == 4 ? 1.0f : 0.45f);
-    ui_.text(certName(cert_), rx, ry + r + 24 * dp, 19 * dp, kGroove, cc, {kMid, 0.05f, eye_.side.side ? 0 : 8 * dp, eye_.side.side ? 2 * dp : 0, rgba(0x14162e, 0.8f)});
+    ui_.text(certName(cert_), rx, ry + r + 24 * dp, 19 * dp, kGroove, cc, {kMid, 0.05f, glass_ ? 0 : 8 * dp, glass_ ? 2 * dp : 0, rgba(0x14162e, 0.8f)});
     char n[48], s[96];
     const float x = W * 0.52f;
     float y = H * 0.17f;
@@ -585,7 +592,7 @@ void Game::uiResult() {
     y += 40 * dp;
     const i64 got = total() - recordFrom_;
     commas(i64(double(got) * double(easeOutCubic(sat((screenT_ - 0.3f) / 1.1f)))), n, sizeof n);
-    ui_.text(n, x, y, 27 * dp, kGroove, accent(eye_.side.side ? 0 : 1), {kLeft, 0.01f});
+    ui_.text(n, x, y, 27 * dp, kGroove, accent(glass_ ? 0 : 1), {kLeft, 0.01f});
     if (newBest_ && screenT_ > 1.4f) ui_.text("NEW BEST", x + ui_.width(n, 27 * dp, kGroove, 0.01f) + 16 * dp, y, 9 * dp, kText, ink(0.7f + 0.3f * std::sin(time_ * 7)), {kLeft, 0.2f});
     y += 38 * dp;
     if (cert_ < 4) {

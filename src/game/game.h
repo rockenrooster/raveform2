@@ -98,6 +98,7 @@ private:
     float press(int id) const { return pressed_ == id ? 1.0f : 0.0f; }
     void tap(int id);
     void slide(int id, float x);
+    void glass(bool sky);
     V4 ink(float a = 1) const;
     V4 paper(float a = 1) const;
     V4 accent(int i, float a = 1) const;
@@ -189,6 +190,7 @@ private:
     char hint_[96] = "";
     float hintT_ = 0;
     float crate_ = 0;              // the carousel's place
+    int glass_ = 0;  // the side the words on the glass are coloured for
     int crateAt_ = 0, crateMid_ = 0, crateSide_ = 0, heardRec_ = -1, listenAt_ = 0;
     float crateWait_ = 0;
     float camT_ = 0;

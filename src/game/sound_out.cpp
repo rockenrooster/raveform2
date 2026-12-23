@@ -16,7 +16,7 @@ namespace rv {
 struct SoundOut::Native {
     AAudioStream* s = nullptr;
     SoundOut* out = nullptr;
-    int burst = 192, rate = 48000, size = 0, xruns = 0;
+    int burst = 192, rate = 48000, size = 0, xruns = 0, settle = 30;  // (starting up does not count as late)
     bool told = false, placed = false;  // a first measurement of the delay; the thread sits on a fast core
     std::atomic<bool> broken{false};
     static aaudio_data_callback_result_t data(AAudioStream* s, void* user, void* to, int32_t frames) {
@@ -99,6 +99,7 @@ void SoundOut::tick() {
         return;
     }
     const int x = AAudioStream_getXRunCount(n_->s);
+    if (n_->settle > 0) --n_->settle, n_->xruns = x;
     if (x > n_->xruns) {
         late_ += x - n_->xruns;
         n_->xruns = x;
@@ -117,7 +118,7 @@ void SoundOut::hold(bool away) {
         if (away) {
             AAudioStream_requestPause(n_->s);
         } else {
-            n_->told = false;
+            n_->told = false, n_->settle = 60;
             if (AAudioStream_requestStart(n_->s) != AAUDIO_OK) n_->broken = true;
         }
     }
