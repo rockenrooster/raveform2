@@ -1,4 +1,5 @@
 #pragma once
+#include <cstdio>
 // The app: window, clock, input, sound device, life cycle, pictures, measurements.
 #include <SDL3/SDL.h>
 
@@ -26,11 +27,13 @@ private:
     void guard(bool up);
     Tier how(int level) const;      // a tier as this machine can have it
     void picture();
+    void film();
     void measure(double t0, double cpu0, float gpuMs);
 
     Args args_;
     SDL_Window* win_ = nullptr;
     SoundOut sound_;
+    std::FILE* film_ = nullptr;
     SDL_Gamepad* pad_ = nullptr;
     ModelPack models_;
     FontPack font_;

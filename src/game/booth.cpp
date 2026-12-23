@@ -48,6 +48,8 @@ void Game::leaveBooth(const char* why) {
 
 void Game::boothPump(float) {
     if (link_.state() == State::Off) return;
+    if (const double t = nowSeconds(); pumpAt_ > 0) longest_ = maxv(longest_, float(t - pumpAt_)), pumpAt_ = t;
+    else pumpAt_ = t;
     if (args_.netFreeze > 0 && two_ && !link_.isHost() && w_->tick > 2400) {
         RV_LOG("net: standing still for %d ms", args_.netFreeze);
         SDL_Delay(u32(args_.netFreeze)), args_.netFreeze = 0;
@@ -86,9 +88,9 @@ void Game::boothPump(float) {
     if (two_ && screen_ == Screen::Play && now > noteAt_) {  // for the log: how well it goes
         double his = clock_;
         link_.hostBeat(now, his);
-        if (noteAt_ > 0) RV_LOG("net: step %lld, hands %d ahead, ping %.0f ms, %.0f ms off the host's beat, stalls %d, repairs %d, checks %d", (long long)w_->tick, link_.ahead(), double(link_.ping()) * 1000,
-                                (his - clock_) / double(m_.bpm) * 60000, stalls_, repairs_, checks_);
-        noteAt_ = now + 5;
+        if (noteAt_ > 0) RV_LOG("net: step %lld, hands %d ahead, ping %.0f ms, %.0f ms off the host's beat, stalls %d, repairs %d, checks %d; silent %.0f ms, frame %.0f ms", (long long)w_->tick,
+                                link_.ahead(), double(link_.ping()) * 1000, (his - clock_) / double(m_.bpm) * 60000, stalls_, repairs_, checks_, double(link_.silence()) * 1000, double(longest_) * 1000);
+        noteAt_ = now + 5, longest_ = 0;
     }
     if (startDue_ && link_.common(now) >= start_.at) beginTogether();
     if (resumeAt_ > 0 && link_.common(now) >= resumeAt_) {

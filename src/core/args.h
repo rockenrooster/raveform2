@@ -13,7 +13,7 @@ struct Args {
     char bot[16] = "";
     char pick[64] = "";           // what the scene shows, its own words
     i64 seed = -1;
-    char audio[260] = "";         // render the mix into this file
+    char film[260] = "";          // with --fixed --offscreen: every frame into <film>.video.mp4 (ffmpeg), every sample into <film>.f32
     int stage = 0;
     float at = 0;                 // beats played before the first frame shown
     char phase[16] = "";          // play on, unseen, to: part1 pick1 part2 pick2 bossin boss drop runout
@@ -21,6 +21,7 @@ struct Args {
     char net[40] = "";            // two players: host | join:a.b.c.d
     float breath = 1;             // the share of the scene's size drawn, held (pictures, measurements)
     char without[80] = "";        // measurements: parts of the picture left out
+    int music = -1, effects = -1; // volumes, 0..100: films and measurements
     int smooth = -1;              // smoothed edges: 0 never, 1 in calm frames, 2 always
     int msaa = 0, full = 0;       // measurements: samples a pixel; the full shaders on a small tier (or -1 the light ones on a big one)
     float mirror = -1;            // measurements: the mirror's size

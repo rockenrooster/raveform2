@@ -37,7 +37,8 @@ bool Game::init(const Args& a, const Env& e, const ModelPack&, const FontPack& f
     if (!a.fresh) save_.load();
     w_ = new sim::World();
     past_ = new u8[kState * kPast];
-    audio_.init(a.offscreen || a.audio[0]);
+    audio_.init(a.offscreen);
+    if (a.film[0]) save_.taught = ~0;  // a film explains nothing
     applyVolumes();
     rng_.reseed(a.seed >= 0 ? u64(a.seed) : u64(SDL_GetPerformanceCounter()), 5);
     botPlays_ = a.bot[0] != 0;
@@ -169,7 +170,7 @@ void Game::resize(const Env& e) {
 }
 
 void Game::applyVolumes() {
-    const float m = float(save_.music) / 100, x = float(save_.effects) / 100;
+    const float m = float(args_.music >= 0 ? args_.music : save_.music) / 100, x = float(args_.effects >= 0 ? args_.effects : save_.effects) / 100;
     audio_.volumes(1, m * m, x * x * 1.05f);
 }
 
@@ -756,6 +757,13 @@ void Game::hear(float dt) {
         while (n > 0) {
             const int k = minv(n, 4096);
             audio_.mix(sink, k);
+            if (args_.film[0]) {
+                static std::FILE* f = nullptr;
+                char name[300];
+                std::snprintf(name, sizeof name, "%s.f32", args_.film);
+                if (!f) f = std::fopen(name, "wb");
+                if (f) std::fwrite(sink, 8, size_t(k), f);
+            }
             n -= k;
         }
         const S::Heard h = audio_.heard(now, 0);

@@ -598,7 +598,9 @@ Buffer makeBuffer(VkDeviceSize size, VkBufferUsageFlags use, bool host, const vo
     VK(vkCreateBuffer(g_dev, &c, nullptr, &b.h));
     VkMemoryRequirements r;
     vkGetBufferMemoryRequirements(g_dev, b.h, &r);
-    if (host) b.mem = allocate(r, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+    // What the CPU writes lies best on the card; what it only reads back (pictures) must be cached: the other way round takes 0.3 s.
+    const bool back = use == VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+    if (host) b.mem = allocate(r, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, back ? VK_MEMORY_PROPERTY_HOST_CACHED_BIT : VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
     else b.mem = allocate(r, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, 0);
     VK(vkBindBufferMemory(g_dev, b.h, b.mem, 0));
     if (host) {

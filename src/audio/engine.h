@@ -116,6 +116,7 @@ private:
     void sixteenth(i64 n);
     void playStep(int track, const Step& s, double beat, bool four, float restBeats);
     void voice(int track, const Patch& p, float midi, float vel, float pan, float seconds);
+    void swarm(float midi, float vel, float pan);
     void hit(int track, int shot, float vel, float pan, int delay, float semis);
     bool partOn(const Part& p, int lv) const;
     void tell(Role r, int side, int pitch, float vel, float len, double beat);
@@ -151,6 +152,10 @@ private:
     double buildFrom_ = -1, dropAt_ = -1, dropEnd_ = -1;
     int lvAfter_ = 2;
     double kickAt_ = -100;             // seconds, for the ducking
+    double swarmAt_[128] = {};         // when each pitch of the swarm's own notes began last
+    float swarmLoad_ = 0;              // how many of them lately
+    float lift_ = 1;                   // a drop is louder
+    float swarmEnv_ = 0, swarmG_ = 1;  // their level, and what holds it under the song
     double time_ = 0;
     float fade_ = 1, fadeStep_ = 0;
     int gunStep_ = 0;

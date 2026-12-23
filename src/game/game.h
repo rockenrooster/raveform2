@@ -179,6 +179,8 @@ private:
     int toldCrate_ = -1;
     i64 botFlip_ = 0;
     int repairs_ = 0, stalls_ = 0, checks_ = 0;
+    float longest_ = 0;  // frame since the last note
+    double pumpAt_ = 0;
     double noteAt_ = 0, lagAt_ = 0;
     char code_[8] = "";
     net::State was_ = net::State::Off;

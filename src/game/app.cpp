@@ -326,10 +326,11 @@ void App::frame() {
     ++frame_;
     const bool want = args_.shot[0] && (frame_ == args_.frames || (args_.strip > 1 && (args_.frames - frame_) % args_.stripStep == 0 &&
                                                                    (args_.frames - frame_) / args_.stripStep < args_.strip));
-    if (want) gpu::wantCapture();
+    if (want || args_.film[0]) gpu::wantCapture();
     const bool drawn = render_.render(pic_.f, pic_.d, pic_.post, pic_.ground);
     if (!drawn) SDL_Delay(8);
     if (want) picture();
+    else if (args_.film[0]) film();
     if (gpu::width() != u32(env_.w) || gpu::height() != u32(env_.h)) {
         geometry();
         content_->resize(env_);
@@ -337,6 +338,22 @@ void App::frame() {
     measure(t0, cpu0, 0);
     if (args_.frames && frame_ >= args_.frames) running_ = false;
     if (content_->done()) running_ = false;
+}
+
+// Every frame goes to ffmpeg (which has to be on the PATH); the sound is written by Game::hear. scripts/film.ps1 joins them.
+void App::film() {
+#ifdef _WIN32
+    px_.resize(size_t(env_.w) * size_t(env_.h) * 4);
+    if (!gpu::capture(px_.data())) return;
+    if (!film_) {
+        char cmd[800];
+        std::snprintf(cmd, sizeof cmd, "ffmpeg -hide_banner -loglevel error -y -f rawvideo -pix_fmt rgba -s %dx%d -r 60 -i - -c:v libx264 -preset medium -crf 15 -pix_fmt yuv420p \"%s.video.mp4\"", env_.w,
+                      env_.h, args_.film);
+        film_ = _popen(cmd, "wb");
+        if (!film_) RV_ERR("film: ffmpeg does not start"), args_.film[0] = 0;
+    }
+    if (film_) std::fwrite(px_.data(), 1, px_.size(), film_);
+#endif
 }
 
 void App::picture() {
@@ -387,6 +404,9 @@ void App::measure(double t0, double cpu0, float) {
 }
 
 void App::finish() {
+#ifdef _WIN32
+    if (film_) _pclose(film_), film_ = nullptr;
+#endif
     guard(false);
     sound_.close();
     if (windowed_) SDL_RemoveEventWatch(watch, this);

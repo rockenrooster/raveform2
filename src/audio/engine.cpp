@@ -411,13 +411,11 @@ void Engine::run(const Cmd& c) {
                 if (d == 0) ++m;
                 else m -= 2;
             }
-            const int k = side_;
-            Patch const& P = g_pluck[k];
             if (c.op == OpNeedle) {
                 if (dues_ < 256 && c.t > beat_ + perBlock_) due_[dues_++] = {c.t, -2 - m, int(c.c * 100) * 256 + int((c.b * 0.5f + 0.5f) * 255), false};
-                else voice(-1, P, float(m + (k ? 0 : 0)), c.c, c.b, 0.3f);
+                else swarm(float(m), c.c, c.b);
             } else {
-                voice(-1, P, float(m + 12), c.b, c.c, 0.3f);
+                swarm(float(m + 12), c.b, c.c);
             }
             break;
         }
@@ -442,7 +440,18 @@ void Engine::run(const Cmd& c) {
     }
 }
 
+// What the needle plays, what falls: one of each pitch at a time, and the more of them the softer each. (In a drop's crowd forty
+// notes at once stood 8 dB over the song.)
+void Engine::swarm(float midi, float vel, float pan) {
+    const int k = clampv(int(midi), 0, 127);
+    if (time_ - swarmAt_[k] < 0.11) return;
+    swarmAt_[k] = time_;
+    swarmLoad_ += 1;
+    voice(-1, g_pluck[side_], midi, vel * 1.15f / std::sqrt(1 + 0.4f * swarmLoad_), pan, 0.3f);
+}
+
 void Engine::block(St& out) {
+    swarmLoad_ *= 0.9973f;  // a quarter of a second
     out.clear();
     St side[2], shared, fx, sHall, sRoom, sEcho;
     side[0].clear(), side[1].clear(), shared.clear(), fx.clear(), sHall.clear(), sRoom.clear(), sEcho.clear();
@@ -455,7 +464,7 @@ void Engine::block(St& out) {
             if (due_[i].beat < end) {
                 const Due d = due_[i];
                 due_[i] = due_[--dues_];
-                if (d.track <= -2) voice(-1, g_pluck[side_], float(-2 - d.track), float(d.step / 256) * 0.01f, float(d.step % 256) / 127.5f - 1, 0.3f), tell(Role::Needle, side_, -2 - d.track, 1, 0.2f, d.beat);
+                if (d.track <= -2) swarm(float(-2 - d.track), float(d.step / 256) * 0.01f, float(d.step % 256) / 127.5f - 1), tell(Role::Needle, side_, -2 - d.track, 1, 0.2f, d.beat);
                 else {
                     const Track& t = parts_[size_t(d.track)];
                     playStep(d.track, (d.four ? t.steps4 : t.steps)[size_t(d.step)], d.beat, d.four, 0);
@@ -519,8 +528,15 @@ void Engine::block(St& out) {
         }
     }
     {
-        const float g = dbGain(kRoleDb[int(Role::Needle)]) * volFx_;
+        const float g0 = dbGain(kRoleDb[int(Role::Needle)]) * volFx_, cap = 0.145f * volFx_;
+        float e = 0;
+        for (int i = 0; i < kBlock; ++i) e += sq(loose.l[i]) + sq(loose.r[i]);
+        e = std::sqrt(e / (2 * kBlock)) * g0;
+        swarmEnv_ += (e - swarmEnv_) * (e > swarmEnv_ ? 0.30f : 0.004f);
+        const float was = swarmG_;
+        swarmG_ = swarmEnv_ > cap ? cap / swarmEnv_ : 1.0f;
         for (int i = 0; i < kBlock; ++i) {
+            const float g = g0 * lerp(was, swarmG_, float(i + 1) / kBlock);
             const float l = loose.l[i] * g, r = loose.r[i] * g;
             shared.l[i] += l, shared.r[i] += r;
             sHall.l[i] += l * 0.30f, sHall.r[i] += r * 0.30f;
@@ -555,8 +571,10 @@ void Engine::block(St& out) {
     const Sample &ck = bank_[Crackle], &rm = bank_[CheerL];
     const bool ckOn = crackle_ > 1e-4f && bank_.ready(Crackle), rmOn = bed_ > 1e-4f && bank_.ready(CheerL);
     riserPh_ += float(kBlock) * kInvSr * (180 + 900 * u * u);
+    lift_ += ((lv_ == 4 ? 1.26f : 1.0f) - lift_) * 0.03f;
     for (int i = 0; i < kBlock; ++i) {
         f4 x{side[0].l[i] + side[1].l[i] + shared.l[i] + wet.l[i], side[0].r[i] + side[1].r[i] + shared.r[i] + wet.r[i], 0, 0};
+        x *= lift_;
         if (riser_ > 1e-4f) x += riserF_.band(f4{noise(rnd_), noise(rnd_), 0, 0}) * riser_ * volMu_;
         if (lifted) x = hp_[1].high(hp_[0].high(x));
         if (dull) x = master_[1].low(master_[0].low(x));

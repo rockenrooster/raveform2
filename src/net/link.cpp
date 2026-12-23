@@ -250,6 +250,8 @@ void Link::got(const u8* d, u32 n, u8, double now) {
         Hands h;
         std::memcpy(&h, d, sizeof h);
         if (h.run != run_ || n < sizeof h + size_t(h.n) * sizeof(Wire)) return;
+        if (heardAt_ > 0) silence_ = maxv(silence_, float(now - heardAt_));
+        heardAt_ = now;
         const int he = me() ^ 1;
         has_ = maxv(has_, i64(h.have));
         toldSpare_ = h.spare;
@@ -326,6 +328,7 @@ sim::In Link::get(i64 s, int who) const {
 void Link::beginRun() {
     last_[0] = last_[1] = has_ = step_ = 0;
     ++run_;
+    heardAt_ = 0, silence_ = 0;
     spare_ = toldSpare_ = 99;
 }
 void Link::put(const sim::In& in) {

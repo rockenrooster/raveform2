@@ -56,6 +56,7 @@ public:
     int me() const { return host_ ? 0 : 1; }
     int ahead() const { return ahead_; }            // steps between the hand and the world, as the network needs it
     void at(i64 step) { step_ = step; }             // where this side's world is
+    float silence() { const float s = silence_; silence_ = 0; return s; }  // the other side's longest silence since last asked (seconds)
     // ---- The beat: the host tells where it hears the music ----
     void tellBeat(double beat, float bps, bool rolls) { beat_ = beat, bps_ = bps, rolls_ = rolls; }
     bool hostBeat(double now, double& beat) const;  // the guest: where the host is now
@@ -84,7 +85,8 @@ private:
     i64 last_[2] = {0, 0}, has_ = 0, step_ = 0;     // has_: how much of ours the other side holds
     u8 run_ = 0;
     int ahead_ = 12, spare_ = 99, toldSpare_ = 99, easy_ = 0;
-    double tuneAt_ = 0, sentAt_ = 0;
+    double tuneAt_ = 0, sentAt_ = 0, heardAt_ = 0;
+    float silence_ = 0;
     float rtt_ = 0.03f;
     double offset_ = 0;
     struct Sample { float rtt = 9; double off = 0; } sample_[16];
