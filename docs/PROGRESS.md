@@ -5,7 +5,7 @@ is a signed release `build-<commits>` (first: build-25). The release key is in `
 owner should keep one more elsewhere. The title's UPDATE button downloads a newer release, checks its sum and signer and hands it to
 Android's installer.
 
-## The owner's second verdict (2026-12-23) and the answer (builds 36 to 44)
+## The owner's second verdict (2026-12-23) and the answer (builds 36 to 45)
 
 "Auto fire fires at the same speed as using the thumbstick unlike raveform 1. Flip is in the wrong spot. Bullets and everything else don't
 seem to go with the beat. Did you analyze Raveform 1 well enough to understand what was unique about it?" No: only its music had been
@@ -29,9 +29,11 @@ studied. Its GAME_DESIGN.md holds the owner's play tests; what follows comes fro
   53 to the glass. The simulation's bits are the same on its ARM as on the PC (20 of 20 runs).
 - The heaviest scenes there (drops of records 7 and 10, THE CHOIR, seven mashups at once): GPU 13.5 to 15.2 ms, no late frame of 719. The
   sound took up to 114 % of a buffer at its peaks, though nothing dropped out: with everything aboard all 96 voices played all the time. Now
-  (build 44) the ship's instrument plays at most eight notes a beat, however fast it fires; its other voices join on the sixteenths; and the engine
+  (build 45, GitHub's APK played on the Moto before it was published) the ship's instrument plays at most eight notes a beat, however fast it fires; its other voices join on the sixteenths; and the engine
   lets go of the least audible voices when a buffer takes more than three quarters of its time (`Engine::live`, never in renders). Same
   scenes: 33 to 37 % on average (from 40 to 52), peaks up to 68 %.
+- Certifications: with more falling than before, a bot that never aims made GOLD nearly everywhere and DIAMOND on two records. They are set by
+  the steady bot's measured scores now (GOLD 85 %, PLATINUM 135 %, DIAMOND 190 % of them): measure again after a change to the rules.
 - An overloaded PC stops the whole emulated Android, which then closes the game: no crash of ours. Read `dumpsys activity exit-info` first.
 
 ## The owner's first verdict (2026-12-23) and the answer (build-27)
