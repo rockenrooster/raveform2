@@ -618,6 +618,78 @@ void Engine::block(St& out) {
     time_ += double(kBlock) / double(kSr);
 }
 
+// One block of what leaves the speaker: the platter, then the desk.
+void Engine::master() {
+    i64 past = pastAt_.load(std::memory_order_relaxed);
+    St b;
+    for (int i = 0; i < kBlock; ++i) {
+        if (rewinding_ > 0) {  // the record is dragged back under the needle
+            const float u = 1 - float(rewinding_) / float(rewindLen_);
+            const float rate = u < 0.12f ? lerp(1.0f, -2.6f, u / 0.12f) : (u < 0.80f ? -2.6f - 0.8f * std::sin((u - 0.12f) * 9) : lerp(-2.6f, 0.0f, (u - 0.80f) / 0.20f));
+            rewindPos_ += double(rate);
+            const i64 k = i64(rewindPos_);
+            const float f = float(rewindPos_ - double(k));
+            const i64 m = kPast - 1;
+            b.l[i] = pastL_[k & m] * (1 - f) + pastL_[(k + 1) & m] * f, b.r[i] = pastR_[k & m] * (1 - f) + pastR_[(k + 1) & m] * f;
+            if (--rewinding_ == 0) {
+                clearVoices();
+                hall_.clear(), room_.clear(), echo_.clear();
+                beat_ = rewindTo_;
+                last16_ = i64(std::floor(beat_ * 4 - 1e-6));
+                lvNext_ = -1, dropAt_ = buildFrom_ = -1;
+                if (lv_ == 4) lv_ = 3, dropEnd_ = -1;
+                speed_ = 0.05f, speedTo_ = 1, speedStep_ = 1 / (0.30f * kSr);
+                read_ = double(made_);
+            }
+            continue;
+        }
+        speed_ = speedTo_ > speed_ ? minv(speedTo_, speed_ + speedStep_) : maxv(speedTo_, speed_ - speedStep_);
+        while (made_ < i64(read_) + 3) {
+            St x;
+            block(x);
+            for (int k = 0; k < kBlock; ++k) pl_[(made_ + k) & (kPlat - 1)] = x.l[k], pr_[(made_ + k) & (kPlat - 1)] = x.r[k];
+            made_ += kBlock;
+        }
+        const i64 k = i64(read_);
+        const float f = float(read_ - double(k));
+        if (f < 1e-6f) {
+            b.l[i] = pl_[k & (kPlat - 1)], b.r[i] = pr_[k & (kPlat - 1)];
+        } else {
+            auto cub = [&](const float* q) {
+                const float a0 = q[(k - 1) & (kPlat - 1)], a1 = q[k & (kPlat - 1)], a2 = q[(k + 1) & (kPlat - 1)], a3 = q[(k + 2) & (kPlat - 1)];
+                return a1 + 0.5f * f * (a2 - a0 + f * (2 * a0 - 5 * a1 + 4 * a2 - a3 + f * (3 * (a1 - a2) + a3 - a0)));
+            };
+            b.l[i] = cub(pl_), b.r[i] = cub(pr_);
+        }
+        read_ += double(speed_);
+    }
+    if (raw) {
+        for (int i = 0; i < kBlock; ++i) out_[2 * i] = b.l[i], out_[2 * i + 1] = b.r[i];
+        return;
+    }
+    // The desk: glue, a little heat, the ceiling.
+    dc_.hz(30);
+    glue_.run(b, -17, 2.0f, 14, 150, 0);
+    exLow_.set(115, 0.2f), exBand_.set(260, 0.12f);
+    air_.set(2800, 6.5f), shine_.set(9000, -4.0f), top_.set(16500, 0.30f);  // clear, but no hiss: nothing much lives above 16 kHz
+    for (int i = 0; i < kBlock; ++i) {
+        f4 x = dc_.high(f4{b.l[i], b.r[i], 0, 0});
+        // What a small speaker cannot play it can suggest: the bass's own overtones, added back above it.
+        const f4 low = exLow_.low(set1((x[0] + x[1]) * 0.5f));
+        const f4 over = exBand_.band(softClip(low * 6.0f) - low * 1.2f);
+        x += over * 0.11f;
+        x = top_.low(shine_.highs(air_.highs(x)));
+        x = softClip(x * (kMasterGain * 0.62f)) * (1.34f * volM_);
+        b.l[i] = x[0], b.r[i] = x[1];
+    }
+    lim_.run(b, 0.95f);
+    for (int i = 0; i < kBlock; ++i) {
+        out_[2 * i] = b.l[i], out_[2 * i + 1] = b.r[i];
+        if (rewinding_ <= 0) pastL_[past & (kPast - 1)] = b.l[i], pastR_[past & (kPast - 1)] = b.r[i], ++past;
+    }
+    pastAt_.store(past, std::memory_order_release);
+}
+
 void Engine::mix(float* o, int frames) {
     const double t0 = nowSeconds();
     while (const Cmd* c = cmds_.peek()) {
@@ -627,88 +699,19 @@ void Engine::mix(float* o, int frames) {
     {  // where this buffer begins, told to the picture
         seq_.fetch_add(1, std::memory_order_acq_rel);
         mark_.wall = t0;
-        mark_.beat = beat_ - double(made_ - i64(read_)) / kBlock * perBlock_;
+        mark_.beat = beat_ - (double(made_ - i64(read_)) + double(kBlock - outAt_) * double(speed_)) / kBlock * perBlock_;
         mark_.bps = song_ ? song_->bpm / 60 : 2;
         mark_.speed = rewinding_ > 0 ? 0.0f : speed_;
         mark_.on = rolling_;
         seq_.fetch_add(1, std::memory_order_release);
     }
-    i64 past = pastAt_.load(std::memory_order_relaxed);
+    // Whole blocks only, handed out in whatever pieces the phone asks for. (Once the last piece of a request was cut short and the filters,
+    // the compressor and the limiter were fed silence for the rest: on a phone that asks for 240, sixteen dead samples 200 times a second.)
     for (int done = 0; done < frames;) {
-        St b;
-        const int n = minv(kBlock, frames - done);
-        for (int i = 0; i < kBlock; ++i) {
-            if (i >= n) {
-                b.l[i] = b.r[i] = 0;
-                continue;
-            }
-            if (rewinding_ > 0) {  // the record is dragged back under the needle
-                const float u = 1 - float(rewinding_) / float(rewindLen_);
-                const float rate = u < 0.12f ? lerp(1.0f, -2.6f, u / 0.12f) : (u < 0.80f ? -2.6f - 0.8f * std::sin((u - 0.12f) * 9) : lerp(-2.6f, 0.0f, (u - 0.80f) / 0.20f));
-                rewindPos_ += double(rate);
-                const i64 k = i64(rewindPos_);
-                const float f = float(rewindPos_ - double(k));
-                const i64 m = kPast - 1;
-                b.l[i] = pastL_[k & m] * (1 - f) + pastL_[(k + 1) & m] * f, b.r[i] = pastR_[k & m] * (1 - f) + pastR_[(k + 1) & m] * f;
-                if (--rewinding_ == 0) {
-                    clearVoices();
-                    hall_.clear(), room_.clear(), echo_.clear();
-                    beat_ = rewindTo_;
-                    last16_ = i64(std::floor(beat_ * 4 - 1e-6));
-                    lvNext_ = -1, dropAt_ = buildFrom_ = -1;
-                    if (lv_ == 4) lv_ = 3, dropEnd_ = -1;
-                    speed_ = 0.05f, speedTo_ = 1, speedStep_ = 1 / (0.30f * kSr);
-                    read_ = double(made_);
-                }
-                continue;
-            }
-            speed_ = speedTo_ > speed_ ? minv(speedTo_, speed_ + speedStep_) : maxv(speedTo_, speed_ - speedStep_);
-            while (made_ < i64(read_) + 3) {
-                St x;
-                block(x);
-                for (int k = 0; k < kBlock; ++k) pl_[(made_ + k) & (kPlat - 1)] = x.l[k], pr_[(made_ + k) & (kPlat - 1)] = x.r[k];
-                made_ += kBlock;
-            }
-            const i64 k = i64(read_);
-            const float f = float(read_ - double(k));
-            if (f < 1e-6f) {
-                b.l[i] = pl_[k & (kPlat - 1)], b.r[i] = pr_[k & (kPlat - 1)];
-            } else {
-                auto cub = [&](const float* q) {
-                    const float a0 = q[(k - 1) & (kPlat - 1)], a1 = q[k & (kPlat - 1)], a2 = q[(k + 1) & (kPlat - 1)], a3 = q[(k + 2) & (kPlat - 1)];
-                    return a1 + 0.5f * f * (a2 - a0 + f * (2 * a0 - 5 * a1 + 4 * a2 - a3 + f * (3 * (a1 - a2) + a3 - a0)));
-                };
-                b.l[i] = cub(pl_), b.r[i] = cub(pr_);
-            }
-            read_ += double(speed_);
-        }
-        if (raw) {
-            for (int i = 0; i < n; ++i) o[2 * (done + i)] = b.l[i], o[2 * (done + i) + 1] = b.r[i];
-            done += n;
-            continue;
-        }
-        // The desk: glue, a little heat, the ceiling.
-        dc_.hz(30);
-        glue_.run(b, -17, 2.0f, 14, 150, 0);
-        exLow_.set(115, 0.2f), exBand_.set(260, 0.12f);
-        air_.set(2800, 6.5f), shine_.set(9000, -4.0f), top_.set(16500, 0.30f);  // clear, but no hiss: nothing much lives above 16 kHz
-        for (int i = 0; i < kBlock; ++i) {
-            f4 x = dc_.high(f4{b.l[i], b.r[i], 0, 0});
-            // What a small speaker cannot play it can suggest: the bass's own overtones, added back above it.
-            const f4 low = exLow_.low(set1((x[0] + x[1]) * 0.5f));
-            const f4 over = exBand_.band(softClip(low * 6.0f) - low * 1.2f);
-            x += over * 0.11f;
-            x = top_.low(shine_.highs(air_.highs(x)));
-            x = softClip(x * (kMasterGain * 0.62f)) * (1.34f * volM_);
-            b.l[i] = x[0], b.r[i] = x[1];
-        }
-        lim_.run(b, 0.95f);
-        for (int i = 0; i < n; ++i) {
-            o[2 * (done + i)] = b.l[i], o[2 * (done + i) + 1] = b.r[i];
-            if (rewinding_ <= 0) pastL_[past & (kPast - 1)] = b.l[i], pastR_[past & (kPast - 1)] = b.r[i], ++past;
-        }
-        pastAt_.store(past, std::memory_order_release);
-        done += n;
+        if (outAt_ >= kBlock) master(), outAt_ = 0;
+        const int n = minv(kBlock - outAt_, frames - done);
+        std::memcpy(o + 2 * done, out_ + 2 * outAt_, size_t(n) * 2 * sizeof(float));
+        done += n, outAt_ += n;
     }
     const float ms = float(nowSeconds() - t0) * 1000, share = ms / (float(frames) / kSr * 1000);
     load_.store(load_.load() * 0.98f + share * 0.02f);

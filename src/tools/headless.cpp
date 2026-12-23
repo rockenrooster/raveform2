@@ -9,6 +9,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <memory>
 #include <vector>
 #include <algorithm>
 
@@ -67,8 +68,19 @@ static float loudness(const std::vector<float>& x, float pct = 0.9f) {
     return w[size_t(pct * float(w.size() - 1))];
 }
 
+static int g_ask = 256;  // samples asked for at a time (phones ask for 96, 192, 240, ...); 0: any number between 1 and 1000
 static std::vector<float> render(Engine& e, float seconds) {
     std::vector<float> x(size_t(seconds * 48000) * 2);
+    if (g_ask != 256) {
+        u32 r = 7;
+        for (size_t i = 0; i < x.size();) {
+            r = r * 1664525u + 1013904223u;
+            const size_t n = minv(size_t(g_ask ? g_ask : 1 + int((r >> 12) % 1000)), (x.size() - i) / 2);
+            e.mix(&x[i], int(n));
+            i += n * 2;
+        }
+        return x;
+    }
     for (size_t i = 0; i < x.size(); i += 2 * 256) e.mix(&x[i], int(minv<size_t>(256, (x.size() - i) / 2)));
     return x;
 }
@@ -204,6 +216,24 @@ int main(int argc, char** argv) {
     const double t0 = nowSeconds();
     e.init(true);
     std::printf("one-shots drawn in %.2f s\n", nowSeconds() - t0);
+    if (argc >= 3 && !std::strcmp(argv[argc - 2], "ask")) g_ask = std::atoi(argv[argc - 1]), argc -= 2;
+    if (!std::strcmp(op, "asks")) {  // whatever number of samples a phone asks for at a time, it must be the same sound
+        std::vector<float> was;
+        int bad = 0;
+        for (int ask : {256, 240, 192, 96, 480, 441, 1, 0}) {
+            auto one = std::make_unique<Engine>();
+            one->init(true);
+            one->play(5, 0, 4, 0);
+            one->gun(true);
+            g_ask = ask;
+            const std::vector<float> x = render(*one, ask == 1 ? 0.5f : 4.0f);
+            if (was.empty()) was = x;
+            const bool same = !std::memcmp(x.data(), was.data(), x.size() * sizeof(float));
+            std::printf("asked for %3d at a time%s: %s\n", ask, ask ? "" : " (any number)", same ? "the same" : "DIFFERENT");
+            bad += !same;
+        }
+        return bad ? 1 : 0;
+    }
     if (!std::strcmp(op, "song") && argc >= 7) {
         const int n = std::atoi(argv[2]), lv = std::atoi(argv[4]);
         const bool drop = !std::strcmp(argv[3], "drop");

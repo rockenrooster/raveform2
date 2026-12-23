@@ -117,6 +117,7 @@ private:
     void playStep(int track, const Step& s, double beat, bool four, float restBeats);
     void voice(int track, const Patch& p, float midi, float vel, float pan, float seconds);
     void swarm(float midi, float vel, float pan);
+    void master();
     void hit(int track, int shot, float vel, float pan, int delay, float semis);
     bool partOn(const Part& p, int lv) const;
     void tell(Role r, int side, int pitch, float vel, float len, double beat);
@@ -137,6 +138,8 @@ private:
     // The sound card's side.
     const Song* song_ = nullptr;
     int songAt_ = 0;
+    float out_[2 * kBlock] = {};  // the block being handed out
+    int outAt_ = kBlock;
     float clear_[2] = {};        // presence of side A and B, decibels
     Shelf clearLo_[2], clearHi_[2];
     std::vector<Track> parts_;
