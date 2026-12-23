@@ -8,6 +8,7 @@ void init(SDL_Window* w);
 void haptic(int kind);                      // 0 tick, 1 knock, 2 hit, 3 flip, 4 the drop, 5 rewind
 float refreshRate(SDL_Window* w);
 void cutout(float ltrb[4]);         // pixels the camera takes at each edge
+void wifi(bool on);                    // two players: broadcasts get in, the radio stays awake
 void requestRefreshRate(float hz);
 void surfaceHeld();                         // the renderer has the surface again
 void surfaceReleased();                     // it let go: Android may destroy it

@@ -118,8 +118,22 @@ if(AUDIO_SRC)
   target_compile_options(rv_audio PRIVATE ${WARN} -O3 -ffast-math)
 endif()
 
+# Two players on one Wi-Fi: ENet carries the packets.
+add_library(rv_enet STATIC ${TP}/enet/callbacks.c ${TP}/enet/compress.c ${TP}/enet/host.c ${TP}/enet/list.c ${TP}/enet/packet.c ${TP}/enet/peer.c
+            ${TP}/enet/protocol.c ${TP}/enet/unix.c ${TP}/enet/win32.c)
+target_include_directories(rv_enet SYSTEM PUBLIC ${TP}/enet/include)
+target_compile_options(rv_enet PRIVATE -w)
+if(WIN32)
+  target_link_libraries(rv_enet PUBLIC ws2_32 winmm)
+else()
+  target_compile_definitions(rv_enet PRIVATE HAS_FCNTL=1 HAS_POLL=1 HAS_GETNAMEINFO=1 HAS_GETADDRINFO=1 HAS_INET_PTON=1 HAS_INET_NTOP=1 HAS_MSGHDR_FLAGS=1 HAS_SOCKLEN_T=1)
+endif()
+add_library(rv_net STATIC ${ROOT}/src/net/link.cpp)
+target_link_libraries(rv_net PUBLIC rv_core rv_sim PRIVATE rv_enet)
+target_compile_options(rv_net PRIVATE ${WARN})
+
 file(GLOB APP_SRC CONFIGURE_DEPENDS ${ROOT}/src/gpu/*.cpp ${ROOT}/src/game/*.cpp)
-set(APP_LIBS rv_core rv_volk)
+set(APP_LIBS rv_core rv_volk rv_net)
 if(SIM_SRC)
   list(APPEND APP_LIBS rv_sim)
 endif()

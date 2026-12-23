@@ -3,6 +3,7 @@ package dev.raveform2.game;
 import android.app.Activity;
 import android.content.Context;
 import android.media.AudioAttributes;
+import android.net.wifi.WifiManager;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.VibrationEffect;
@@ -122,6 +123,34 @@ public class RaveformActivity extends SDLActivity {
         WindowInsets w = a != null ? a.getWindow().getDecorView().getRootWindowInsets() : null;
         android.view.DisplayCutout c = w != null ? w.getDisplayCutout() : null;
         return c != null ? new int[] {c.getSafeInsetLeft(), c.getSafeInsetTop(), c.getSafeInsetRight(), c.getSafeInsetBottom()} : new int[4];
+    }
+
+    private static WifiManager.MulticastLock sCast;
+    private static WifiManager.WifiLock sAwake;
+
+    /** Two players: many radios drop broadcasts, and doze between packets, unless they are asked not to. */
+    static void wifi(boolean on) {
+        Activity a = mSingleton;
+        if (a == null) {
+            return;
+        }
+        if (sCast == null) {
+            WifiManager w = (WifiManager) a.getApplicationContext().getSystemService(Context.WIFI_SERVICE);
+            if (w == null) {
+                return;
+            }
+            sCast = w.createMulticastLock("raveform2");
+            sCast.setReferenceCounted(false);
+            sAwake = w.createWifiLock(WifiManager.WIFI_MODE_FULL_LOW_LATENCY, "raveform2");
+            sAwake.setReferenceCounted(false);
+        }
+        if (on) {
+            sCast.acquire();
+            sAwake.acquire();
+        } else {
+            sCast.release();
+            sAwake.release();
+        }
     }
 
     static float refreshRate() {

@@ -39,6 +39,8 @@ bool parseArgs(int argc, char** argv, Args& a) {
         else if (is("--audio")) str(a.audio, sizeof a.audio, v), ++i;
         else if (is("--stage")) a.stage = std::atoi(v), ++i;
         else if (is("--at")) a.at = float(std::atof(v)), ++i;
+        else if (is("--net")) str(a.net, sizeof a.net, v), ++i;
+        else if (is("--net-lag")) a.netLag = std::atoi(v), ++i;
         else if (is("--phase")) str(a.phase, sizeof a.phase, v), ++i;
         else if (is("--screen")) str(a.screen, sizeof a.screen, v), ++i;
         else if (is("--cuts")) str(a.cuts, sizeof a.cuts, v), ++i;
@@ -48,7 +50,7 @@ bool parseArgs(int argc, char** argv, Args& a) {
         }
     }
     if (a.shot[0]) {
-        a.fixed = true;
+        a.fixed = !a.net[0];
         if (!a.frames) a.frames = 120;
     }
     return true;

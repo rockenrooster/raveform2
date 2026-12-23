@@ -241,6 +241,7 @@ void App::frame() {
             return;
         }
     }
+    if (!windowed_ && !args_.fixed) SDL_Delay(6);
     if (windowed_ && !args_.noAudio) sound_.tick(), content_->latency(sound_.latency());
     float dt = args_.fixed ? 1.0f / 60 : float(clampv(t0 - last_, 0.0, 0.1));
     dt *= args_.speed;

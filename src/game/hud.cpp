@@ -43,6 +43,11 @@ V4 Game::accent(int i, float a) const {
     return shown({c.x, c.y, c.z}, a);
 }
 
+V4 Game::shownDanger() const {
+    const V4 c = recordLook(w_->setup.record).side[eye_.side.side].danger;
+    return shown({c.x, c.y, c.z}, 1);
+}
+
 void Game::hot(int id, float cx, float cy, float w, float h, bool round) {
     if (hotN_ < countOf(hots_)) hots_[hotN_++] = {cx, cy, w, h, id, round};
 }
@@ -70,40 +75,62 @@ bool Game::button(int id, float cx, float cy, float w, float h, const char* text
 
 void Game::tap(int id) {
     if (save_.haptics) platform::haptic(0);
+    if (boothTap(id)) return;
+    const bool both = link_.state() == net::State::Together;
     switch (id) {
-        case 3: go(Screen::Pause); break;
+        case 3:
+            if (two_) pauseAsk_ = true;  // the same step for both
+            else go(Screen::Pause);
+            break;
         case 10:  // PLAY: the record last chosen
             if (save_.plays == 0) startRecord(0, sim::Mode::Set, true);
             else crateAt_ = save_.last, crate_ = float(crateAt_), go(Screen::Crate);
             break;
         case 11:
-            if (crateAt_ <= save_.reached) startRecord(crateAt_, sim::Mode::Set, true, crateSide_);
+            if (both) {
+                if (link_.isHost() && crateAt_ <= save_.reached) sendStart(crateAt_, true);
+            } else if (crateAt_ <= save_.reached) startRecord(crateAt_, sim::Mode::Set, true, crateSide_);
             else audio_.shot(S::Deny, 0.4f);
             break;
         case 12: {
             crateSide_ ^= 1;
             sim::In in[2];
-            w_->p[0].flipWait = 0;
+            mine().flipWait = 0;
             in[0].flip = true;
             w_->step(in);
-            if (w_->p[0].side != crateSide_) w_->p[0].side = u8(crateSide_);
+            if (mine().side != crateSide_) mine().side = u8(crateSide_);
             break;
         }
         case 13: go(Screen::Settings); break;
-        case 14: go(Screen::Title); break;
+        case 14:
+            leaveBooth(nullptr);
+            go(Screen::Title);
+            break;
         case 15: rec_ = rng_.i(10), startRecord(rec_, sim::Mode::After, true); break;
         case 16:
             if (crateAt_ <= save_.reached) startRecord(crateAt_, sim::Mode::Listen, true, crateSide_);
             break;
-        case 20: go(Screen::Play); break;
+        case 20:
+            if (two_ && resumeAt_ > 0) break;  // it is on its way
+            if (two_ && link_.isHost()) resumeAt_ = link_.common(nowSeconds()) + 0.5, link_.say(4, &resumeAt_, sizeof resumeAt_);
+            else if (two_) link_.say(3);
+            else go(Screen::Play);
+            break;
         case 21: {
             const sim::Mode m = mode_;
-            startRecord(w_->setup.record, m, false);
+            if (two_) sendStart(w_->setup.record, false);
+            else startRecord(w_->setup.record, m, false);
             break;
         }
-        case 22: go(Screen::Title); break;
+        case 22: leaveBooth(nullptr), go(Screen::Title); break;
         case 30: {  // on to the next record, with everything collected
-            atStart_[0] = w_->p[0];
+            if (two_) {
+                atStart_[0] = w_->p[0], atStart_[1] = w_->p[1];
+                if (w_->setup.record < 9) sendStart(w_->setup.record + 1, false);
+                else if (link_.isHost()) go(Screen::Crate);
+                break;
+            }
+            atStart_[0] = mine();
             if (mode_ == sim::Mode::After) {
                 ++stageN_;
                 startRecord((w_->setup.record + 1 + rng_.i(8)) % 10, mode_, false);
@@ -114,10 +141,13 @@ void Game::tap(int id) {
             }
             break;
         }
-        case 31: startRecord(w_->setup.record, mode_, false); break;
-        case 32: go(Screen::Title); break;
-        case 40: startRecord(w_->setup.record, mode_, false); break;
-        case 41: go(Screen::Title); break;
+        case 31:
+        case 40:
+            if (two_) sendStart(w_->setup.record, false);
+            else startRecord(w_->setup.record, mode_, false);
+            break;
+        case 32:
+        case 41: leaveBooth(nullptr), go(Screen::Title); break;
         case 50: go(back_), save_.store(); break;
         case 51: save_.haptics ^= 1; if (save_.haptics) platform::haptic(1); break;
         case 52: save_.calm ^= 1; break;
@@ -157,6 +187,7 @@ void Game::drawUi(Picture& p, float dt) {
         case Screen::Pause: uiPause(); break;
         case Screen::Result: uiResult(); break;
         case Screen::Over: uiOver(); break;
+        case Screen::Booth: uiBooth(); break;
     }
 }
 
@@ -181,8 +212,9 @@ void Game::uiTitle() {
 
     const float by = H - 62 * dp - env_.bottom, bh = 56 * dp;
     button(10, cx, by, 236 * dp, bh, save_.plays ? "PLAY" : "DROP THE NEEDLE", save_.plays ? 20 * dp : 14 * dp, 1);
-    button(13, cx + 214 * dp, by, 128 * dp, 40 * dp, "SETTINGS", 10.5f * dp, 0);
-    if (save_.reached > 2 || save_.bestSet > 0) button(15, cx - 214 * dp, by, 128 * dp, 40 * dp, "AFTERHOURS", 10.5f * dp, 0);
+    button(13, cx + 192 * dp, by, 118 * dp, 42 * dp, "SETTINGS", 10 * dp, 0);
+    button(17, cx - 192 * dp, by, 118 * dp, 42 * dp, "B2B", 13 * dp, 0);
+    if (save_.reached > 2 || save_.bestSet > 0) button(15, cx - 322 * dp, by, 124 * dp, 42 * dp, "AFTERHOURS", 9.5f * dp, 0);
     if (save_.bestSet > 0) {
         char n[48], s[64];
         commas(save_.bestSet, n, sizeof n);
@@ -236,9 +268,16 @@ void Game::uiCrate() {
         ui_.text("FINISH THE RECORD BEFORE IT", cx, H * 0.065f + env_.top, 9 * dp, kText, ink(0.85f), {kMid, 0.14f});
     }
     const float by = H - 36 * dp - env_.bottom;
+    const bool both = link_.state() == net::State::Together;
+    if (both) ui_.text(link_.isHost() ? "DJ 1  -  YOU CHOOSE" : "DJ 2  -  SIDE B IS YOURS", cx, H * 0.065f + env_.top + 16 * dp, 9.5f * dp, kText, accent(1), {kMid, 0.2f, 0, 1.6f * dp, paper(0.5f)});
+    if (both && !link_.isHost()) {
+        ui_.text(startDue_ ? "HERE IT COMES" : "DJ 1 CHOOSES THE RECORD", cx, by, 12 * dp, kText, ink(0.7f + 0.3f * std::sin(time_ * 3)), {kMid, 0.2f});
+        button(14, env_.left + 62 * dp, 34 * dp + env_.top, 88 * dp, 36 * dp, "LEAVE", 10 * dp, 0);
+        return;
+    }
     button(11, cx, by, 220 * dp, 48 * dp, open ? "DROP THE NEEDLE" : "NOT YET", 13 * dp, open ? 1 : 0);
     button(12, cx + 196 * dp, by, 126 * dp, 42 * dp, crateSide_ ? "FLIP TO A" : "FLIP TO B", 10 * dp, 0);
-    if (open) button(16, cx - 196 * dp, by, 126 * dp, 42 * dp, "LISTEN", 10 * dp, 0);
+    if (open && !both) button(16, cx - 196 * dp, by, 126 * dp, 42 * dp, "LISTEN", 10 * dp, 0);
     button(14, env_.left + 62 * dp, 34 * dp + env_.top, 88 * dp, 36 * dp, "BACK", 10 * dp, 0);
 }
 
@@ -294,19 +333,20 @@ void Game::uiSettings() {
 
 void Game::uiPlay() {
     const float W = float(env_.w), H = float(env_.h), dp = env_.dp, cx = W * 0.5f;
-    const sim::Player& q = w_->p[0];
+    const sim::Player& q = mine();
     const bool picking = (w_->phase == Phase::Pick1 || w_->phase == Phase::Pick2);
     const float left = env_.left + 20 * dp, right = W - env_.right - 20 * dp;
     // Score and what a kill is worth now.
-    scoreShown_ += (float(q.score) - scoreShown_) * 0.22f;
+    const i64 sum = total();
+    scoreShown_ += (float(sum) - scoreShown_) * 0.22f;
     char n[48];
     commas(i64(scoreShown_ + 0.5f), n, sizeof n);
-    if (std::fabs(float(q.score) - scoreShown_) < 2) commas(q.score, n, sizeof n);
+    if (std::fabs(float(sum) - scoreShown_) < 2) commas(sum, n, sizeof n);
     if (mode_ != sim::Mode::Listen) {
         ui_.text(n, left, 26 * dp + env_.top, 14 * dp, kGroove, ink(1), {kLeft, 0.02f});
         std::snprintf(n, sizeof n, "X%d", q.mult());
         ui_.text(n, left, 50 * dp + env_.top, 11 * dp, kGroove, accent(eye_.side.side ? 0 : 1), {kLeft, 0.02f});
-        for (int i = 0; i < q.rewinds; ++i) {  // rewinds held: two arrows back
+        for (int i = 0; i < (w_->players > 1 ? 0 : q.rewinds); ++i) {  // rewinds held: two arrows back
             const float x = left + 48 * dp + float(i) * 24 * dp;
             ui_.text("<<", x, 50 * dp + env_.top, 9 * dp, kText, ink(0.9f), {kLeft, -0.35f});
         }
@@ -329,7 +369,10 @@ void Game::uiPlay() {
             ui_.box(cx, gy, 2 * dp, 9 * dp, 0, ink(0.5f)), ui_.box(cx + gw * 0.5f, gy, 2 * dp, 13 * dp, 0, ink(0.8f));
         }
     }
-    if (picking && !w_->chosen[0]) {
+    if (w_->players > 1) uiPartner();
+    if (stall_ > 0.35f) ui_.text("WAITING FOR THE OTHER DJ", cx, H * 0.5f, 13 * dp, kText, ink(1), {kMid, 0.2f, 0, 2.4f * dp, paper(0.8f)});
+    if (picking && w_->chosen[me_] && w_->players > 1 && other().here && !w_->chosen[me_ ^ 1]) ui_.text("THE OTHER DJ IS CHOOSING", cx, H * 0.30f, 11 * dp, kText, ink(0.9f), {kMid, 0.2f, 0, 2 * dp, paper(0.7f)});
+    if (picking && !w_->chosen[me_]) {
         pickIn_ += 0.05f;
         uiPick();
         return;
@@ -433,16 +476,16 @@ void Game::uiPick() {
     ui_.text("CHOOSE A CUT", cx, 58 * dp + env_.top, 17 * dp, kGroove, ink(in), {kMid, 0.03f});
     const float cw = minv(238 * dp, W * 0.27f), ch = minv(H - 118 * dp, 300 * dp), gap = 18 * dp, cy = H * 0.5f + 34 * dp;
     int shownN = 0;
-    for (int i = 0; i < 3; ++i) shownN += w_->offer[0][i] >= 0;
+    for (int i = 0; i < 3; ++i) shownN += w_->offer[me_][i] >= 0;
     int at = 0;
     for (int i = 0; i < 3; ++i) {
-        const int c = w_->offer[0][i];
+        const int c = w_->offer[me_][i];
         if (c < 0) continue;
         const float u = easeOutBack(sat(pickIn_ * 1.1f - 0.14f * float(at)), 1.1f);
         const float x = cx + (float(at) - float(shownN - 1) * 0.5f) * (cw + gap), y = cy + (1 - u) * H * 0.7f;
         ++at;
         const sim::CutDef& C = sim::kCut[c];
-        const int lv = w_->p[0].cut[c];
+        const int lv = mine().cut[c];
         const bool down = pressed_ == 60 + i;
         const float k = down ? 0.965f : 1.0f;
         ui_.shadow(x, y + 5 * dp, cw * k, ch * k, 14 * dp, 18 * dp, rgba(0x000000, 0.40f));
@@ -514,20 +557,20 @@ void Game::uiPause() {
     button(22, cx + 150 * dp, y, 136 * dp, 42 * dp, "LEAVE", 10 * dp, 0);
     // What the ship carries.
     int n = 0;
-    for (int c = 0; c < sim::kCuts; ++c) n += w_->p[0].cut[c] > 0;
+    for (int c = 0; c < sim::kCuts; ++c) n += mine().cut[c] > 0;
     int i = 0;
     const float s = 34 * dp, step = minv(s + 8 * dp, (W - 80 * dp) / float(maxv(n, 1)));
     for (int c = 0; c < sim::kCuts; ++c)
-        if (w_->p[0].cut[c]) {
+        if (mine().cut[c]) {
             const float x = cx + (float(i++) - float(n - 1) * 0.5f) * step, yy = H - env_.bottom - 44 * dp;
             sleeve(c, x, yy, s, 1, 1);
-            for (int k = 0; k < w_->p[0].cut[c]; ++k) ui_.box(x + (float(k) - float(w_->p[0].cut[c] - 1) * 0.5f) * 8 * dp, yy + s * 0.5f + 8 * dp, 5 * dp, 5 * dp, 2.5f * dp, ink(1));
+            for (int k = 0; k < mine().cut[c]; ++k) ui_.box(x + (float(k) - float(mine().cut[c] - 1) * 0.5f) * 8 * dp, yy + s * 0.5f + 8 * dp, 5 * dp, 5 * dp, 2.5f * dp, ink(1));
         }
 }
 
 void Game::uiResult() {
     const float W = float(env_.w), H = float(env_.h), dp = env_.dp, cx = W * 0.5f;
-    const sim::Player &q = w_->p[0], &a = atStart_[0];
+    const sim::Player &q = mine(), &a = atStart_[me_];
     const float in = easeOutCubic(sat(screenT_ / 0.6f));
     ui_.box(cx, H * 0.5f, W, H, 0, paper(0.40f * in));
     const float rx = W * 0.30f, ry = H * 0.40f, r = H * 0.265f * easeOutBack(sat(screenT_ / 0.7f), 1.2f);
@@ -540,7 +583,7 @@ void Game::uiResult() {
     float y = H * 0.17f;
     ui_.text(S::song(w_->setup.record + 1).title, x, y, 19 * dp, kGroove, ink(in), {kLeft, 0.02f});
     y += 40 * dp;
-    const i64 got = q.score - recordFrom_;
+    const i64 got = total() - recordFrom_;
     commas(i64(double(got) * double(easeOutCubic(sat((screenT_ - 0.3f) / 1.1f)))), n, sizeof n);
     ui_.text(n, x, y, 27 * dp, kGroove, accent(eye_.side.side ? 0 : 1), {kLeft, 0.01f});
     if (newBest_ && screenT_ > 1.4f) ui_.text("NEW BEST", x + ui_.width(n, 27 * dp, kGroove, 0.01f) + 16 * dp, y, 9 * dp, kText, ink(0.7f + 0.3f * std::sin(time_ * 7)), {kLeft, 0.2f});
@@ -564,7 +607,12 @@ void Game::uiResult() {
     const bool last = w_->setup.record == 9 && mode_ != sim::Mode::After;
     const float by = H - env_.bottom - 44 * dp;
     if (last) ui_.text("THE WHOLE SET. THANK YOU FOR PLAYING.", cx, H * 0.055f + env_.top, 9 * dp, kText, ink(1), {kMid, 0.25f});
-    button(30, cx, by, 236 * dp, 52 * dp, last ? "HOME" : "NEXT RECORD", 14 * dp, 1);
+    if (two_ && !link_.isHost()) {
+        ui_.text(startDue_ ? "HERE IT COMES" : "DJ 1 CHOOSES WHAT COMES NEXT", cx, by, 11 * dp, kText, ink(0.7f + 0.3f * std::sin(time_ * 3)), {kMid, 0.2f});
+        button(32, cx - 330 * dp, by, 110 * dp, 42 * dp, "LEAVE", 10 * dp, 0);
+        return;
+    }
+    button(30, cx, by, 236 * dp, 52 * dp, last ? (two_ ? "THE CRATE" : "HOME") : "NEXT RECORD", 14 * dp, 1);
     button(31, cx + 200 * dp, by, 120 * dp, 42 * dp, "AGAIN", 10 * dp, 0);
     if (!last) button(32, cx - 200 * dp, by, 120 * dp, 42 * dp, "HOME", 10 * dp, 0);
 }
@@ -575,10 +623,11 @@ void Game::uiOver() {
     ui_.box(cx, H * 0.5f, W, H, 0, paper(0.35f * in));
     ui_.text("THE NEEDLE LIFTS", cx, H * 0.27f, 27 * dp, kGroove, ink(in), {kMid, 0.03f});
     char n[48], s[96];
-    commas(w_->p[0].score, n, sizeof n);
-    std::snprintf(s, sizeof s, "%s    %d SILENCED", n, w_->p[0].kills);
+    commas(total(), n, sizeof n);
+    std::snprintf(s, sizeof s, "%s    %d SILENCED", n, mine().kills);
     ui_.text(s, cx, H * 0.27f + 38 * dp, 11 * dp, kText, ink(0.9f * in), {kMid, 0.14f});
-    button(40, cx, H * 0.58f, 250 * dp, 58 * dp, "PLAY IT AGAIN", 16 * dp, 1);
+    if (two_ && !link_.isHost()) ui_.text(startDue_ ? "HERE IT COMES" : "DJ 1 CAN PLAY IT AGAIN", cx, H * 0.58f, 12 * dp, kText, ink(in), {kMid, 0.2f});
+    else button(40, cx, H * 0.58f, 250 * dp, 58 * dp, "PLAY IT AGAIN", 16 * dp, 1);
     button(41, cx, H * 0.58f + 72 * dp, 140 * dp, 42 * dp, "HOME", 10 * dp, 0);
     if (save_.level > 0) ui_.text("TOO MUCH? SETTINGS HAS A CHILL MODE.", cx, H - env_.bottom - 26 * dp, 8.5f * dp, kText, ink(0.65f * in), {kMid, 0.14f});
 }

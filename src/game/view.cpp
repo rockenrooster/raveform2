@@ -69,6 +69,11 @@ void Eye::thump(DrawList& d, V2 at, float r, float v) { d.ripple.add({{at.x, at.
 
 // ---- What happened -------------------------------------------------------------------------------------------------------------------
 
+void Eye::turn(V2 centre, int to) {
+    side.wave = true, side.centre = centre, side.radius = 0.2f, side.side = to, side.glow = 1;
+    told = true;
+}
+
 void Eye::event(const sim::Event& e, const sim::World& w, DrawList& d, const SidePal* pal) {
     const int sd = e.side < 2 ? e.side : side.side;
     const SidePal& P = pal[sd];
@@ -117,11 +122,15 @@ void Eye::event(const sim::Event& e, const sim::World& w, DrawList& d, const Sid
             ring(e.pos, 1.2f + e.w, 0.55f, rgb(P.acc[1]) * (sd ? 0.7f : 0.9f), e.side, 0.08f);
             break;
         case Ev::Flip: {
-            side.wave = true;
-            side.centre = e.pos;
-            side.radius = 0.2f;
-            side.side = e.b;
-            side.glow = 1;
+            if (e.a != me) {  // my partner's: they come, or they go
+                const V3 c = rgb(pal[e.b].acc[1]);
+                ring(e.pos, e.v * 0.8f, 0.6f, c * (side.side ? 0.9f : 1.8f), 2, 0.07f);
+                sparks(d, ground(e.pos, 0.5f), 220, 15, c, white, 2, kSpark, 0.05f, 0.8f, 3);
+                push(d, e.pos, e.v, 18), thump(d, e.pos, 2, -9);
+                break;
+            }
+            if (!told) turn(e.pos, e.b);
+            told = false;
             const V3 c = rgb(pal[e.b].acc[1]);
             sparks(d, ground(e.pos, 0.5f), e.w > 0.5f ? 900 : 520, 24, c, white, 2, kSpark, 0.05f, 0.9f, 3);
             sparks(d, ground(e.pos, 0.5f), 160, 12, rgb(pal[e.b].acc[0]), rgb(pal[e.b].acc[2]), 2, e.b ? kDrop : kEmber, 0.08f, 1.2f);
@@ -250,6 +259,25 @@ void Eye::event(const sim::Event& e, const sim::World& w, DrawList& d, const Sid
         case Ev::SideFlood:
             if (e.a == 1) shake = 1.2f, flash = maxv(flash, 0.5f), thump(d, {0, 0}, 8, -26);
             break;
+        case Ev::Revive:
+            for (int i = 0; i < 3; ++i) ring(e.pos, 3.0f + 2.5f * float(i), 0.5f + 0.2f * float(i), own * (side.side ? 1.0f : 1.7f), 2, 0.06f);
+            sparks(d, ground(e.pos, 0.6f), 500, 14, own, white, 2, kEmber, 0.07f, 1.5f);
+            push(d, e.pos, 9, 22);
+            break;
+        case Ev::Together: {  // both flipped on one beat
+            flash = maxv(flash, 0.5f), shake = maxv(shake, 1.2f), punch = maxv(punch, 0.9f);
+            for (int i = 0; i < 2; ++i) {
+                const V2 at = w.p[i].pos;
+                ring(at, 12, 0.7f, white * (side.side ? 1.0f : 2.2f), 2, 0.05f), ring(at, 15, 0.9f, rgb(pal[side.side].acc[i]) * 1.5f, 2, 0.05f);
+                sparks(d, ground(at, 0.6f), 900, 26, rgb(pal[0].acc[i]), white, 2, kSpark, 0.055f, 1.2f, 3);
+                push(d, at, 16, 40), thump(d, at, 4, -20);
+                shock[i] = {at.x, at.y, 0.5f, 2.2f};
+            }
+            Fx& f = fx_[fxAt_ = (fxAt_ + 1) % countOf(fx_)];
+            f = Fx{};
+            f.kind = 3, f.side = 2, f.pos = ground(w.p[0].pos, 0.8f), f.to = ground(w.p[1].pos, 0.8f), f.col = {1.2f, 1.2f, 1.4f}, f.dur = 0.5f, f.size = 0.16f;
+            break;
+        }
         case Ev::Pickup: glow(ground(e.pos, 0.6f), 2.2f, 0.25f, own * 2.0f, 2); break;
         default: break;
     }
@@ -641,6 +669,15 @@ void Eye::draw(const sim::World& w, DrawList& d, FrameU& f, const SideState& s, 
     // ---- The ships ----
     for (int i = 0; i < w.players; ++i) {
         const sim::Player& q = w.p[i];
+        if (q.here && q.down && w.players > 1) {  // fallen: a pillar of light where they lie, a ring that fills while somebody stands by
+            const SidePal& P = pal[s.side];
+            const V3 c = rgb(P.danger) * (0.8f + 0.4f * std::sin(time * 6));
+            d.floor.add({v4(ground(q.pos, 0.07f), 3.4f), v4(c, 0.8f), {kFloorRing, 0, 0.05f, 2}});
+            if (q.revive > 0) d.floor.add({v4(ground(q.pos, 0.09f), 2.9f), v4(rgb(P.acc[3]) * (s.side ? 1.0f : 2.0f), 1), {kArc, -kPi / 2, minv(q.revive / 4, 0.999f), 2}});
+            d.beams.add({v4(ground(q.pos, 0.1f), 0.7f), v4(ground(q.pos, 11), 0.2f), v4(c * 0.5f, 0.35f), {kCone, 2, 0.4f, 0.8f}});
+            light(q.pos, 5, c * 0.7f, 0.5f);
+            continue;
+        }
         if (!q.here || q.down) continue;
         const bool mine = i == who;
         const int sd = mine || q.side == s.side || s.split ? 2 : q.side;

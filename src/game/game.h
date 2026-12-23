@@ -8,10 +8,11 @@
 #include "game/save.h"
 #include "game/ui.h"
 #include "game/view.h"
+#include "net/link.h"
 
 namespace rv {
 
-enum class Screen : u8 { Title, Crate, Settings, Play, Pause, Result, Over };
+enum class Screen : u8 { Title, Crate, Settings, Play, Pause, Result, Over, Booth };
 
 class Game final : public Content {
 public:
@@ -50,6 +51,33 @@ private:
     void fastForward(double beats, const char* phase);
     void openOn(const char* screen);
     void flow();
+
+    // booth.cpp: two players
+    struct StartWord {
+        sim::Setup setup;
+        sim::Player carry[2];
+        i32 stage, fresh;
+        double at;
+    };
+    sim::Player& mine() { return w_->p[me_]; }
+    sim::Player& other() { return w_->p[me_ ^ 1]; }
+    bool guest() const { return link_.state() == net::State::Together && !link_.isHost(); }
+    void boothPump(float dt);
+    void boothWord(const net::Word& w);
+    void sendStart(int rec, bool fresh);
+    void beginTogether();
+    void stepTogether(float dt, DrawList& d);
+    void followHost(double now);
+    void leaveBooth(const char* why);
+    void compare(int k);
+    bool boothTap(int id);
+    bool onScreen(V3 g, V2& px) const;
+    V4 shownDanger() const;
+    void uiBooth();
+    void uiPartner();
+    void openRecord(int rec, int side, const char* sub);
+    void ahead(sim::Player& q) const;   // its own hands' steps still under way
+    i64 total() const { return w_->p[0].score + (w_->players > 1 ? w_->p[1].score : 0); }
 
     // hud.cpp
     struct Button { float x, y, w, h; int id; bool round; };
@@ -134,6 +162,23 @@ private:
     Button hots_[48];
     int hotN_ = 0;
     int focus_ = 0;
+
+    // Two players.
+    net::Link link_;
+    bool two_ = false;             // a record is being played together
+    int me_ = 0;
+    StartWord start_;
+    bool startDue_ = false, pauseAsk_ = false, keypad_ = false;
+    double resumeAt_ = 0, speedAt_ = 0;
+    float stall_ = 0, speedNow_ = 1;
+    bool braked_ = false, flipAhead_ = false;
+    net::StepHash hash_[16], hisHash_[16];
+    int toldCrate_ = -1;
+    i64 botFlip_ = 0;
+    int repairs_ = 0, stalls_ = 0, checks_ = 0;
+    double noteAt_ = 0, lagAt_ = 0;
+    char code_[8] = "";
+    net::State was_ = net::State::Off;
 
     // Words.
     char say_[64] = "", sub_[96] = "";

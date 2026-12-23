@@ -46,6 +46,7 @@ extern const CutDef kCut[kCuts];
 enum class Phase : u8 { LeadIn, Part1, Pick1, Part2, Pick2, BossIn, Boss, RunOut, Over };
 enum class Mode : u8 { Set, Single, After, Listen };
 
+constexpr float kMixWindow = 0.095f;  // seconds round the beat that count as in the mix
 struct RecordDef {
     const char* boss;
     float bossHp;

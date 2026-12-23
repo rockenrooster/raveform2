@@ -20,6 +20,7 @@ public:
     void reset();
     // Events since the last frame, as they come.
     void event(const sim::Event& e, const sim::World& w, DrawList& d, const SidePal* pal);
+    void turn(V2 centre, int to);   // a flip rolls out from here
     void update(float dt);
     void draw(const sim::World& w, DrawList& d, FrameU& f, const SideState& s, const MusicState& m, float ahead, float time, int me);
 
@@ -28,6 +29,7 @@ public:
     V4 shock[3];               // world x, z, radius (m), strength: turned into screen waves by the camera
     float splitIn = 0;         // the drop's border sliding in
     int me = 0;
+    bool told = false;       // the next flip of mine has been shown already
     float quality = 1;         // fewer sparks on small machines
 
 private:

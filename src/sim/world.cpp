@@ -650,19 +650,9 @@ void World::weapons(int i, bool on16, i64 n16) {
     }
 }
 
-void World::stepPlayer(int i, const In& in) {
-    Player& q = p[i];
-    if (!q.here || q.down) return;
-    const float db = dBeat;
-    q.safe = maxv(0.0f, q.safe - kDt);
-    q.flipWait = maxv(0.0f, q.flipWait - db);
-    q.fresh = maxv(0.0f, q.fresh - db);
-    q.charge = maxv(0.0f, q.charge - db);
-    q.muted = maxv(0.0f, q.muted - kDt);
-    q.sinceKill += kDt;
-    if (q.sinceKill > 5 && !dropping && !building && q.hype < 1) q.hype = maxv(0.0f, q.hype - 0.012f * kDt);
-    // Moving: quick to answer, a little glide.
-    V2 want = in.move;
+// Moving: quick to answer, a little glide.
+void World::glide(Player& q, V2 move) const {
+    V2 want = move;
     if (len2(want) > 1) want = norm(want);
     const float top = 11.6f * (1 + 0.12f * float(q.lv(Cut::Slipmat))) * (dropping ? 1.12f : 1.0f);
     const float k = len2(want) > 0.0004f ? 17.0f : 8.5f;
@@ -676,6 +666,20 @@ void World::stepPlayer(int i, const In& in) {
         if (out > 0) q.vel -= n * out;
     }
     if (l < kSpindle + 0.45f) q.pos = norm(q.pos, {0, 1}) * (kSpindle + 0.45f);
+}
+
+void World::stepPlayer(int i, const In& in) {
+    Player& q = p[i];
+    if (!q.here || q.down) return;
+    const float db = dBeat;
+    q.safe = maxv(0.0f, q.safe - kDt);
+    q.flipWait = maxv(0.0f, q.flipWait - db);
+    q.fresh = maxv(0.0f, q.fresh - db);
+    q.charge = maxv(0.0f, q.charge - db);
+    q.muted = maxv(0.0f, q.muted - kDt);
+    q.sinceKill += kDt;
+    if (q.sinceKill > 5 && !dropping && !building && q.hype < 1) q.hype = maxv(0.0f, q.hype - 0.012f * kDt);
+    glide(q, in.move);
     q.aimed = len2(in.aim) > 0.04f;
     if (q.aimed) q.aimAt = norm(in.aim, q.aimAt);
     q.ang = q.firing ? angleOf(q.aimAt) : (len2(q.vel) > 1 ? angleOf(q.vel) : q.ang);
@@ -685,7 +689,7 @@ void World::stepPlayer(int i, const In& in) {
     if (in.flip) {
         if (q.flipWait <= 0 && !building) {
             const float ph = float(beat - std::floor(beat)), off = minv(ph, 1 - ph) / dBeat * kDt;
-            doFlip(i, off < 0.095f);
+            doFlip(i, in.mix < 0 ? off < kMixWindow : in.mix > 0);
         } else {
             emit(Ev::FlipDeny, q.pos, {}, 0, 0, i);
         }

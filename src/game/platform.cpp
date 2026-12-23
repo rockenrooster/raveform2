@@ -47,7 +47,7 @@ void dataPath(const char* name, char* out, size_t n) {
 
 namespace {
 jclass g_class = nullptr;
-jmethodID g_haptic = nullptr, g_rate = nullptr, g_ask = nullptr, g_cutout = nullptr;
+jmethodID g_haptic = nullptr, g_rate = nullptr, g_ask = nullptr, g_cutout = nullptr, g_wifi = nullptr;
 JNIEnv* env() { return static_cast<JNIEnv*>(SDL_GetAndroidJNIEnv()); }
 void clear(JNIEnv* e) {
     if (e->ExceptionCheck()) e->ExceptionClear();
@@ -77,12 +77,16 @@ void init(SDL_Window*) {
     g_rate = e->GetStaticMethodID(g_class, "refreshRate", "()F");
     g_ask = e->GetStaticMethodID(g_class, "requestRefreshRate", "(F)V");
     g_cutout = e->GetStaticMethodID(g_class, "cutout", "()[I");
+    g_wifi = e->GetStaticMethodID(g_class, "wifi", "(Z)V");
     clear(e);
     e->DeleteLocalRef(c);
     e->DeleteLocalRef(a);
 }
 void haptic(int kind) {
     if (JNIEnv* e = env(); e && g_haptic) e->CallStaticVoidMethod(g_class, g_haptic, jint(kind)), clear(e);
+}
+void wifi(bool on) {
+    if (JNIEnv* e = env(); e && g_wifi) e->CallStaticVoidMethod(g_class, g_wifi, jboolean(on)), clear(e);
 }
 void cutout(float out[4]) {
     out[0] = out[1] = out[2] = out[3] = 0;
@@ -152,6 +156,7 @@ float refreshRate(SDL_Window* w) {
     return m && m->refresh_rate > 1 ? m->refresh_rate : 60;
 }
 void requestRefreshRate(float) {}
+void wifi(bool) {}
 void cutout(float out[4]) { out[0] = out[1] = out[2] = out[3] = 0; }
 int pinToFastCores() { return 0; }
 void outputPath(const char* name, char* out, size_t n) { std::snprintf(out, n, "%s", name); }

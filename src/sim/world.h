@@ -9,6 +9,8 @@ struct In {                  // what one player does this step
     V2 move;                 // length up to 1
     V2 aim;                  // length up to 1; 0: the ship aims for itself
     bool flip = false, drop = false;  // pressed this step
+    bool pause = false;      // two players: the record stops after this step (the world itself does not care)
+    i8 mix = -1;             // a flip on the beat? 0 no, 1 yes, as the hand saw it; -1: judged by this step
     i8 pick = -1;            // a cut chosen
 };
 
@@ -255,6 +257,7 @@ struct World {
     float hpScale() const;
     V2 inside(V2 q, float r = 25.0f) const;
 
+    void glide(Player& q, V2 move) const;       // a step of moving (also used to draw a ship ahead of its world)
     void stepPlayer(int i, const In& in);
     void stepTwo();                            // what two players have between them
     void doFlip(int i, bool onBeat);

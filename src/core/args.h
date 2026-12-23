@@ -18,6 +18,8 @@ struct Args {
     float at = 0;                 // beats played before the first frame shown
     char phase[16] = "";          // play on, unseen, to: part1 pick1 part2 pick2 bossin boss drop runout
     char screen[16] = "";         // open on: title crate settings pause result over
+    char net[40] = "";            // two players: host | join:a.b.c.d
+    int netLag = 0;               // tests: this side looks at the network only every so many milliseconds, unevenly
     bool flow = false;            // the bot goes through every screen of a whole set, then the game closes
     char cuts[200] = "";          // a build to start with: "harmony:3,splash:2" or "random:8"
 };
