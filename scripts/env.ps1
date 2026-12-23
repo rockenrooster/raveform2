@@ -194,7 +194,7 @@ function Enter-RvDeviceLock {
             $owner = "$(Get-Content $lock -Raw)".Trim()
             if ($age -lt 30 -and $owner -notmatch "^$([regex]::Escape($Name))\b") {
                 if ((Get-Date) -gt $deadline) { throw "[lock] $Serial is busy: '$owner' ($([int]$age) min old)" }
-                Start-Sleep -Seconds 2
+                Start-Sleep -Milliseconds 400
                 continue
             }
         }

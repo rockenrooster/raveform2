@@ -22,6 +22,7 @@ music, sounds, icon. The engines are this project's own: LACQUER (Vulkan 1.1 ren
 | Sound into files (the PC stays silent) | `raveform2_headless.exe song n A\|B\|drop level seconds out.wav`, `demo n out.wav`, `medley out.wav`, `shots out.wav`; `python -I -B tools\hear.py x.wav --png x.png` |
 | After a change to a song or a voice: every part to its role's loudness, then rebuild | `scripts\levels.ps1` (one song's parts: `raveform2_headless.exe parts n`) |
 | Do the songs still please? Against the first game's ten approved tracks; are the scores right | `scripts\ears.ps1 [-Songs 2,4]`; `raveform2_headless.exe check` |
+| Every effect by itself: loud, bright, rough | `raveform2_headless.exe shots each build/ears/shots; python -I -B tools\shots.py build/ears/shots src/audio/shots.h` |
 | Play against the song (guns, hits, needle notes) | `scripts\mix.ps1 -Records 1,5 [-Phase drop]`: effects belong 5 dB or more under the song |
 | Models and typefaces after a change in `src\forge` | `build\dev\raveform2_forge.exe assets models\|font` (a third argument names the only models sculpted finely: for drafts) |
 | The app icon | `python -I -B tools\make_icon.py --install` |
@@ -31,6 +32,7 @@ music, sounds, icon. The engines are this project's own: LACQUER (Vulkan 1.1 ren
 | Real touches on it | `scripts\hands.ps1 -Install -Clear -Start -Hold -Do 'wait 6; shot a; tap 1200 926; swipe 500 800 700 640 1500; key BACK; home; front; log'`; the last call without `-Hold` |
 | A test build beside the released app (another signature cannot replace it) | `$env:RV_APP_ID_SUFFIX = '.dev'` before building and before the phone scripts |
 | Publish: push to main (notes, `scripts\`, `tools\` alone make no build: see the workflow's `paths`) | `. scripts\env.ps1; Invoke-RvGit push origin main`: Actions signs it and releases `build-<commits>` in about two minutes; players get it through the title's UPDATE button |
+| Test the updater: the working copy as an older, properly signed build, then tap UPDATE | `scripts\build-android.ps1 -Config release -Number 28`, install `build\apk\raveform2-release.apk` |
 | See the UPDATE button without a newer release | `--newest 99` (desktop or a debuggable build) |
 | Android's own dialogs over the game (installer, permission), while `hands.ps1 -Hold` holds the lock | `scripts\phone-ui.ps1 [-Tap 'Update'] [-Shot x]` |
 | The readme's pictures | `scripts\pictures.ps1`, look at `captures\rm_sheet.jpg`, then `-Install` |

@@ -6,6 +6,7 @@ import android.media.AudioAttributes;
 import android.net.wifi.WifiManager;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.SystemClock;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
 import android.util.Log;
@@ -208,8 +209,9 @@ public class RaveformActivity extends SDLActivity {
     static native boolean nativeWaitSurfaceReleased(int ms);
 
     // ---- The updater ----------------------------------------------------------------------------------------------------------
-    // A release reads the newest release's tag (build-<n>) on GitHub once a launch; the title shows UPDATE while n is higher than its
-    // own number. Nothing is sent but the request; no answer means no button.
+    // A release reads the newest release's tag (build-<n>) on GitHub when it starts, and when the player comes back to it after a while;
+    // the title shows UPDATE while n is higher than its own number. Nothing is sent but the request. Without an answer it asks again,
+    // five times in three minutes: a phone that has just left a tunnel has no network yet.
     private static final String REPO = "rockenrooster/raveform2", ASSET = "raveform2.apk";
 
     static native void nativeUpdateFound(int build);
@@ -217,43 +219,88 @@ public class RaveformActivity extends SDLActivity {
     /** 0..1 while the new release is downloaded, -1 when it is not. */
     static native void nativeUpdateProgress(float share);
 
+    private static boolean sLooks, sLooking;  // this build looks for newer ones; it is doing so now
+    private static long sAnswered;            // when GitHub last answered (0: never)
+
+    private static synchronized boolean mayLook() {
+        sLooks = true;
+        if (sLooking || (sAnswered != 0 && SystemClock.elapsedRealtime() - sAnswered < 20 * 60 * 1000)) {
+            return false;
+        }
+        return sLooking = true;
+    }
+
+    private static synchronized void looked(boolean answered) {
+        sLooking = false;
+        if (answered) {
+            sAnswered = SystemClock.elapsedRealtime();
+        }
+    }
+
     static void checkForUpdate() {
+        if (!mayLook()) {
+            return;
+        }
         new Thread(() -> {
-            int build = 0;
-            java.net.HttpURLConnection c = null;
+            int build = -1;
             try {
-                c = (java.net.HttpURLConnection) new java.net.URL("https://api.github.com/repos/" + REPO + "/releases/latest").openConnection();
-                c.setConnectTimeout(8000);
-                c.setReadTimeout(8000);
-                c.setRequestProperty("Accept", "application/vnd.github+json");
-                c.setRequestProperty("User-Agent", "raveform2-updater");
-                if (c.getResponseCode() == 200) {
-                    java.io.ByteArrayOutputStream body = new java.io.ByteArrayOutputStream();
-                    try (java.io.InputStream in = c.getInputStream()) {
-                        byte[] b = new byte[8192];
-                        for (int n; (n = in.read(b)) > 0 && body.size() < (1 << 20); ) {
-                            body.write(b, 0, n);
-                        }
-                    }
-                    String tag = new org.json.JSONObject(body.toString("UTF-8")).optString("tag_name", "");
-                    if (tag.startsWith("build-")) {
-                        build = Integer.parseInt(tag.substring(6));
+                for (int pause : new int[] {0, 4, 15, 40, 120}) {
+                    Thread.sleep(pause * 1000L);
+                    build = newestBuild();
+                    if (build >= 0) {
+                        Log.i(TAG, "update: the newest release is build " + build);
+                        nativeUpdateFound(build);
+                        break;
                     }
                 }
-            } catch (Exception e) {
-                Log.w(TAG, "update: the newest release could not be read: " + e);
-            } finally {
-                if (c != null) {
-                    c.disconnect();
-                }
-            }
-            Log.i(TAG, "update: the newest release is build " + build);
-            try {
-                nativeUpdateFound(build);
             } catch (Throwable t) {  // (it must never take the game down)
                 Log.w(TAG, "update: " + t);
+            } finally {
+                looked(build >= 0);
             }
         }, "raveform2-update").start();
+    }
+
+    /** The newest release's number, 0 if it has none, -1 without an answer. */
+    private static int newestBuild() {
+        java.net.HttpURLConnection c = null;
+        try {
+            c = (java.net.HttpURLConnection) new java.net.URL("https://api.github.com/repos/" + REPO + "/releases/latest").openConnection();
+            c.setConnectTimeout(8000);
+            c.setReadTimeout(8000);
+            c.setRequestProperty("Accept", "application/vnd.github+json");
+            c.setRequestProperty("User-Agent", "raveform2-updater");
+            if (c.getResponseCode() != 200) {
+                Log.w(TAG, "update: GitHub says " + c.getResponseCode());
+                return -1;
+            }
+            java.io.ByteArrayOutputStream body = new java.io.ByteArrayOutputStream();
+            try (java.io.InputStream in = c.getInputStream()) {
+                byte[] b = new byte[8192];
+                for (int n; (n = in.read(b)) > 0 && body.size() < (1 << 20); ) {
+                    body.write(b, 0, n);
+                }
+            }
+            String tag = new org.json.JSONObject(body.toString("UTF-8")).optString("tag_name", "");
+            return tag.startsWith("build-") ? Integer.parseInt(tag.substring(6)) : 0;
+        } catch (Exception e) {
+            Log.w(TAG, "update: no answer yet: " + e);
+            return -1;
+        } finally {
+            if (c != null) {
+                c.disconnect();
+            }
+        }
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (ApkUpdater.allowedNow(this)) {
+            startUpdate();
+        } else if (sLooks) {
+            checkForUpdate();
+        }
     }
 
     /** The title's UPDATE button: download it, check it, open Android's own installer. */

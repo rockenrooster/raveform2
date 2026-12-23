@@ -14,8 +14,19 @@ Android's installer.
   running line of chord notes, held chords; no acid, growl or hoover; new basses, plucks and leads. Now: -12.2 to -13.3 LUFS in full
   play, about -10 in the drops, melody and chords where the approved tracks have them, roughness 0.023 to 0.040 (theirs 0.028 to 0.048),
   tunes 78 to 100 % on notes of their chords. In real play guns, hits and needle notes sit 5 to 6 dB under the song.
+- The effects too, measured one by one (`tools\shots.py`): the laser's zap was the roughest sound of the game (0.26, now 0.10), the
+  flip's whoosh and scratch and the spark were mostly above 6 kHz, the chimes stood on one note whatever the song's key. Softened, and
+  everything with a note follows the song's key; what breaks in a row climbs the song's scale. Every side of every song has the approved
+  tracks' share between 2.5 and 6 kHz (`kPresence` in `levels.inc`).
 - **"The main ship needs to not look like a traditional airplane."** It is a crystal now, cut like a record needle's diamond, floating in a
   ring that is open in front; the ring is its cells.
+
+## The updater, tested (2026-12-23)
+
+On the emulator (Android 15), with the published APKs: build-27 found build-29, asked once for Android's permission, downloaded,
+checked, installed, "App installed" - Open - BUILD 29 in the settings, no button any more. Found there: one failed request at the start
+(no network yet, an answer cut short) meant no button until the next start. It asks again now, five times in three minutes, and when the
+player comes back to the game after a while; and it goes on by itself once the permission is given.
 
 ## Done
 

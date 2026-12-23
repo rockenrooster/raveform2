@@ -49,14 +49,23 @@ public final class ApkUpdater {
 
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static volatile boolean busy;
+    private static boolean asked;  // the settings are open for the permission
     private static volatile Listener listener;
     private static volatile Context appContext;
+
+    /** True once, when the player comes back from the settings having allowed what the update was waiting for: go on with it. */
+    public static boolean allowedNow(Activity activity) {
+        if (!asked) return false;
+        asked = false;
+        return activity.getPackageManager().canRequestPackageInstalls();
+    }
 
     /** repo "owner/name"; asset "game.apk" (its checksum is "game.apk.sha256" in the same release). */
     public static void downloadAndInstall(Activity activity, String repo, String asset, Listener l) {
         listener = l;
         appContext = activity.getApplicationContext();
-        if (!activity.getPackageManager().canRequestPackageInstalls()) {   // once: allow, come back, tap again
+        if (!activity.getPackageManager().canRequestPackageInstalls()) {   // once: allow, come back (allowedNow goes on from there)
+            asked = true;
             activity.startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
                     Uri.parse("package:" + activity.getPackageName())));
             return;

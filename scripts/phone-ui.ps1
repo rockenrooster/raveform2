@@ -5,8 +5,10 @@ param([string]$Serial = 'moto', [string]$Tap = '', [string]$Shot = '')
 . "$PSScriptRoot\env.ps1"
 $s = Resolve-RvSerial $Serial
 $lock = Join-Path $RV_LOCKS "$(Get-RvDeviceId $s).lock"
-if (-not (Test-Path $lock) -or (Get-Content $lock -Raw) -notmatch '^raveform2\b') { throw "the phone's lock is not ours" }
-Set-Content -Path $lock -Value "raveform2 $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')"
+if ($s -notmatch '^emulator-5570$') {  # (our own emulator needs no lock)
+    if (-not (Test-Path $lock) -or (Get-Content $lock -Raw) -notmatch '^raveform2\b') { throw "the phone's lock is not ours" }
+    Set-Content -Path $lock -Value "raveform2 $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')"
+}
 $ours = "^($([regex]::Escape($RV_APP_ID))|com\.(google\.)?android\.packageinstaller|com\.android\.settings|com\.android\.permissioncontroller)$"
 $x = (& $RV_ADB -s $s exec-out 'uiautomator dump /data/local/tmp/rf2_ui.xml > /dev/null 2>&1; cat /data/local/tmp/rf2_ui.xml; rm -f /data/local/tmp/rf2_ui.xml') -join ''
 $nodes = @()
@@ -23,5 +25,5 @@ if ($Tap) {
 if ($Shot) {
     $png = Join-Path $RV_ROOT "captures\$Shot.png"
     cmd /c "`"$RV_ADB`" -s `"$s`" exec-out screencap -p > `"$png`""
-    ffmpeg -hide_banner -loglevel error -y -i $png -vf 'scale=1300:-2:flags=lanczos' -q:v 3 ($png -replace '\.png$', '.jpg'); Remove-Item $png
+    ffmpeg -hide_banner -loglevel error -y -i $png -vf 'scale=1200:1200:force_original_aspect_ratio=decrease:flags=lanczos' -q:v 3 ($png -replace '\.png$', '.jpg'); Remove-Item $png
 }
