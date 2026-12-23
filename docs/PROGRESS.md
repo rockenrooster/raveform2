@@ -93,9 +93,9 @@ player comes back to the game after a while; and it goes on by itself once the p
 ## Open
 
 - The owner's ears and thumbs.
-- On the Moto since build-25: the new songs, effects and ship are not measured yet (another project had the phone all morning on
-  2026-12-23). On the PC the dearest song costs what the dearest cost before (11.3 against 11.6 million cycles for the worst 20 ms), and the
-  ship is eight small instances. To do in one turn: `scripts\hands.ps1 -Hold`, the updater from a `-Number 28` build, `scripts\phone-bench.ps1`.
+- Build 32 on real phones: the owner tests it by hand on other phones (2026-12-23), so no phone tests from here unless asked. The Moto
+  has build 32 installed (not started there). On the PC the dearest new song costs what the dearest cost before (11.3 against 11.6
+  million cycles for the worst 20 ms), and the ship is eight small instances.
 - Fast phones (HIGH and ULTRA, 120 Hz) are estimated from the Moto's numbers, not measured: the OnePlus 12R only when the owner says so.
 - B2B between two real phones (tried: phone and PC, emulator and PC, two PCs).
 - GitHub Pages, Netlify, a store: not asked for.
