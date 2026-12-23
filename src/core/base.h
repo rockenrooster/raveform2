@@ -17,12 +17,14 @@ using i64 = std::int64_t;
 
 template <typename T, size_t N>
 constexpr int countOf(const T (&)[N]) { return int(N); }
+// Always inline, like the maths in core/math.h: libraries built with other rules of arithmetic must not lend each other a copy.
+#define RV_INLINE [[gnu::always_inline]] inline
 template <typename T>
-constexpr T clampv(T v, T lo, T hi) { return v < lo ? lo : (v > hi ? hi : v); }
+RV_INLINE constexpr T clampv(T v, T lo, T hi) { return v < lo ? lo : (v > hi ? hi : v); }
 template <typename T>
-constexpr T minv(T a, T b) { return a < b ? a : b; }
+RV_INLINE constexpr T minv(T a, T b) { return a < b ? a : b; }
 template <typename T>
-constexpr T maxv(T a, T b) { return a > b ? a : b; }
+RV_INLINE constexpr T maxv(T a, T b) { return a > b ? a : b; }
 
 enum class Log { Info, Warn, Error };
 void logf(Log level, const char* fmt, ...) __attribute__((format(printf, 2, 3)));

@@ -173,19 +173,30 @@ int main(int argc, char** argv) {
     if (argc < 2) return 2;
     const char* op = argv[1];
     if (!std::strcmp(op, "sim")) return simulate(argc, argv);
-    if (!std::strcmp(op, "same")) {  // the same inputs, the same run
+    if (!std::strcmp(op, "same")) {  // the same inputs, the same run: twice here; and between machines, when they print the same
         static sim::World a, b;
-        for (int r = 0; r < 10; ++r) {
-            a.begin(setupFor(r, 5, 1), nullptr, 1, 0), b.begin(setupFor(r, 5, 1), nullptr, 1, 0);
-            sim::Bot x, y;
-            for (int n = 0; n < 120 * 150; ++n) {
+        const int only = argc > 2 ? std::atoi(argv[2]) : 0;  // one record: every second's number
+        for (int k = 0; k < 20; ++k) {
+            const int r = k / 2, n = k % 2 + 1;
+            if (only && r + 1 != only) continue;
+            sim::Setup st = setupFor(r, 5, 1);
+            st.players = n;
+            a.begin(st, nullptr, n, 0), b.begin(st, nullptr, n, 0);
+            sim::Bot x[2], y[2];
+            u64 h = 0;
+            int t = 0;
+            for (; t < 120 * 60 * 9 && !a.over; ++t) {
                 sim::In i[2], j[2];
-                i[0] = x.play(a, 0), j[0] = y.play(b, 0);
+                for (int q = 0; q < n; ++q) i[q] = x[q].play(a, q), j[q] = y[q].play(b, q), a.p[q].cells = maxv(a.p[q].cells, 2), b.p[q].cells = maxv(b.p[q].cells, 2);
                 a.evs = b.evs = 0;
                 a.step(i), b.step(j);
-                if ((n % 1200) == 0 && a.hash() != b.hash()) return std::printf("record %d differs at step %d\n", r + 1, n), 1;
+                if (t % 120) continue;
+                const u64 now = a.hash();
+                if (now != b.hash()) return std::printf("record %d differs at step %d\n", r + 1, t), 1;
+                h = (h ^ now) * 1099511628211ull;
+                if (only) std::printf("%d %d %016llx\n", n, t, (unsigned long long)now);
             }
-            std::printf("record %2d: %016llx\n", r + 1, (unsigned long long)a.hash());
+            std::printf("record %2d, %d playing, %3d s: %016llx\n", r + 1, n, t / 120, (unsigned long long)h);
         }
         return 0;
     }

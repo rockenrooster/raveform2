@@ -218,6 +218,8 @@ void Link::pump(double now) {
                 }
                 peer_ = e.peer;
                 enet_peer_timeout(peer_, 8, 2500, 6000);
+                // ENet throws unreliable packets away when the trip gets longer, for up to half a minute. Ours are the hands: never.
+                enet_peer_throttle_configure(peer_, 5000, ENET_PEER_PACKET_THROTTLE_SCALE, 0);
                 state_ = State::Together;
                 samples_ = 0, hisKnown_ = false, nextPing_ = 0, ahead_ = 12;
                 RV_LOG("net: together (%s)", host_ ? "host" : "guest");

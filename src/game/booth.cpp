@@ -119,7 +119,7 @@ void Game::boothWord(const net::Word& w) {
         }
         case wWant: {  // the guest's world went another way: here is mine
             if (!two_ || !link_.isHost()) return;
-            RV_WARN("net: sending the world again, step %lld", (long long)w_->tick);
+            RV_WARN("net: sending the world again, step %lld, %zu bytes", (long long)w_->tick, kState);
             link_.say(wState, static_cast<const void*>(w_), u32(kState));
             return;
         }
@@ -220,6 +220,7 @@ void Game::stepTogether(float dt, DrawList& d) {
         }
         const sim::In in[2] = {link_.get(s, 0), link_.get(s, 1)};
         w_->step(in);
+        if (args_.netWrong > 0 && !link_.isHost() && w_->tick % args_.netWrong == 0) w_->p[0].pos.x += 0.01f;
         link_.at(w_->tick);
         events(d);
         if (w_->tick % 240 == 0) {
