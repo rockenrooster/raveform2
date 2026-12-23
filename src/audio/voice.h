@@ -43,7 +43,7 @@ struct Patch {
 
 struct Voice {
     const Patch* p = nullptr;
-    bool on = false, held = false;
+    bool on = false, held = false, going = false;          // going: let go of early, gone in a few hundredths of a second
     u8 part = 0;
     int age = 0;
     float note = 60, from = 60, vel = 1, len = 0;          // len: control blocks until note-off
@@ -71,6 +71,7 @@ struct Voice {
 
     void start(const Patch& patch, float midi, float velocity, float pan, float lengthSec, float fromMidi, Line* str);
     void stop() { held = false, amp.off(), fil.off(); }
+    void hush() { going = true, amp.r = Env::rate(0.012f), stop(); }
     // Adds one control block. `beat` for LFOs that follow the song; `cutMul` the player's hand on the filter.
     void run(float* l, float* r, double beat, float cutMul, float bend);
     bool dead() const { return !on; }

@@ -186,16 +186,33 @@ bool Engine::partOn(const Part& p, int lv) const {
 
 void Engine::tell(Role r, int side, int pitch, float vel, float len, double beat) { cues_.push({beat, r, u8(side), u8(clampv(pitch, 0, 127)), vel, len}); }
 
+Voice* Engine::least(int& used) {
+    Voice* it = nullptr;
+    float worst = -1;
+    used = 0;
+    for (Voice& v : v_) {
+        if (!v.on || v.going) continue;
+        ++used;
+        const float w = float(v.age) * (v.held ? 0.4f : 2.0f) / (0.05f + v.gNow * 8);  // old, let go of already, faint
+        if (w > worst) worst = w, it = &v;
+    }
+    return it;
+}
+
 void Engine::voice(int track, const Patch& p, float midi, float vel, float pan, float seconds) {
     Voice* best = nullptr;
-    float worst = -1;
-    for (Voice& v : v_) {
+    for (Voice& v : v_)
         if (!v.on) {
             best = &v;
             break;
         }
-        const float w = float(v.age) * (v.held ? 0.4f : 2.0f) / (0.05f + v.gNow * 8);
-        if (w > worst) worst = w, best = &v;
+    int used = 0;
+    Voice* gone = least(used);
+    if (used >= seats() && gone) gone->hush();  // it makes room without a click
+    if (!best) {
+        for (Voice& v : v_)
+            if (v.going && (!best || v.gNow < best->gNow)) best = &v;
+        if (!best) best = &v_[0];
     }
     Line* str = nullptr;
     if (p.kind == Kind::String) str = &strings_[nextString_ = (nextString_ + 1) & 15];
@@ -343,15 +360,20 @@ void Engine::sixteenth(i64 n) {
             if (!gunOn || (lv_ == 4 ? !p.drop : p.side != side_)) continue;
             const int m = int(st.size());
             if (!m) continue;
-            // Every shot is the next note of its line, on the step the ship fires on; the one on the beat is the loud one.
-            for (i64 k2 = i64(std::ceil(b * shots - 1e-6)); double(k2) < (b + 0.25) * shots - 1e-6; ++k2) {
+            // Every shot is the next note of its line, on the step the ship fires on; the one on the beat is the loud one. Up to eight a beat:
+            // beyond that (twelve, sixteen shots) every other one sounds, as nobody hears notes that close, and they are dear.
+            const int notes = shots > 8 ? shots / 2 : shots;
+            for (i64 k2 = i64(std::ceil(b * notes - 1e-6)); double(k2) < (b + 0.25) * notes - 1e-6; ++k2) {
                 const int next = gunStep_++ % m;
-                // More voices are a wider sound, not a louder one; and at a run of notes each is softer.
-                const int more = gunVoices_.load(std::memory_order_relaxed), deep = gunDeep_.load(std::memory_order_relaxed);
-                const float loud = (k2 % shots == 0 ? 1.25f : (shots > 8 ? 0.45f : (shots > 4 ? 0.60f : 0.80f))) / std::sqrt(1 + 0.30f * float(more) + (deep ? 0.25f + 0.12f * float(deep) : 0.0f));
-                const double when = double(k2) / shots + (shots == 4 ? double(sw) : 0.0);
-                for (int h = 0; h <= more && dues_ < 256; ++h) due_[dues_++] = {when, i, next, u8(four), loud * (h ? 0.55f : 1.0f), i8(h == 3 ? 4 : h)};
-                if (deep && dues_ < 256) due_[dues_++] = {when, i, next, u8(four), loud * (0.45f + 0.15f * float(deep)), 0, -1};
+                // A run is one line. On its sixteenths the other voices join it and SUSTAIN holds it (in a drop, when both sides' guns play,
+                // only side A's have others). More voices are a wider sound, not a louder one; and in a run each note is softer.
+                const bool main = k2 % maxv(notes / 4, 1) == 0;
+                const int more = main && !(lv_ == 4 && p.side == 1) ? gunVoices_.load(std::memory_order_relaxed) : 0, deep = main ? gunDeep_.load(std::memory_order_relaxed) : 0;
+                const float loud = (k2 % notes == 0 ? 1.25f : (notes > 4 ? 0.60f : 0.80f)) / std::sqrt(1 + 0.30f * float(more) + (deep ? 0.25f + 0.12f * float(deep) : 0.0f));
+                const float len = main ? 0.0f : 0.8f / float(notes);
+                const double when = double(k2) / notes + (notes == 4 ? double(sw) : 0.0);
+                for (int h = 0; h <= more && dues_ < 256; ++h) due_[dues_++] = {when, i, next, u8(four), loud * (h ? 0.55f : 1.0f), i8(h == 3 ? 4 : h), 0, len};
+                if (deep && dues_ < 256) due_[dues_++] = {when, i, next, u8(four), loud * (0.45f + 0.15f * float(deep)), 0, -1, len};
             }
             continue;
         }
@@ -468,6 +490,12 @@ void Engine::run(const Cmd& c) {
 
 // What the needle plays, what falls: one of each pitch at a time, and the more of them the softer each. (In a drop's crowd forty
 // notes at once stood 8 dB over the song.)
+void Engine::census(char* out, size_t n) const {
+    size_t at = size_t(std::snprintf(out, n, "%d voices (room for %d at the least), %.0f%% of them too faint to hear:", most_, lowest_, double(faint_) * 100));
+    for (int i = 0; i < 48; ++i)
+        if (mostBy_[i] > 1 && at + 40 < n) at += size_t(std::snprintf(out + at, n - at, " %s %d,", i == 47 ? "needle" : (i < int(parts_.size()) ? parts_[size_t(i)].p->name : "?"), int(mostBy_[i])));
+}
+
 void Engine::swarm(float midi, float vel, float pan) {
     const int k = clampv(int(midi), 0, 127);
     if (time_ - swarmAt_[k] < 0.11) return;
@@ -495,7 +523,7 @@ void Engine::block(St& out) {
                     const Track& t = parts_[size_t(d.track)];
                     Step st = (d.from >= 2 ? t.up[d.from - 2] : (d.from ? t.steps4 : t.steps))[size_t(d.step)];
                     st.vel *= d.vel, st.note = i8(st.note + d.up), st.oct = i8(st.oct + d.oct);
-                    playStep(d.track, st, d.beat, d.from == 1, 0);
+                    playStep(d.track, st, d.beat, d.from == 1, d.len);
                 }
             } else {
                 ++i;
@@ -505,6 +533,9 @@ void Engine::block(St& out) {
     for (Track& t : parts_) t.buf.clear();
     St loose;
     loose.clear();
+    if (int used = 0; live_.load(std::memory_order_relaxed) && seats() < kSeats)  // the room has shrunk: the least of them go
+        for (int k = 0; k < 3; ++k)
+            if (Voice* v = least(used); v && used > seats()) v->hush();
     // Voices into their parts.
     const float gunCut = gunCut_;
     for (Voice& v : v_) {
@@ -513,6 +544,16 @@ void Engine::block(St& out) {
         St& b = own ? parts_[v.part].buf : loose;
         v.run(b.l, b.r, beat_, own && parts_[v.part].p->role == Role::Gun ? gunCut : 1.0f, 0);
     }
+#if defined(RV_DEV)
+    int sounding = 0, faint = 0;
+    for (const Voice& v : v_) sounding += v.on, faint += v.on && v.gNow < 0.002f && v.age > 20;
+    if (sounding > most_) {
+        most_ = sounding, faint_ = float(faint) / float(maxv(sounding, 1));
+        for (u8& c : mostBy_) c = 0;
+        for (const Voice& v : v_)
+            if (v.on) ++mostBy_[v.part < parts_.size() ? minv(int(v.part), 46) : 47];
+    }
+#endif
     for (Hit& h : h_) {
         if (!h.s) continue;
         St& b = h.part >= 0 && h.part < int(parts_.size()) ? parts_[size_t(h.part)].buf : fx;
@@ -739,6 +780,9 @@ void Engine::mix(float* o, int frames) {
     const float ms = float(nowSeconds() - t0) * 1000, share = ms / (float(frames) / kSr * 1000);
     load_.store(load_.load() * 0.98f + share * 0.02f);
     worst_.store(maxv(worst_.load() * 0.9995f, share));
+    if (!live_.load(std::memory_order_relaxed)) return;
+    if (share > 0.75f) seats_ = maxv(seats() - 6, 44), easy_ = 0, lowest_ = minv(lowest_, seats());
+    else if (share < 0.55f && (easy_ += frames) > kSr) seats_ = minv(seats() + 3, kSeats), easy_ = 0;
 }
 
 }  // namespace rv::snd

@@ -89,6 +89,11 @@ public:
     void mix(float* stereo, int frames);    // the sound card's thread
 
     // For the tools: one part alone (-1 all), everything at one level.
+    // A loudspeaker waits for it: when a buffer takes too much of its time, fewer voices play until there is room again. (Not in renders:
+    // they are the same however long they take.)
+    void live(bool on) { live_ = on; }
+    int seats() const { return seats_.load(std::memory_order_relaxed); }
+    void census(char* out, size_t n) const;  // which parts had the most voices when the most played (development builds)
     int solo = -1;
     int mashSide = -1;
     bool raw = false;                       // no hall, no glue, no ceiling: to measure a part
@@ -111,7 +116,7 @@ private:
         Chorus cho;
         bool used = false;
     };
-    struct Due { double beat; int track, step; u8 from; float vel = 1; i8 up = 0, oct = 0; };  // from: 0 the pattern, 1 the drop's, 2 and 3 a riff's
+    struct Due { double beat; int track, step; u8 from; float vel = 1; i8 up = 0, oct = 0; float len = 0; };  // from: 0 the pattern, 1 the drop's, 2 and 3 a riff's; len: beats it is held, 0 as written
 
     static constexpr int kBuilders = 4;
     void block(St& out);
@@ -150,7 +155,15 @@ private:
     float clear_[2] = {};        // presence of side A and B, decibels
     Shelf clearLo_[2], clearHi_[2];
     std::vector<Track> parts_;
+    static constexpr int kSeats = 84;    // voices at once; the other places are for those that are being let go of
     Voice v_[96];
+    std::atomic<int> seats_{kSeats};
+    std::atomic<bool> live_{false};
+    int easy_ = 0, lowest_ = kSeats;
+    Voice* least(int& used);           // the one to miss least, and how many play
+    int most_ = 0;
+    u8 mostBy_[48] = {};   // (47: the needle's notes)
+    float faint_ = 0;      // the share of them nobody could hear
     Line strings_[16];
     int nextString_ = 0;
     Hit h_[96];

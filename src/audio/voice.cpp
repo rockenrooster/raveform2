@@ -60,7 +60,7 @@ const float kVowW[5] = {80, 95, 125, 150, 200};
 
 void Voice::start(const Patch& patch, float midi, float velocity, float pan, float lengthSec, float fromMidi, Line* str) {
     p = &patch;
-    on = held = true;
+    on = held = true, going = false;
     age = 0;
     note = midi, from = patch.glide > 0 && fromMidi > 0 ? fromMidi : midi;
     vel = velocity;

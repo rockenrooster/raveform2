@@ -5,7 +5,7 @@ is a signed release `build-<commits>` (first: build-25). The release key is in `
 owner should keep one more elsewhere. The title's UPDATE button downloads a newer release, checks its sum and signer and hands it to
 Android's installer.
 
-## The owner's second verdict (2026-12-23) and the answer (builds 36 to 42)
+## The owner's second verdict (2026-12-23) and the answer (builds 36 to 44)
 
 "Auto fire fires at the same speed as using the thumbstick unlike raveform 1. Flip is in the wrong spot. Bullets and everything else don't
 seem to go with the beat. Did you analyze Raveform 1 well enough to understand what was unique about it?" No: only its music had been
@@ -24,10 +24,15 @@ studied. Its GAME_DESIGN.md holds the owner's play tests; what follows comes fro
   hits a record; the steady one 0 to 1. Cuts: 8 to 10 in the first record, 3 to 5 in the last, about 51 by then. 1 to 3 drops a record,
   headliners 25 to 67 seconds. Before that was tuned the end of a set was no danger at all: test whole sets, not only single records.
 - With the whole band at two dots all ten songs measure like the first game's (roughness 0.019 to 0.034); effects 6 to 7 dB under the song.
-- On the Moto (GitHub's build 40): 59.9 frames a second, none late, no dropouts, with notes, rings and the label's band. A power cut then
-  took its wireless debugging away: build 42, the published one (same renderer, shaders and sound, other numbers in the rules), was played on
-  the emulator only, by touch through a choice. (On an overloaded PC the whole emulated Android stops answering and closes the game: that
-  is no crash of ours. Read `dumpsys activity exit-info` before hunting one.)
+- **On the Moto, by touch, the APK players download (build 42):** title, both flips, thumb, notes, signs, a cut taken by a tap and the next one
+  right after it, a record of AFTERHOURS with a full crate: clean, 59.9 frames a second, none late, no dropouts, 37 ms to the ear, 49 to
+  53 to the glass. The simulation's bits are the same on its ARM as on the PC (20 of 20 runs).
+- The heaviest scenes there (drops of records 7 and 10, THE CHOIR, seven mashups at once): GPU 13.5 to 15.2 ms, no late frame of 719. The
+  sound took up to 114 % of a buffer at its peaks, though nothing dropped out: with everything aboard all 96 voices played all the time. Now
+  (build 44) the ship's instrument plays at most eight notes a beat, however fast it fires; its other voices join on the sixteenths; and the engine
+  lets go of the least audible voices when a buffer takes more than three quarters of its time (`Engine::live`, never in renders). Same
+  scenes: 33 to 37 % on average (from 40 to 52), peaks up to 68 %.
+- An overloaded PC stops the whole emulated Android, which then closes the game: no crash of ours. Read `dumpsys activity exit-info` first.
 
 ## The owner's first verdict (2026-12-23) and the answer (build-27)
 
@@ -130,8 +135,6 @@ player comes back to the game after a while; and it goes on by itself once the p
 ## Open
 
 - The owner's ears and thumbs.
-- Build 42 on a real phone; the simulation's bits on ARM against x86 after the new rules (`scripts\same-phone.ps1`; matters for B2B between a
-  phone and a PC, not between phones).
 - The owner tests by hand on other phones (2026-12-23): no phone tests from here unless asked or to check a reported fault.
 - Fast phones (HIGH and ULTRA, 120 Hz) are estimated from the Moto's numbers, not measured: the OnePlus 12R only when the owner says so.
 - B2B between two real phones (tried: phone and PC, emulator and PC, two PCs).

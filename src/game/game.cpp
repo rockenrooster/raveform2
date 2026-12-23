@@ -187,6 +187,11 @@ void Game::tooSlow() {
 
 void Game::report() {
     RV_LOG("RVBENCH {\"sound_load\":%.3f,\"sound_worst\":%.3f,\"delay_ms\":%.1f}", double(audio_.load()), double(audio_.worstMs()), double(latency_) * 1000);
+#if defined(RV_DEV)
+    char who[600];
+    audio_.census(who, sizeof who);
+    RV_LOG("RVBENCH {\"sound\":\"%s\"}", who);
+#endif
 }
 
 int Game::wantTier() {

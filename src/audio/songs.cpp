@@ -57,7 +57,9 @@ struct Writer {
     void band() {
         auto add = [&](int id, Part& p) { p.riff = id, p.lo = 1, p.hi = 4, p.side = kRiff[id].side; };
         add(RiffHats, drum("riff hats", Role::Hat, AB, 1, 4, Shaker, kRiff[RiffHats].pat[0], 3, {0, 0.05f, 0, 0, 0, 0.45f}));
-        add(RiffStab, play("riff stab", Role::Chord, A, 1, 4, Read::Stab, silk(1500), 1, kRiff[RiffStab].pat[0], 0, {0.30f, 0, 0.35f, 0.15f, 0.3f}));
+        Patch stab = silk(1500);
+        stab.uni = 4;  // (the drop's own chords have seven saws a note; these stand behind them)
+        add(RiffStab, play("riff stab", Role::Chord, A, 1, 4, Read::Stab, stab, 1, kRiff[RiffStab].pat[0], 0, {0.30f, 0, 0.35f, 0.15f, 0.3f}));
         add(RiffRun, play("riff run", Role::Arp, B, 1, 4, Read::ChordTone, harp(1.0f, 0.5f), 1, kRiff[RiffRun].pat[0], 0, {0.30f, 0, 0.25f, 0.1f, 0, -0.35f}));
         add(RiffTom, drum("riff tom", Role::Perc, B, 1, 4, TomL, kRiff[RiffTom].pat[0], 12, {0.30f, 0.15f, 0, 0, 0, 0}));
         add(RiffPump, drum("riff pump", Role::Perc, AB, 1, 4, TomM, kRiff[RiffPump].pat[0], 7, {0.05f, 0.15f, 0, 0, 0, 0.12f}));

@@ -23,7 +23,7 @@ public:
     void frame(float dt, Picture& p) override;
     void mix(float* stereo, int frames) override { audio_.mix(stereo, frames); }
     void background(bool away) override;
-    void latency(float s) override { latency_ = s, soundOn_ = true; }
+    void latency(float s) override { latency_ = s, soundOn_ = true, audio_.live(true); }
     void display(float s) override { display_ = s; }
     float soundLoad() const override { return audio_.load(); }
     bool done() const override { return quit_; }

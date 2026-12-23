@@ -97,6 +97,19 @@ static sim::Setup setupFor(int record, u64 seed, int level) {
 }
 
 // Bots play records: how far they come, what hurts them, how long the headliners stand.
+
+#if defined(_WIN32)
+extern "C" __declspec(dllimport) int __stdcall QueryThreadCycleTime(void*, unsigned long long*);
+extern "C" __declspec(dllimport) void* __stdcall GetCurrentThread();
+static double threadCycles() {
+    unsigned long long c = 0;
+    QueryThreadCycleTime(GetCurrentThread(), &c);
+    return double(c);
+}
+#else
+static double threadCycles() { return threadCpuSeconds() * 2e9; }
+#endif
+
 static int simulate(int argc, char** argv) {
     int from = 1, to = 10, first = 0, seeds = 6, skill = 1, level = 1, two = 1;
     bool carry = false, trace = false, causes = false;
@@ -212,7 +225,7 @@ int main(int argc, char** argv) {
     if (argc >= 3 && !std::strcmp(argv[argc - 2], "band")) {  // with the player's own band at this level, all of it
         const int l = std::atoi(argv[argc - 1]);
         for (int k = 0; k < kRiffs; ++k) e.band(k, l);
-        e.gunSound(l, l, l, l), e.gun(true), argc -= 2;
+        e.gunSound(l, l, l, l), e.gun(true), e.gunSteps(l >= 4 ? 16 : 4 * l), argc -= 2;
     }
     if (!std::strcmp(op, "levels") || !std::strcmp(op, "parts"))
         for (int k = 0; k < kRiffs; ++k) e.band(k, 3);
@@ -242,6 +255,33 @@ int main(int argc, char** argv) {
         std::printf("%s: %.1f LUFS (90%%), %.1f (median), rendered %.1fx faster than it plays, worst buffer %.0f%%\n", song(n).title, double(loudness(x)), double(loudness(x, 0.5f)),
                     std::atof(argv[5]) / (nowSeconds() - t1), double(e.worstMs()) * 100);
         return wav(argv[6], x) ? 0 : 1;
+    }
+    if (!std::strcmp(op, "cost") && argc >= 5) {  // cost n A|B|drop level [band l]: what every part takes, alone, and the dearest 20 ms of all together
+        const int n = std::atoi(argv[2]), lv = std::strcmp(argv[3], "drop") ? std::atoi(argv[4]) : 4;
+        auto take = [&](int solo, double& peak) {
+            e.solo = solo;
+            e.play(n, 0, lv, argv[3][0] == 'B');
+            static float x[2 * 960];
+            for (int i = 0; i < 25; ++i) e.mix(x, 960);  // half a second to settle
+            double sum = 0;
+            peak = 0;
+            for (int i = 0; i < 400; ++i) {
+                const double c0 = threadCycles();
+                e.mix(x, 960);
+                const double c = threadCycles() - c0;
+                sum += c, peak = maxv(peak, c);
+            }
+            return sum / 400;
+        };
+        double peak = 0, p0 = 0;
+        const double rest = take(9999, p0), all = take(-1, peak);
+        std::printf("%s: all together %.2f Mcycles in 20 ms, at most %.2f; with nothing playing %.2f\n", song(n).title, all * 1e-6, peak * 1e-6, rest * 1e-6);
+        for (int i = 0; i < int(song(n).parts.size()); ++i) {
+            double p1 = 0;
+            const double c = take(i, p1) - rest;
+            if (c > 0.02e6) std::printf("  %-14s %6.2f\n", song(n).parts[size_t(i)].name, c * 1e-6);
+        }
+        return 0;
     }
     if (!std::strcmp(op, "demo") && argc >= 4) {
         const int n = std::atoi(argv[2]);

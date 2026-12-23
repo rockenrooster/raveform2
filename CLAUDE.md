@@ -19,6 +19,7 @@ music, sounds, icon. The engines are this project's own: LACQUER (Vulkan 1.1 ren
 | Balance in half a minute: both bots on all ten records; `-Set`: whole sets that carry their own cuts (what players do) | `scripts\balance.ps1 [-Seeds 16] [-Level 1] [-Skills -1,0] [-Set]` |
 | The APK as GitHub builds it, on the phone, before players get it (branch `next`, nothing published) | commit, `scripts\try-release.ps1 -Install`, play it with `hands.ps1`, then `Invoke-RvGit push origin HEAD:main` |
 | A song with the player's whole band at a level; the sound for any size of request | `raveform2_headless.exe song n A 2 9 out.wav band 2`; `raveform2_headless.exe asks` |
+| What the sound costs: every part alone, the dearest 20 ms of all together (Mcycles on this PC) | `raveform2_headless.exe cost 9 drop 4 band 4`; in play on a phone: `phone-bench.ps1` prints load, peaks and who held the voices |
 | B2B on this PC: two copies with bots over the loopback network; `-Extra '--net-lag 45'` makes it uneven | `scripts\two.ps1 [-Seconds 60]`; what both see: `scripts\two-shot.ps1` |
 | A whole set through every screen, automatically | `build\dev\raveform2.exe --offscreen --silent --fixed --fresh --bot steady --flow` |
 | Determinism | `build\dev\raveform2_headless.exe same`; the same bits on a phone's ARM: `scripts\same-phone.ps1` (after an APK build) |
@@ -87,6 +88,6 @@ C++20, no exceptions, no RTTI, warnings are errors. `src/sim` is deterministic (
 trigonometry, no allocation, `World` is one flat struct copied whole for REWIND), also between ARM and x86: everything but the
 sound and the forge is built with `-ffp-contract=off`, and shared inline maths is `RV_INLINE`. `World::evs` is reset by the caller before each
 step; the caller performs the rewind on `Ev::RewindUse`. What is poured into the liquid every frame goes through
-`DrawList::pour*` (scaled by frame time); what happens once is added whole. The sound thread never allocates or locks. Text on
+`DrawList::pour*` (scaled by frame time); what happens once is added whole. The sound thread never allocates or locks; when it runs short of time it lets go of the least audible voices (`Engine::live`). Text on
 screen: capitals, digits and common punctuation only. A weapon that acts by itself does it on its instrument's steps: one table,
 `src/core/band.cpp`, for the rules, the sound and the label. Marks on the record (`kFloor*` sprites) ride its waves in `sprite.vert`.
