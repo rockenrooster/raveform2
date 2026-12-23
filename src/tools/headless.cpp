@@ -98,11 +98,12 @@ static sim::Setup setupFor(int record, u64 seed, int level) {
 
 // Bots play records: how far they come, what hurts them, how long the headliners stand.
 static int simulate(int argc, char** argv) {
-    int from = 1, to = 10, seeds = 6, skill = 1, level = 1, two = 1;
+    int from = 1, to = 10, first = 0, seeds = 6, skill = 1, level = 1, two = 1;
     bool carry = false, trace = false, causes = false;
     for (int i = 2; i < argc; ++i) {
         if (!std::strcmp(argv[i], "--record")) from = to = std::atoi(argv[++i]);
         else if (!std::strcmp(argv[i], "--seeds")) seeds = std::atoi(argv[++i]);
+        else if (!std::strcmp(argv[i], "--first")) first = std::atoi(argv[++i]);
         else if (!std::strcmp(argv[i], "--skill")) skill = std::atoi(argv[++i]);
         else if (!std::strcmp(argv[i], "--level")) level = std::atoi(argv[++i]);
         else if (!std::strcmp(argv[i], "--set")) carry = true;
@@ -127,9 +128,9 @@ static int simulate(int argc, char** argv) {
             if (!carry) w.pack(start, sim::cutsBy(r - 1), u64(sd * 100 + r));  // about what a run brings here
             sim::Player pair[2] = {start, two > 1 ? start : sim::Player{}};
             const int hits0 = start.hits, kills0 = start.kills, drops0 = start.drops, flips0 = start.flips;
-            w.begin(setupFor(r - 1, u64(sd) + 1, level), pair, two, 0);
+            w.begin(setupFor(r - 1, u64(sd + first) + 1, level), pair, two, 0);
             sim::Bot bot, mate;
-            bot.skill = mate.skill = skill, bot.rng.reseed(u64(sd) * 7 + 5), mate.rng.reseed(u64(sd) * 13 + 11);
+            bot.skill = mate.skill = skill, bot.rng.reseed(u64(sd + first) * 7 + 5), mate.rng.reseed(u64(sd + first) * 13 + 11);
             i64 n = 0;
             double bossFrom = 0;
             sim::Phase last = sim::Phase::Over;

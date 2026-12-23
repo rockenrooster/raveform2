@@ -96,7 +96,7 @@ struct Trio {                // three cuts on the record round a player, whereve
 };
 constexpr float kOrbR = 1.75f, kOrbHold = 2.0f;
 // How many cuts a set carries when it comes to a record (0..9): measured with the bots.
-constexpr int cutsBy(int record) { return record <= 0 ? 0 : (record < 3 ? 1 + 7 * record : 8 + 4 * record); }
+constexpr int cutsBy(int record) { return record <= 0 ? 0 : (record < 3 ? 1 + 8 * record : 9 + record * 47 / 10); }
 
 struct Whirl { bool on = false; u8 side = 0; V2 pos; float t = 0; int lv = 1; int bursts = 1; };
 
@@ -134,7 +134,7 @@ struct Player {
     int steps = 2;           // shots a beat just now (the band plays the same ones)
     float xp = 0;            // notes gathered toward the next cut
     int level = 0, owed = 0; // cuts earned; those still to be offered
-    float need() const { return 34.0f + 7.0f * float(level); }
+    float need() const { return 34.0f + 7.0f * float(level) + 0.16f * float(level * level); }
     int mult() const { return 1 + int(hype * 9.0001f); }
 };
 

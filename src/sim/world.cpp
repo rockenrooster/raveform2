@@ -39,7 +39,7 @@ float World::thin() const {
 float World::hpScale() const {
     const float r = float(setup.record) + 1.6f * float(setup.stage);
     // They must keep up with a ship that gains a cut every twenty seconds: tougher from record to record, and in its second half.
-    return (1 + 0.50f * r + 0.05f * r * r) * (phase >= Phase::Part2 ? 1.35f : 1.0f) * (setup.level == 0 ? 0.8f : (setup.level == 2 ? 1.2f : 1.0f)) * (players > 1 ? 1.35f : 1.0f);
+    return (1 + 0.55f * r + 0.07f * r * r) * (phase >= Phase::Part2 ? 1.35f : 1.0f) * (setup.level == 0 ? 0.8f : (setup.level == 2 ? 1.2f : 1.0f)) * (players > 1 ? 1.35f : 1.0f);
 }
 V2 World::inside(V2 q, float r) const {
     const float l = len(q);
@@ -210,7 +210,7 @@ void World::kill(int i, int who) {
     ++q.kills;
     q.sinceKill = 0;
     q.score += i64(d.score) * q.mult() * (air ? 2 : 1) * (dropping ? 2 : 1) / ((x.flags & kRush) ? 4 : 1);
-    addHype(who, d.hype * (air ? 1.5f : 1.0f) / (1 + 0.20f * float(setup.record)));  // (the later, the more fall: a drop stays something to wait for)
+    addHype(who, d.hype * (air ? 1.5f : 1.0f) / (1 + 0.50f * float(setup.record)));  // (the later, the more fall: a drop stays something to wait for)
     emit(Ev::Kill, x.pos, x.vel, d.r, x.y, int(x.type), (air ? 1 : 0) | (x.height > 0.5f ? 2 : 0), x.side);
     if (setup.mode != Mode::Listen) spill(x.pos, (x.flags & kRush) ? 1 : 1 + int(d.cost));
     if (x.type == Foe::Wobble)

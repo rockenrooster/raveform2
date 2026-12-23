@@ -1,25 +1,27 @@
-# The game in seventy seconds with its own sound: eight scenes played by the bot, cut on the bar.
+# The game in seventy seconds with its own sound: eight scenes played by the bot, cut on the bar, three made at a time.
 #   scripts\trailer.ps1 [-NoBuild]   -> captures\raveform2-film.mp4 (1920x864), captures\raveform2-film-small.mp4 (1280x576, for sending)
 # The picture is a fast phone's: the light path at a high resolution.
 param([switch]$NoBuild)
 . "$PSScriptRoot\env.ps1"
 if (-not $NoBuild) { & "$PSScriptRoot\build.ps1" -Target raveform2 }
 $q = '--bot steady --tier 2 --lite --msaa 1'
-$scenes = @(  # name, seconds (whole bars), arguments
-    @('c0', 3.934, "--scene game --screen title --seed 3 $q"),
-    @('c1', 11.803, "--scene play --record 1 --phase part1 --at 16 --seed 3 $q"),
-    @('c2', 7.869, "--scene play --record 1 --phase boss --at 16 --seed 5 --cuts harmony:2,splash:1 $q"),
-    @('c3', 13.125, "--scene play --record 7 --phase part2 --at 0 --seed 5 --cuts harmony:2,splash:1,sequencer:1,hype $q"),
-    @('c4', 8.372, "--scene play --record 8 --phase boss --at 32 --seed 5 --cuts random:14 $q"),
-    @('c5', 6.857, "--scene play --record 6 --phase part2 --at 32 --seed 9 --cuts random:9 $q"),
-    @('c6', 10.746, "--scene play --record 9 --phase boss --at 32 --seed 5 --cuts random:16 $q"),
-    @('c7', 7.742, "--scene play --record 5 --phase bossdead --at 0 --seed 6 --cuts random:8 $q"))
+$bpm = @([regex]::Matches((Get-Content (Join-Path $RV_ROOT 'src\audio\songs.cpp') -Raw), 'Writer w\("[^"]+", (\d+)') | ForEach-Object { [double]$_.Groups[1].Value })
+$scenes = @(  # name, record, bars, arguments
+    @('c0', 1, 2, "--scene game --screen title --seed 3 $q"),
+    @('c1', 1, 7, "--scene play --record 1 --phase part1 --at 24 --seed 3 --cuts hi-hats:1 $q"),
+    @('c2', 1, 4, "--scene play --record 1 --phase boss --at 16 --seed 5 --cuts harmony:2,splash:1,sidechain:1 $q"),
+    @('c3', 7, 7, "--scene play --record 7 --phase part2 --at 0 --seed 5 --cuts orchestra,quills:2,hype $q"),
+    @('c4', 8, 6, "--scene play --record 8 --phase boss --at 32 --seed 5 --cuts laser_show,hi-hats:2,blot:2 $q"),
+    @('c5', 6, 4, "--scene play --record 6 --phase part2 --at 32 --seed 9 --cuts downpour,feedback:2,quills:1 $q"),
+    @('c6', 9, 6, "--scene play --record 9 --phase boss --at 32 --seed 5 --cuts planetarium,swarm,harmony:2 $q"),
+    @('c7', 5, 4, "--scene play --record 5 --phase bossdead --at 0 --seed 6 --cuts random:12 $q"))
 $dir = Join-Path $RV_ROOT 'captures'
+$len = @{}; foreach ($c in $scenes) { $len[$c[0]] = [math]::Round($c[2] * 4 * 60 / $bpm[$c[1] - 1], 3) }
+$scenes | ForEach-Object -ThrottleLimit 3 -Parallel { & "$using:PSScriptRoot\film.ps1" $_[0] -NoBuild -KeepSound -Seconds ($using:len)[$_[0]] -A $_[3] | Select-Object -Last 1 }
 $in = @(); $f = ''; $i = 0; $total = 0.0
 foreach ($c in $scenes) {
-    & "$PSScriptRoot\film.ps1" $c[0] -NoBuild -KeepSound -Seconds $c[1] -A $c[2] | Select-Object -Last 1
     $n = Join-Path $dir $c[0]
-    $d = [math]::Round([int]($c[1] * 60) / 60, 4); $total += $d
+    $d = [math]::Round([int]($len[$c[0]] * 60) / 60, 4); $total += $d
     $in += @('-i', "$n.mp4", '-f', 'f32le', '-ar', '48000', '-ac', '2', '-i', "$n.f32")
     $f += "[$(2 * $i)`:v]setpts=PTS-STARTPTS[v$i];[$(2 * $i + 1)`:a]atrim=0:$d,asetpts=PTS-STARTPTS,afade=t=in:d=0.012,afade=t=out:st=$([math]::Round($d - 0.02, 3)):d=0.02[a$i];"
     $i++
