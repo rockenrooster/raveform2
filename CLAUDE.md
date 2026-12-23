@@ -12,11 +12,11 @@ music, sounds, icon. The engines are this project's own: LACQUER (Vulkan 1.1 ren
 | Build the desktop game and tools (`dev` = RelWithDebInfo). Do not pipe it through `Select -Last`: errors get lost | `scripts\build.ps1 [-Target raveform2,raveform2_headless,raveform2_forge]` |
 | One picture (`captures\name.jpg`), or a strip | `scripts\shot.ps1 name -NoBuild -A '--scene play --record 3 --phase boss --at 12 --bot steady --seed 5' -Frames 60 [-Strip 9 -Step 14]` |
 | A film with its own sound (silent on the PC; also the way to measure the mix of real play: `tools\hear.py` on its sound) | `scripts\film.ps1 name -Seconds 12 -A '--scene play --record 7 --phase part2 --at 0 --cuts hype --bot steady --seed 5 [--music 0\|--effects 0]'` |
-| The trailer (70 seconds, eight scenes; five minutes to make) | `scripts\trailer.ps1` |
+| The trailer (75 seconds, eight scenes; about five minutes to make; one scene again: `-Only c6`) | `scripts\trailer.ps1` |
 | Every screen | `scripts\shots.ps1 [-Names title,crate,drop] [-Record 5]`; side by side: `sh tools/sheet.sh out.jpg columns width a.jpg b.jpg ...` |
 | Play it on the PC (a window, sound: only when the owner asks) | `build\dev\raveform2.exe` |
 | Balance: bots play every record | `build\dev\raveform2_headless.exe sim [--record n] [--seeds n] [--skill -1..2] [--level 0..2] [--set] [--why] [--trace]` |
-| Balance in half a minute: both bots on all ten records | `scripts\balance.ps1 [-Seeds 16] [-Level 1] [-Skills -1,0]` |
+| Balance in half a minute: both bots on all ten records; `-Set`: whole sets that carry their own cuts (what players do) | `scripts\balance.ps1 [-Seeds 16] [-Level 1] [-Skills -1,0] [-Set]` |
 | The APK as GitHub builds it, on the phone, before players get it (branch `next`, nothing published) | commit, `scripts\try-release.ps1 -Install`, play it with `hands.ps1`, then `Invoke-RvGit push origin HEAD:main` |
 | A song with the player's whole band at a level; the sound for any size of request | `raveform2_headless.exe song n A 2 9 out.wav band 2`; `raveform2_headless.exe asks` |
 | B2B on this PC: two copies with bots over the loopback network; `-Extra '--net-lag 45'` makes it uneven | `scripts\two.ps1 [-Seconds 60]`; what both see: `scripts\two-shot.ps1` |

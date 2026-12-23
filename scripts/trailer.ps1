@@ -1,7 +1,7 @@
 # The game in seventy seconds with its own sound: eight scenes played by the bot, cut on the bar, three made at a time.
 #   scripts\trailer.ps1 [-NoBuild]   -> captures\raveform2-film.mp4 (1920x864), captures\raveform2-film-small.mp4 (1280x576, for sending)
 # The picture is a fast phone's: the light path at a high resolution.
-param([switch]$NoBuild)
+param([switch]$NoBuild, [string[]]$Only = @())  # -Only c6: make just that scene again and take the others from the last run
 . "$PSScriptRoot\env.ps1"
 if (-not $NoBuild) { & "$PSScriptRoot\build.ps1" -Target raveform2 }
 $q = '--bot steady --tier 2 --lite --msaa 1'
@@ -13,11 +13,11 @@ $scenes = @(  # name, record, bars, arguments
     @('c3', 7, 7, "--scene play --record 7 --phase part2 --at 0 --seed 5 --cuts orchestra,quills:2,hype $q"),
     @('c4', 8, 6, "--scene play --record 8 --phase boss --at 32 --seed 5 --cuts laser_show,hi-hats:2,blot:2 $q"),
     @('c5', 6, 4, "--scene play --record 6 --phase part2 --at 32 --seed 9 --cuts downpour,feedback:2,quills:1 $q"),
-    @('c6', 9, 6, "--scene play --record 9 --phase boss --at 32 --seed 5 --cuts planetarium,swarm,harmony:2 $q"),
+    @('c6', 9, 6, "--scene play --record 9 --phase boss --at 8 --seed 5 --cuts planetarium,swarm,harmony:2 $q"),
     @('c7', 5, 4, "--scene play --record 5 --phase bossdead --at 0 --seed 6 --cuts random:12 $q"))
 $dir = Join-Path $RV_ROOT 'captures'
 $len = @{}; foreach ($c in $scenes) { $len[$c[0]] = [math]::Round($c[2] * 4 * 60 / $bpm[$c[1] - 1], 3) }
-$scenes | ForEach-Object -ThrottleLimit 3 -Parallel { & "$using:PSScriptRoot\film.ps1" $_[0] -NoBuild -KeepSound -Seconds ($using:len)[$_[0]] -A $_[3] | Select-Object -Last 1 }
+$scenes | Where-Object { -not $Only.Count -or $_[0] -in $Only } | ForEach-Object -ThrottleLimit 3 -Parallel { & "$using:PSScriptRoot\film.ps1" $_[0] -NoBuild -KeepSound -Seconds ($using:len)[$_[0]] -A $_[3] | Select-Object -Last 1 }
 $in = @(); $f = ''; $i = 0; $total = 0.0
 foreach ($c in $scenes) {
     $n = Join-Path $dir $c[0]
@@ -30,10 +30,10 @@ $f += (0..($i - 1) | ForEach-Object { "[v$_][a$_]" }) -join ''
 $f += "concat=n=$i`:v=1:a=1[v][a];[v]fade=t=in:d=0.3,fade=t=out:st=$($total - 1.0):d=1.0[vo];[a]volume=-1dB,afade=t=out:st=$($total - 1.2):d=1.2[ao]"
 $master = Join-Path $dir 'film_master.mkv'
 ffmpeg -hide_banner -loglevel error -y @in -filter_complex $f -map '[vo]' -map '[ao]' -c:v libx264 -preset fast -crf 12 -pix_fmt yuv420p -c:a pcm_f32le $master
-foreach ($v in @(@('raveform2-film', '1920:864', '9000k'), @('raveform2-film-small', '1280:576', '3050k'))) {
-    $log = Join-Path $dir "pass_$($v[0])"; $to = Join-Path $dir "$($v[0]).mp4"
-    ffmpeg -hide_banner -loglevel error -y -i $master -an -vf "scale=$($v[1]):flags=lanczos" -c:v libx264 -preset slow -b:v $v[2] -pass 1 -passlogfile $log -pix_fmt yuv420p -f null NUL
-    ffmpeg -hide_banner -loglevel error -y -i $master -vf "scale=$($v[1]):flags=lanczos" -c:v libx264 -preset slow -b:v $v[2] -maxrate 14000k -bufsize 20000k -pass 2 -passlogfile $log -pix_fmt yuv420p -c:a aac -b:a 192k -movflags +faststart $to
-    "$to  $([math]::Round((Get-Item $to).Length / 1MB, 1)) MB"
-}
-Remove-Item (Join-Path $dir 'pass_*'), $master, (Join-Path $dir 'c?.mp4'), (Join-Path $dir 'c?.f32') -ErrorAction SilentlyContinue
+# The large one by the graphics card where it can (AMD), the small one (under 30 MB) by the processor.
+$large = Join-Path $dir 'raveform2-film.mp4'; $small = Join-Path $dir 'raveform2-film-small.mp4'
+ffmpeg -hide_banner -loglevel error -y -i $master -c:v h264_amf -usage transcoding -quality quality -rc vbr_peak -b:v 12000k -maxrate 20000k -bufsize 24000k -pix_fmt yuv420p -c:a aac -b:a 192k -movflags +faststart $large 2>$null
+if ($LASTEXITCODE) { ffmpeg -hide_banner -loglevel error -y -i $master -c:v libx264 -preset faster -threads 4 -crf 19 -maxrate 16000k -bufsize 24000k -pix_fmt yuv420p -c:a aac -b:a 192k -movflags +faststart $large }
+ffmpeg -hide_banner -loglevel error -y -i $master -vf 'scale=1280:576:flags=lanczos' -c:v libx264 -preset faster -threads 4 -b:v 2950k -maxrate 6000k -bufsize 9000k -pix_fmt yuv420p -c:a aac -b:a 160k -movflags +faststart $small
+$large, $small | ForEach-Object { "$_  $([math]::Round((Get-Item $_).Length / 1MB, 1)) MB" }
+Remove-Item $master -ErrorAction SilentlyContinue  # (the scenes stay for -Only: delete captures\c?.* when the film is right)

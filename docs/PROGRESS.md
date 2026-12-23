@@ -5,7 +5,7 @@ is a signed release `build-<commits>` (first: build-25). The release key is in `
 owner should keep one more elsewhere. The title's UPDATE button downloads a newer release, checks its sum and signer and hands it to
 Android's installer.
 
-## The owner's second verdict (2026-12-23) and the answer (builds 36 to 40)
+## The owner's second verdict (2026-12-23) and the answer (builds 36 to 42)
 
 "Auto fire fires at the same speed as using the thumbstick unlike raveform 1. Flip is in the wrong spot. Bullets and everything else don't
 seem to go with the beat. Did you analyze Raveform 1 well enough to understand what was unique about it?" No: only its music had been
@@ -20,10 +20,14 @@ studied. Its GAME_DESIGN.md holds the owner's play tests; what follows comes fro
   for the moment it reaches the glass (measured with VK_GOOGLE_display_timing: about 50 ms on the Moto, 37 to the ear).
 - **The music you build:** notes, levels, three rings in the field, nine cuts that are instruments, their patterns on the label.
 - **Mashups:** nine, named on the signs of their halves. No cut is a small percentage any more. The tempo climbs from 110.
-- **Balance** (`scripts\balance.ps1`, bots that never aim, CLUB): the clumsy one finishes every record, 3 to 6 hits each; 9 cuts in the first
-  record, 4 in the last; headliners 28 to 52 seconds.
+- **Balance** (bots that never aim, CLUB, whole sets with their own cuts: `scripts\balance.ps1 -Set`): the clumsy one finished all six, 1 to 12
+  hits a record; the steady one 0 to 1. Cuts: 8 to 10 in the first record, 3 to 5 in the last, about 51 by then. 1 to 3 drops a record,
+  headliners 25 to 67 seconds. Before that was tuned the end of a set was no danger at all: test whole sets, not only single records.
 - With the whole band at two dots all ten songs measure like the first game's (roughness 0.019 to 0.034); effects 6 to 7 dB under the song.
-- On the Moto: 59.9 frames a second, none late, no dropouts, with notes, rings and the label's band.
+- On the Moto (GitHub's build 40): 59.9 frames a second, none late, no dropouts, with notes, rings and the label's band. A power cut then
+  took its wireless debugging away: build 42, the published one (same renderer, shaders and sound, other numbers in the rules), was played on
+  the emulator only, by touch through a choice. (On an overloaded PC the whole emulated Android stops answering and closes the game: that
+  is no crash of ours. Read `dumpsys activity exit-info` before hunting one.)
 
 ## The owner's first verdict (2026-12-23) and the answer (build-27)
 
@@ -70,7 +74,7 @@ player comes back to the game after a while; and it goes on by itself once the p
 - **Simulation**: 21 enemies, 24 cuts, 10 headliners, the drop's flood, a side that ends, rewinds, three difficulties; two players
   (revive a partner by standing by them for four beats; both flip on one beat: BACK TO BACK).
 - **Game**: title, crate, play, choosing cuts, results with certifications, settings, pause; THE SET, AFTERHOURS, LISTEN, B2B; first
-  hints; a fair kit when starting at a later record (the player's own from their last set, else two cuts a record).
+  hints; a fair kit when starting at a later record (the player's own from their last set, else what a set would have brought).
 - **B2B**: lockstep over ENet on one Wi-Fi; booths found by broadcast or by their number; the guest's music follows the host's by at
   most half a percent of speed; worlds compared every two seconds and repaired from the host if they ever differ.
 - **Android**: loading screen while pipelines compile on four threads; quality chosen by GPU, lowered when frames come late, and
@@ -126,6 +130,8 @@ player comes back to the game after a while; and it goes on by itself once the p
 ## Open
 
 - The owner's ears and thumbs.
+- Build 42 on a real phone; the simulation's bits on ARM against x86 after the new rules (`scripts\same-phone.ps1`; matters for B2B between a
+  phone and a PC, not between phones).
 - The owner tests by hand on other phones (2026-12-23): no phone tests from here unless asked or to check a reported fault.
 - Fast phones (HIGH and ULTRA, 120 Hz) are estimated from the Moto's numbers, not measured: the OnePlus 12R only when the owner says so.
 - B2B between two real phones (tried: phone and PC, emulator and PC, two PCs).
