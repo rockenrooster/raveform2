@@ -49,7 +49,7 @@ plays, far above the first game, with rendering and sound engines of its own, wr
 - **The other side goes on without you.** Its enemies show as ghosts and drift at quarter speed. They cannot touch you.
 - **The Needle** turns clockwise on Side A and back on Side B. Fire happens where it passes, so danger sweeps round the
   record and the player dances with it. Attacks not fired by the needle are telegraphed at least one beat.
-- **Hits.** The ship has cells (5, up to 8). A hit costs one, clears the bullets close by, gives 2 s of safety and halves the
+- **Hits.** The ship has cells (5, up to 8): the segments of the ring round it. A hit costs one, clears the bullets close by, gives 2 s of safety and halves the
   hype. No cells: a Rewind if one is held, else the needle lifts and the run is over.
 - **Hype** is also the multiplier: x1 to x10. The DROP spends it.
 - **Cuts** (upgrades): a choice of three after each part of a record. Some change the A weapon, some the B weapon, some the
@@ -66,9 +66,9 @@ Lead-in (4 bars, the needle drops) → Part 1 (20 bars) → a cut → Part 2 (24
 | # | Record | BPM, key | Side A (dark) | Side B (bright) | Headliner |
 |---|---|---|---|---|---|
 | 1 | FIRST PRESS | 122, A min | midnight: violet, cyan; melodic techno | sunrise: peach, cream, cobalt; piano house | SCRATCH: two great hands that scratch the needle |
-| 2 | WARPED | 126, F min | molten: crimson, amber; acid techno | desert noon: sand, turquoise; desert house | SUBWOOFER: a beast of speaker cones |
+| 2 | WARPED | 126, F min | molten: crimson, amber; slow-burning melodic house | desert noon: sand, turquoise; desert house | SUBWOOFER: a beast of speaker cones |
 | 3 | DEEP CUT | 118, D dor | abyss: teal, green glow; dub techno | lagoon: aqua, coral; balearic steel | LEVIATHAN: a whale made of a wave |
-| 4 | LOCKED GROOVE | 132, E phr | factory: red, white strobes; hard groove | blueprint: white, cyan lines; glitch minimal | METRONOME: a colossal pendulum |
+| 4 | LOCKED GROOVE | 132, E min | factory: red, white strobes; rolling techno | blueprint: white, cyan lines; glitch minimal | METRONOME: a colossal pendulum |
 | 5 | WHITE LABEL | 124, G min | ballroom: magenta, gold; disco noir | daylight disco: pink, lemon; French house | MIRRORBALL: it rolls, and throws your shots back |
 | 6 | DUBPLATE | 140, C min | jungle night: green, ultraviolet; half-time bass | rainforest mist: lime, white; liquid | KING SOUND: a walking wall of speakers |
 | 7 | PICTURE DISC | 128, F maj | arcade: blue, hot pink; electro | candy: pastel; future pop | JACKPOT: an arcade machine that plays you |
@@ -107,11 +107,19 @@ solo game is finished first.
   water, a bright sky with a soft sun, a pale crowd. Colour lives in matter. Never pure white: the brightest world sits
   around 75% so a flip in a dark room does not hurt; REDUCE FLASHING softens the turn.
 - The boundary between them is liquid chrome.
+- **The ship** is no vehicle (the owner: it must not look like an airplane): a crystal cut like the diamond of a record needle, floating
+  in a ring that is open in front. The ring is its cells, one segment each; the front ones go first. It leans into the way it goes and
+  light runs round it on the beat. Neon edges and chrome on A, coloured glass in an ink frame on B.
 - Danger has one colour in each world and nothing else uses it: hot coral-red with a white heart on A, crimson with a dark
   rim on B.
 - Type: heavy extended capitals cut by thin horizontal slits, like grooves.
 
 ## 11. Sound
+
+**The tune comes first.** The owner approved the first game's ten tracks by ear and found this one's first songs harsh and short on
+melody. So every song states its tune from the first bars (a bell hums it, a voice takes it over in the groove), runs a line of chord
+notes under it, holds chords and pads, and keeps bass and drums behind. No acid lines, growls, hoovers or rubbing seconds. A change to a
+song is measured against those ten tracks (`scripts\ears.ps1`): balance, loudness, roughness.
 
 Everything is synthesised live by the game's own engine: unison oscillators, FM, struck-metal and string models, a formant
 voice, drums built in layers, a crowd made of hundreds of voices, a hall reverb, a DJ mixer with a crossfader and a bass swap,

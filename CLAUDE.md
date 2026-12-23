@@ -20,13 +20,18 @@ music, sounds, icon. The engines are this project's own: LACQUER (Vulkan 1.1 ren
 | A whole set through every screen, automatically | `build\dev\raveform2.exe --offscreen --silent --fixed --fresh --bot steady --flow` |
 | Determinism | `build\dev\raveform2_headless.exe same`; the same bits on a phone's ARM: `scripts\same-phone.ps1` (after an APK build) |
 | Sound into files (the PC stays silent) | `raveform2_headless.exe song n A\|B\|drop level seconds out.wav`, `demo n out.wav`, `medley out.wav`, `shots out.wav`; `python -I -B tools\hear.py x.wav --png x.png` |
-| Loudness trims after a change to a song or a voice | `raveform2_headless.exe levels src\audio\trims.inc`, then rebuild |
+| After a change to a song or a voice: every part to its role's loudness, then rebuild | `scripts\levels.ps1` (one song's parts: `raveform2_headless.exe parts n`) |
+| Do the songs still please? Against the first game's ten approved tracks; are the scores right | `scripts\ears.ps1 [-Songs 2,4]`; `raveform2_headless.exe check` |
+| Play against the song (guns, hits, needle notes) | `scripts\mix.ps1 -Records 1,5 [-Phase drop]`: effects belong 5 dB or more under the song |
 | Models and typefaces after a change in `src\forge` | `build\dev\raveform2_forge.exe assets models\|font` (a third argument names the only models sculpted finely: for drafts) |
 | The app icon | `python -I -B tools\make_icon.py --install` |
 | APK (never edit `src`, `shaders`, `assets` while it runs) | `scripts\build-android.ps1 [-Config dev\|release] [-Emulator]` -> `build\apk\` |
 | This project's emulator (off screen, silent) | `scripts\emulator.ps1` / `-Stop`; drive it: `scripts\emu.ps1 -Install -Start -A '...' -Do 'tap 1200 900; wait 2; shot a; log'` |
 | The shared phone | `scripts\phone.ps1 -Install -A '...' -Wait 25 -Shot x`; several measurements in one turn: `scripts\phone-bench.ps1 -Apk build\apk\raveform2-dev.apk -Runs 'name\|args',...` |
 | Real touches on it | `scripts\hands.ps1 -Install -Clear -Start -Hold -Do 'wait 6; shot a; tap 1200 926; swipe 500 800 700 640 1500; key BACK; home; front; log'`; the last call without `-Hold` |
+| A test build beside the released app (another signature cannot replace it) | `$env:RV_APP_ID_SUFFIX = '.dev'` before building and before the phone scripts |
+| Publish: push to main (`docs/**` and `*.md` alone make no build) | `. scripts\env.ps1; Invoke-RvGit push origin main`: Actions signs it and releases `build-<commits>` in about two minutes; players get it through the title's UPDATE button |
+| See the UPDATE button without a newer release | `--newest 99` (desktop or a debuggable build) |
 | B2B between it and this PC (same commit on both) | `scripts\two-phone.ps1 -Seconds 75 [-Apk build\apk\game.apk]` |
 
 Arguments (argv; on Android the `args` extra of debuggable builds): `--scene game|play|look|low|sheet`, `--record 1..10`, `--phase
@@ -44,7 +49,10 @@ wrong on purpose), `--net-freeze ms` (one that stands still once). For measuring
 - PC runs silent and off screen, at most 4 cores; no web build on the PC; own emulator only, shut down after use.
 - Phones are shared: `-s <serial>` always, the lock in `..\Raveform\captures\locks\`, never over another app, force-stop only
   `dev.raveform2.game`. The OnePlus 12R only when the owner says so.
-- Never write into a sibling game's folder. Publishing (GitHub, Pages, a release key) needs the owner's yes.
+- Never write into a sibling game's folder. GitHub releases have the owner's yes (2026-12-23: "Publish it"); Pages, Netlify or a store do
+  not. The release key is in `keys\` (ignored by git) and in `..\_backups\Raveform2\keys\`: never a new one, never print it. No personal
+  details, addresses or phone serials in what is pushed (serials: `scripts\devices.ps1`, ignored).
+- Music: melodic and pleasant like the first game's, never harsh. The ship: nothing that looks like an airplane.
 - You cannot hear or see motion: report measurements, not that something sounds good.
 
 ## The renderer on a phone (what it took on an Adreno 619)
