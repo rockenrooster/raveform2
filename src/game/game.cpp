@@ -595,7 +595,16 @@ void Game::event(const sim::Event& e) {
     const bool here = e.side >= 2 || e.side == mine().side || w_->dropping;
     const float vol = here ? 1.0f : 0.25f;
     auto sfx = [&](int id, float g, float semis = 0, double at = -1) {
-        if (!behind) audio_.shot(id, g * vol, pan, semis, at);
+        if (behind) return;
+        // The same effect several times on one moment is one sound (the first game's play test 3): the second is half as loud, more are not heard.
+        // (Kills climb a scale: each is its own note.)
+        Heard& h = heard_[id];
+        if (at < 0 && id != S::Pop) {
+            if (std::fabs(w_->beat - h.beat) > 0.09) h = {w_->beat, 0};
+            if (++h.n > 2) return;
+            if (h.n == 2) g *= 0.5f;
+        }
+        audio_.shot(id, g * vol, pan, semis, at);
     };
     auto buzz = [&](int k) {
         if (!behind && save_.haptics) platform::haptic(k);
@@ -653,7 +662,7 @@ void Game::event(const sim::Event& e) {
             killBeat_ = w_->beat;
             const int at = killRun_ % 18 < 10 ? killRun_ % 18 : 18 - killRun_ % 18;
             const float note = kStep[major][at % 5] + (at >= 5 ? 12.0f : 0.0f);
-            if (big) sfx(S::PopBig, 0.55f, -3);
+            if (big) sfx(S::PopBig, 0.36f, -3);
             sfx(S::Pop, (big ? 0.34f : 0.30f) / (1 + 0.45f * killHeat_), note);
             killHeat_ = minv(killHeat_ + 1, 8.0f);
             if (e.w > 0.3f) sfx(S::Glass, 0.20f, 0);
@@ -671,6 +680,10 @@ void Game::event(const sim::Event& e) {
             buzz(3);
             if (behind) break;
             if (e.w > 0.5f) sfx(S::Glass, 0.32f, 0);
+            // The cuts that act on a flip are heard in it: CROSSFADE sings up the chord, BACKSPIN spins, SAMPLER plays back what it caught.
+            for (int k = 0, n = mine().lv(sim::Cut::Crossfade); n && k < 2 + n; ++k) audio_.shot(S::Glass, 0.15f - 0.012f * float(k), pan * 0.5f, float(k == 3 ? 12 + S::song(rec_ + 1).scale[2] : (k == 4 ? 19 : (k == 2 ? 12 : 7 * k))), w_->beat + 0.125 * double(k));
+            for (int k = 0, n = mine().lv(sim::Cut::Sampler); n && k < 3 + n; ++k) audio_.shot(S::Toss, 0.13f, pan, float(-2 * k), w_->beat + 0.0625 * double(k));
+            if (const int n = mine().lv(sim::Cut::Backspin)) audio_.shot(S::Spinback, 0.10f + 0.05f * float(n), pan);
             save_.taught |= 1 << 2;
             hintT_ = minv(hintT_, 0.2f);
             break;
@@ -682,6 +695,8 @@ void Game::event(const sim::Event& e) {
             if (flipAhead_) flipAhead_ = false, eye_.turn(e.pos, mine().side), eye_.told = false, audio_.side(mine().side);  // too early after all
             break;
         case Ev::Land: ++landed_; break;
+        case Ev::BlastWarn: if (e.a == 1 && here) sfx(S::RevCym, 0.13f, 4); break;  // a wave is coming, on the next beat
+        case Ev::Ring: if (e.a == 0 && here) sfx(S::Whoosh, 0.26f, -4); break;
         case Ev::Toss: sfx(S::Toss, minv(0.14f + 0.03f * e.v, 0.4f)); break;
         case Ev::Hurt:
             sfx(S::Hurt, 0.95f);
@@ -712,11 +727,27 @@ void Game::event(const sim::Event& e) {
             buzz(4);
             break;
         case Ev::DropEnd: sfx(S::Boom, 0.75f), audio_.crowd(0.035f), buzz(2); break;
-        case Ev::Blast: sfx(e.w > 0.5f ? (e.v > 3 ? S::Boom : S::PopBig) : S::PopBig, minv(0.20f + 0.10f * e.v, 0.7f) * (e.w > 0.5f && (e.a == 2 || e.a == 3) ? 0.45f : 1.0f), 3 - e.v); break;  // (a splash and a blot have their instruments)
+        // A low thump is a drum as well, and the big drum is a cut's (the owner: "drum kicks should only come from powerups, otherwise quiet"): theirs
+        // are quiet, ours heavier, and what blows on the same beat is heard once.
+        case Ev::Blast: {
+            const bool own = e.w > 0.5f;
+            if (std::fabs(w_->beat - thump_[own]) < 0.06) break;
+            thump_[own] = w_->beat;
+            if (own) sfx(e.v > 3 ? S::Boom : S::PopBig, minv(0.20f + 0.10f * e.v, 0.7f) * (e.a == 2 || e.a == 3 ? 0.45f : (e.a == 1 ? 0.6f : 1.0f)), 3 - e.v);  // (a splash and a blot have their instruments)
+            else sfx(S::PopBig, minv(0.09f + 0.05f * e.v, 0.30f), 3 - e.v);
+            break;
+        }
         case Ev::Beam: sfx(S::Zap, 0.34f, -5); break;
         case Ev::Laser: sfx(S::Zap, 0.13f, 0); break;
-        case Ev::Zap: if (rng_.chance(0.5f)) sfx(S::Zap, 0.08f, 7); break;
-        case Ev::Slam: sfx(e.a >= 200 ? S::Boom : S::Thud, minv(0.16f + 0.14f * e.v, 0.75f), e.a >= 200 ? -2.0f : 0.0f); if (e.a >= 200 && e.v > 3) buzz(1); break;
+        case Ev::Zap: if (!e.a && rng_.chance(0.5f)) sfx(S::Zap, 0.08f, 7); break;  // (STEREO's echo is heard in the tune)
+        case Ev::Slam: {
+            const bool big = e.a >= 200;  // a headliner's
+            if (big && e.v > 3) buzz(1);
+            if (std::fabs(w_->beat - thump_[2 + big]) < 0.06) break;
+            thump_[2 + big] = w_->beat;
+            sfx(big ? S::Boom : S::Thud, (big ? 0.5f : 0.4f) * minv(0.16f + 0.14f * e.v, 0.75f), big ? -2.0f : 0.0f);
+            break;
+        }
         case Ev::Dash: if (e.v > 0.5f && here) sfx(S::Whoosh, 0.26f, 5); break;
         case Ev::Teleport: sfx(S::Zap, 0.13f, 12); break;
         case Ev::Loot: {  // softly, up the song's own scale
@@ -760,10 +791,18 @@ void Game::event(const sim::Event& e) {
         case Ev::BossIn: say(sim::kRecord[w_->setup.record].boss, "HEADLINER", 3.2f, true); break;
         case Ev::BossPhase: if (e.a > 0) sfx(S::Impact, 0.7f), sfx(S::CheerL, 0.35f), buzz(2); break;
         case Ev::BossPart: sfx(S::Boom, 0.7f, 2), sfx(S::Glass, 0.45f, -12); break;
-        case Ev::BossHurt: if (rng_.chance(e.b ? 0.28f : 0.10f)) sfx(e.b ? S::Spark : S::Rim, 0.16f, e.b ? rng_.f(0, 5) : -6.0f); break;
+        case Ev::BossHurt: {  // every hit is heard (the first game's play test 3): those within a thirty-second are one; armour answers with a dull knock
+            if (w_->beat - bossBeat_ < 0.12 && w_->beat >= bossBeat_) break;
+            bossBeat_ = w_->beat;
+            static const float kTick[2][4] = {{0, 7, 3, 10}, {0, 7, 4, 9}};
+            if (e.b) sfx(S::Spark, minv(0.07f + 0.016f * e.v, 0.14f), kTick[S::song(rec_ + 1).scale[2] == 4][int(w_->beat * 8) & 3]);
+            else sfx(S::Rim, 0.13f, -8);
+            break;
+        }
         case Ev::BossDead:
             sfx(S::Impact, 1.0f), sfx(S::Boom, 0.9f, -3);
             audio_.shot(S::Roar, 0.8f), buzz(4);
+            if (!behind && !two_) audio_.speed(0.30f, 0.07f), speed_ = 0.30f, slowFor_ = 0.75f;  // the last blow, in slow motion: the record itself slows (alone: two keep one clock)
             if (!behind) say(sim::kRecord[w_->setup.record].boss, "HEADLINER SILENCED", 3.0f, true);
             break;
         case Ev::Phase: if (!behind) levelFor(Phase(e.a)); break;
@@ -996,6 +1035,8 @@ void Game::frame(float dt, Picture& p) {
     boothPump(dt);
     hear(dt);
     killsNow_ = 0, killHeat_ = damp(killHeat_, 0, 3, dt);
+    if (slowFor_ > 0 && screen_ == Screen::Play && (slowFor_ -= dt) <= 0) audio_.speed(1, 0.5f), speed_ = 1;
+    if (screen_ != Screen::Play) slowFor_ = 0;
     if (landed_) audio_.shot(S::Rim, minv(0.05f + 0.008f * float(landed_), 0.11f), 0, 5), landed_ = 0;  // a group lands together, on the beat (a tick: no drum but the player's own)
     if (screen_ == Screen::Crate) {  // the record in the middle is the one that plays
         const int mid = clampv(int(std::floor(crate_ + 0.5f)), 0, 9);
@@ -1040,6 +1081,8 @@ void Game::frame(float dt, Picture& p) {
             }
             audio_.band(k, ours ? l : 0);
         }
+        audio_.stereo(ours ? me.lv(Cut::Stereo) : 0);
+        audio_.eaten(ours && w_->boss.on && !w_->boss.dead && !w_->dropping && w_->phase == Phase::Boss ? w_->boss.eaten : 0);  // (a drop brings all of it back)
         if (me.side == 0 || w_->dropping) audio_.gunSound(me.lv(Cut::Harmony), me.lv(Cut::Delay), me.lv(Cut::Sustain), w_->dropping ? me.lv(Cut::HeavyInk) : 0);
         else audio_.gunSound(me.lv(Cut::WideBrush), 0, 0, me.lv(Cut::HeavyInk));
     }

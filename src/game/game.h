@@ -207,6 +207,11 @@ private:
     V3 camAt_, camEye_;
     float camZoom_ = 1, camLow_ = 0;
     float fade_ = 1;               // from black
+    double bossBeat_ = -99;           // the last hit on a headliner that was heard
+    struct Heard { double beat = -99; int n = 0; };
+    Heard heard_[snd::kShots];          // each effect: the moment it last sounded, how many times on it
+    double thump_[4] = {-99, -99, -99, -99};  // the last low thump: their blast, ours, an enemy that lands, a headliner's step
+    float slowFor_ = 0;               // seconds of slow motion left
     double lootBeat_ = -99;           // notes gathered in a row climb the scale
     int lootRun_ = 0;
     float xpShown_ = 0;

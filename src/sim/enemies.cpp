@@ -219,7 +219,7 @@ void World::stepEnemies() {
                 x.vel = toward(x.vel, n * d.speed, 2);
                 if (passed(beat, dBeat, 4)) emit(Ev::Slam, x.pos, {}, 2.4f, 1, int(x.type), 0, x.side);
                 if (shoots) ringOf(x.pos, 18, 5.4f, sd, x.k * 6, 0);
-                if (live && !dropping && !building && passed(beat, dBeat, 8, 4)) wave(x.pos, 9.5f, 0.35f, x.side, angleOf(to) + (x.k - 0.5f) * 2.4f, 0.55f, 15);
+                if (live && !dropping && !building && passed(beat, dBeat, 8, 3)) wave(x.pos, 9.5f, 0.35f, x.side, angleOf(to) + (x.k - 0.5f) * 2.4f, 0.55f, 15);
                 break;
             case Foe::Glitch:
                 x.vel = toward(x.vel, {}, 8);

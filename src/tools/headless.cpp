@@ -113,11 +113,12 @@ static double threadCycles() { return threadCpuSeconds() * 2e9; }
 #endif
 
 static int simulate(int argc, char** argv) {
-    int from = 1, to = 10, first = 0, seeds = 6, skill = 1, level = 1, two = 1;
+    int from = 1, to = 10, first = 0, only = -1, onlyLv = 0, seeds = 6, skill = 1, level = 1, two = 1;
     bool carry = false, trace = false, causes = false;
     for (int i = 2; i < argc; ++i) {
         if (!std::strcmp(argv[i], "--record")) from = to = std::atoi(argv[++i]);
         else if (!std::strcmp(argv[i], "--seeds")) seeds = std::atoi(argv[++i]);
+        else if (!std::strcmp(argv[i], "--cut")) only = std::atoi(argv[++i]), onlyLv = std::atoi(argv[++i]);  // this cut at this level, nobody earns others (scripts/worth.ps1)
         else if (!std::strcmp(argv[i], "--first")) first = std::atoi(argv[++i]);
         else if (!std::strcmp(argv[i], "--skill")) skill = std::atoi(argv[++i]);
         else if (!std::strcmp(argv[i], "--level")) level = std::atoi(argv[++i]);
@@ -135,12 +136,21 @@ static int simulate(int argc, char** argv) {
         double mins = 0, cuts = 0, hits = 0, boss = 0, kills = 0, drops = 0, flips = 0, score = 0;
         int won = 0, runs = 0, most = 0, bosses = 0, mostB = 0;
         int why[2][int(sim::Why::Count)] = {};
-        double worst = 0;
+        double worst = 0, lost[3] = {}, spent[3] = {};  // what the headliner loses and in how many beats: by itself, while a drop builds, in the drop
         for (int sd = 0; sd < seeds; ++sd) {
             if (carry && gone[size_t(sd)]) continue;
             ++runs;
             sim::Player start = carry ? kept[size_t(sd)] : sim::Player{};
             if (!carry) w.pack(start, sim::cutsBy(r - 1), u64(sd * 100 + r));  // about what a run brings here
+            if (only >= 0) {
+                if (only < sim::kCuts) start.cut[only] = u8(onlyLv);
+                else {  // a mashup: its two halves are worn in either way
+                    const sim::MashDef& m = sim::kMash[only - sim::kCuts];
+                    start.cut[int(m.a)] = start.cut[int(m.b)] = 3;
+                    start.mash = u16(onlyLv ? start.mash | 1 << (only - sim::kCuts) : start.mash & ~(1 << (only - sim::kCuts)));
+                }
+                start.level = 60;  // (so far from the next one that the kit stays as it is)
+            }
             sim::Player pair[2] = {start, two > 1 ? start : sim::Player{}};
             const int hits0 = start.hits, kills0 = start.kills, drops0 = start.drops, flips0 = start.flips;
             w.begin(setupFor(r - 1, u64(sd + first) + 1, level), pair, two, 0);
@@ -155,8 +165,11 @@ static int simulate(int argc, char** argv) {
                 if (two > 1) in[1] = mate.play(w, 1);
                 w.evs = 0;
                 const double t0 = nowSeconds();
+                const int mood = w.dropping ? 2 : (w.building ? 1 : 0);
+                const float hpWas = w.boss.on ? w.boss.hp : 0;
                 w.step(in);
                 worst = maxv(worst, nowSeconds() - t0);
+                if (w.phase == sim::Phase::Boss && w.boss.on && !w.boss.dead) lost[mood] += double(hpWas - w.boss.hp), spent[mood] += double(w.dBeat);
                 ++n;
                 for (int i = 0; i < w.evs; ++i) {
                     if (w.ev[i].type == sim::Ev::RewindUse) w.p[0].cells = 3, w.p[0].safe = 3;
@@ -181,6 +194,7 @@ static int simulate(int argc, char** argv) {
         const double k = 1.0 / runs;
         std::printf("%-15s %4d %3d  %7.2f %5.1f %7.1f %6.0f %6.1f %6.1f %6.1f %10.0f  %3d + %3d b   %6.0f\n", song(r).title, runs, won, mins * k, hits * k, bosses ? boss / bosses : 0, kills * k, cuts * k, drops * k, flips * k, score * k, most, mostB,
                     worst * 1e6);
+        if (causes) std::printf("    the headliner loses a beat: %.1f, in a build %.1f, in a drop %.1f (it has %.0f)\n", lost[0] / maxv(spent[0], 1.0), lost[1] / maxv(spent[1], 1.0), lost[2] / maxv(spent[2], 1.0), double(w.boss.hpMax));
         if (causes)
             for (int b = 0; b < 2; ++b)
                 std::printf("    %-9s body %4.1f  bullet %4.1f  beam %4.1f  blast %4.1f  ring %4.1f  boss %4.1f  flood %4.1f\n", b ? "headliner" : "record", why[b][0] * k, why[b][1] * k, why[b][2] * k, why[b][3] * k, why[b][4] * k, why[b][5] * k, why[b][6] * k);

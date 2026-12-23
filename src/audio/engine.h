@@ -62,6 +62,9 @@ public:
     // In play the tune is the ship's: its shots play it, and the kick drum is only hinted at until a cut brings it. Without (menus, LISTEN) the band
     // plays everything by itself.
     void byShots(bool on) { byShots_ = on; }
+    // SILENCE holds layers of the song (a bit each: drums, bass, chords, pads and runs): what the player plays is left.
+    void eaten(int layers) { eaten_ = layers; }
+    void stereo(int level) { wide_ = level; }          // the tune twice, one to each side
     // What the cuts make of the ship's own instrument: more voices, a longer echo, longer notes, an octave below.
     void gunSound(int voices, int echo, int hold, int deep) { gunVoices_ = voices, gunEcho_ = echo, gunLong_ = hold, gunDeep_ = deep; }
     void gunSteps(int aBeat) { gunSteps_.store(aBeat, std::memory_order_relaxed); }  // shots a beat: 1, 2, 4, 6, 8, 12, 16
@@ -120,7 +123,7 @@ private:
         bool used = false;
     };
     // from: 0 the pattern, 1 the drop's, 2 and 3 a riff's; len: beats it is held, 0 as written; midi: this note, whatever the step says.
-    struct Due { double beat; int track, step; u8 from; float vel = 1; i8 oct = 0; float len = 0; u8 midi = 0; };
+    struct Due { double beat; int track, step; u8 from; float vel = 1; i8 oct = 0; float len = 0; u8 midi = 0; i8 pan = 0; };  // pan: added, in tenths
 
     static constexpr int kBuilders = 4;
     void block(St& out);
@@ -148,6 +151,8 @@ private:
     Queue<Cmd, 1024> cmds_;
     Queue<Cue, 1024> cues_;
     std::atomic<bool> gun_{false}, byShots_{false};
+    std::atomic<int> eaten_{0}, wide_{0};
+    float left_[4] = {1, 1, 1, 1};                       // how much of each layer is left
     std::atomic<int> gunSteps_{4};
     std::atomic<int> riff_[kRiffs] = {};                 // the levels of the player's band
     std::atomic<int> gunVoices_{0}, gunEcho_{0}, gunLong_{0}, gunDeep_{0};

@@ -76,6 +76,8 @@ struct Ring {                // a wave running outward, with a gap
     u8 side = 0, kind = 0;   // kind 0 hurts, 1 only shows
     V2 pos;
     float rad = 0, speed = 8, w = 0.5f, gap = 0, gapW = 0, max = 30;
+    float warn = 0;          // beats until it starts
+    i8 from = -1;            // the headliner's part it will start from
 };
 struct Pickup {
     bool on = false;
@@ -121,7 +123,8 @@ struct Player {
     u8 cut[kCuts] = {};
     float charge = 0;        // beats the needle's gift lasts
     float muted = 0;
-    float hatAng = 0;
+    float hatAng = 0, hatOut = 0;  // the cymbals of HI-HATS: where they are, how far they have leapt out on their note (0..1)
+    float hats() const { return 2.5f + 2.6f * hatOut; }
     int quillN = 0;
     float sinceKill = 0;
     float revive = 0;        // down: beats the partner has stood by (two players)
@@ -181,7 +184,8 @@ struct Boss {
     float dying = 0;               // beats since it broke
     float needleShift[2] = {0, 0}; // it may scratch the needle (radians)
     float needleRate = 1;
-    int layers = 4;                // Silence: what is left of the music
+    u8 eaten = 0;                  // SILENCE: which layers of the song it holds (a bit a shard): drums, bass, chords, pads and runs
+    int given = 0;                 // MIRRORBALL: shots that struck it
 };
 
 struct Pend { double at = -1; Foe f = Foe::Tick; u8 n = 0, side = 0; };
@@ -252,7 +256,6 @@ struct World {
     double dropFrom = 0, dropTo = 0;  // the drop's beats
     int dropBy = 0;
     bool over = false, won = false;
-    float slow = 1;                // the record's speed the game asks for
     int alive[2] = {0, 0};
     i64 runScore = 0;              // before this record
 
@@ -281,7 +284,7 @@ struct World {
     void ringOf(V2 at, int n, float speed, int side, float turn = 0, int kind = 0);
     Beam* line(V2 a, V2 b, float w, float warn, float live, int side, int owner = -1);
     void burst(V2 at, float r, float warn, int side);
-    Ring* wave(V2 at, float speed, float w, int side, float gap = 0, float gapW = 0, float max = 30);
+    Ring* wave(V2 at, float speed, float w, int side, float gap = 0, float gapW = 0, float max = 30, float warn = 1);  // told a beat ahead
     Shot* shoot(int who, int kind, V2 at, V2 vel, float dmg, float r, float life, int pierce);
     int nearest(V2 at, int side, float within, bool boss) const;  // an enemy; kMaxEnemies + part for the boss
     V2 where(int target) const;

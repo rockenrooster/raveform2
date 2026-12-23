@@ -25,7 +25,9 @@ music, sounds, icon. The engines are this project's own: LACQUER (Vulkan 1.1 ren
 | Determinism | `build\dev\raveform2_headless.exe same`; the same bits on a phone's ARM: `scripts\same-phone.ps1` (after an APK build) |
 | Sound into files (the PC stays silent) | `raveform2_headless.exe song n A\|B\|drop level seconds out.wav`, `demo n out.wav`, `medley out.wav`, `shots out.wav`; `python -I -B tools\hear.py x.wav --png x.png` |
 | After a change to a song or a voice: every part to its role's loudness, then rebuild | `scripts\levels.ps1` (one song's parts: `raveform2_headless.exe parts n`) |
-| Do the songs still please? Against the first game's ten approved tracks; are the scores right | `scripts\ears.ps1 [-Songs 2,4]`; `raveform2_headless.exe check` |
+| Do the songs still please, as in play (the shots are the tune, the kick is quiet)? Against the first game's ten approved tracks; are the scores right | `scripts\ears.ps1 [-Songs 2,4] [-Level 2] [-Shots 4] [-Band 2]`; `raveform2_headless.exe check` |
+| Is every note of every tune a shot, at every gear, and none without shots; how loud the shots stand under the band (`-Write` sets `tune.inc`, then rebuild) | `raveform2_headless.exe played [n]`; `scripts\shots-mix.ps1 [-Write]` |
+| What each cut and mashup is worth (no trap among them) | `scripts\worth.ps1 [-Records 3,6] [-Seeds 6]` |
 | Every effect by itself: loud, bright, rough | `raveform2_headless.exe shots each build/ears/shots; python -I -B tools\shots.py build/ears/shots src/audio/shots.h` |
 | Play against the song (guns, hits, needle notes) | `scripts\mix.ps1 -Records 1,5 [-Phase drop]`: effects belong 5 dB or more under the song |
 | Models and typefaces after a change in `src\forge` | `build\dev\raveform2_forge.exe assets models\|font` (a third argument names the only models sculpted finely: for drafts) |
@@ -64,6 +66,7 @@ wrong on purpose), `--net-freeze ms` (one that stands still once). For measuring
 - The first game's play-test rules hold here too: `..\Raveform\docs\GAME_DESIGN.md` (read-only) is the list, `docs/DESIGN.md` 4, 7 and 8 say what
   was carried over. Above all: by itself the ship fires at half the thumb's rate; everything keeps the beat; upgrades come in the field,
   are felt at once, seen and heard; the game shows what combines; the tempo starts at 110 BPM and climbs.
+- The bullets play the tune; the big kick drum comes from a cut (SIDECHAIN), all other kicks and thumps stay quiet (2026-12-23).
 - Music: melodic and pleasant like the first game's, never harsh. The ship: nothing that looks like an airplane.
 - You cannot hear or see motion: report measurements, not that something sounds good.
 

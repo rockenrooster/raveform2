@@ -5,6 +5,29 @@ is a signed release `build-<commits>` (first: build-25). The release key is in `
 owner should keep one more elsewhere. The title's UPDATE button downloads a newer release, checks its sum and signer and hands it to
 Android's installer.
 
+## The owner's third verdict (2026-12-23): the bullets are the tune, kicks come from cuts; the game against its plan (build 47 on)
+
+"You missed that the main notes should be the bullet notes like Raveform 1", "drum kicks should only come from powerups, otherwise the kicks
+should be quiet", "then audit against the plan, then fix, then release".
+
+- **The tune is the ship's.** In play the song's lead and running line are silent; the shots play every note of the tune, on both sides, in a drop,
+  at every gear: checked note by note (`raveform2_headless played`: none missing, none without shots, at most a sixteenth late). They stand 4.5
+  to 6 dB under the whole (`scripts\shots-mix.ps1`; the first game's lead: 4.5 to 8). LISTEN and the menus play the song by themselves.
+- **The kick is a hint** (-12 dB in play, -6 in a drop, the bass up to fill the bottom); SIDECHAIN brings the big one on the song's own steps.
+  Thumps of enemies' blasts, landings and headliners' steps are down 6 to 9 dB and several on one beat are one.
+- **The audit: every sentence of DESIGN.md against the code.** Not true, now true: SILENCE eats the song layer by layer (drums, bass, chords, pads:
+  a broken shard gives its layer back); waves are told a beat ahead, their gap marked; every hit on a headliner is heard (soft place: a tick in
+  key, armour: a knock); MIRRORBALL hands shots back; the last blow is in slow motion; a rewind with every record (the owner's rule for the
+  first game); a line about flashing lights before the first record; SLIPMAT, HEADPHONES, ENCORE are instruments, STEREO, CROSSFADE, BACKSPIN
+  and SAMPLER are heard; no accent within 0.13 (OKLab) of the danger colour (ten sides changed). The rest was the plan's text: corrected.
+- **No trap among the cuts,** measured (`scripts\worth.ps1`, the steady bot, third dot against none; the doubtful ones with 32 seeds on three
+  records). STEREO was close to one: ghosts used up the shots. Now every hit also strikes the nearest on the other side (+5 % kills). The
+  cymbals of HI-HATS circled where no enemy came: they leap out on their notes (+2 %, and they still cut bullets). DELAY, BLOT and SAMPLER are
+  stronger; HYPE MAN stood out (+78 % kills) and is weaker (+39 %). The others: up to +27 % kills and +17 % score; what protects (SLIPMAT,
+  HEADPHONES, BACKSPIN, REWIND) shows nothing with a bot that is hardly ever hit.
+- Effects stand 4.7 to 12 dB under the song (`scripts\mix.ps1`, headliners too): the same effect several times on one moment is one sound now.
+- Balance after all of it: whole sets won by both bots, scores within 9 % of the certifications' par. All ten songs: roughness 0.018 to 0.036.
+
 ## The owner's second verdict (2026-12-23) and the answer (builds 36 to 45)
 
 "Auto fire fires at the same speed as using the thumbstick unlike raveform 1. Flip is in the wrong spot. Bullets and everything else don't

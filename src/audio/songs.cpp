@@ -92,6 +92,12 @@ struct Writer {
         add(RiffSub, play("riff sub", Role::Bass, AB, 1, 4, Read::Root, roundBass(170), -1, kRiff[RiffSub].pat[0], -4, {0, 0, 0, 0.55f}));
         add(RiffZap, play("riff zap", Role::Arp, AB, 1, 4, Read::ChordTone, bell(3, 0.9f, 0.4f), 2, kRiff[RiffZap].pat[0], -3, {0.35f, 0, 0.40f, 0, 0, 0.35f}));
         add(RiffCrowd, drum("riff crowd", Role::Perc, AB, 1, 4, Hey, kRiff[RiffCrowd].pat[0], 4, {0.25f, 0.2f, 0, 0, 0, 0}));
+        add(RiffRoll, drum("riff roll", Role::Perc, AB, 1, 4, Bongo, kRiff[RiffRoll].pat[0], 5, {0.06f, 0.25f, 0, 0, 0, -0.45f}));
+        Patch warm = choir(3, 0);
+        warm.a = 0.25f, warm.r = 0.9f;
+        Part& w = play("riff warm", Role::Pad, AB, 1, 4, Read::ChordTone, warm, 0, kRiff[RiffWarm].pat[0], 2, {0.45f, 0, 0.15f, 0.25f, 0.5f});
+        add(RiffWarm, w);
+        add(RiffClap, drum("riff clap", Role::Snare, AB, 1, 4, ClapBig, kRiff[RiffClap].pat[0], -3, {0.22f, 0.3f, 0, 0, 0, 0.1f}));
     }
 };
 

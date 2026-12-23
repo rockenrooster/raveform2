@@ -31,7 +31,8 @@ It is the sequel to [RAVEFORM](https://github.com/rockenrooster/raveform).
 
 ## How to play
 
-- **Left thumb flies.** The ship fires by itself, on the beat, in tune with the song. Aim with the right thumb and it fires twice as fast.
+- **Left thumb flies.** The ship fires by itself, on the beat. **Your shots are the tune**: the band leaves it to you. Aim with the right thumb
+  and you fire twice as fast.
 - **The Needle** sweeps round the record and plays it. What it touches sounds, and fires. Each side has its own Needle.
 - **FLIP**: the crowd near you is thrown in the air, the bullets round you are gone. On the beat it is **in the mix**: wider, harder, and
   ready again at once.
@@ -40,10 +41,10 @@ It is the sequel to [RAVEFORM](https://github.com/rockenrooster/raveform).
 - The ring round your ship is its life: each hit takes a segment.
 - The fallen leave **notes**. Gather enough and three **cuts** open around you, in the middle of the fight: fly into one, stay two beats,
   and it is yours.
-- **Your cuts are your band.** Most of them are an instrument that joins the song, and their weapon goes off on the notes they play. Look at
-  the record's label: your music is printed there, and the needle plays it.
+- **Your cuts are your band.** Half of them are an instrument that joins the song, and their weapon goes off on the notes they play: the big
+  kick drum is a cut too. Look at the record's label: your music is printed there, and the needle plays it.
 - Some cuts go together. Two of them, well worn in, become a **mashup**: LASER SHOW, DOWNPOUR, ORCHESTRA, TURNTABLISM and five more.
-- Out of cells? **REWIND**: the record spins back three seconds, once.
+- Out of cells? **REWIND**: the record spins back three seconds. You get one with every record.
 
 <p align="center"><img src="docs/pictures/cuts.jpg" width="860" alt="Three cuts open around the ship in the middle of a fight; the player's own band is printed on the record's label"></p>
 

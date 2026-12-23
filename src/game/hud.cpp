@@ -221,6 +221,8 @@ void Game::uiTitle() {
 
     const float by = H - 62 * dp - env_.bottom, bh = 56 * dp;
     glass(false);
+    // Before the first record: this game flashes, and there is a calm way to play it.
+    if (save_.plays == 0) ui_.text("BRIGHT FLASHING LIGHTS. SETTINGS HAS A CALM LIGHT SHOW.", cx, by - 50 * dp, 8.5f * dp, kText, ink(0.95f * in), {kMid, 0.14f, 0, 2 * dp, paper(0.7f * in)});
     button(10, cx, by, 236 * dp, bh, save_.plays ? "PLAY" : "DROP THE NEEDLE", save_.plays ? 20 * dp : 14 * dp, 1);
     button(13, cx + 192 * dp, by, 118 * dp, 42 * dp, "SETTINGS", 10 * dp, 0);
     button(17, cx - 192 * dp, by, 118 * dp, 42 * dp, "B2B", 13 * dp, 0);
@@ -455,7 +457,7 @@ void Game::uiPlay() {
         hot(3, x, y, 56 * dp, 56 * dp);
     }
     // What to do, said once.
-    if (mode_ == sim::Mode::Set || mode_ == sim::Mode::Single) {
+    if (mode_ == sim::Mode::Set) {
         const double in = w_->beat - w_->start;
         if (w_->phase == Phase::LeadIn && in > 5) hint(0, "LEFT THUMB FLIES.|YOUR SHIP FIRES BY ITSELF.", 7);
         if (w_->phase == Phase::Part1 && in > 17) hint(1, "THE NEEDLE PLAYS THE RECORD.|WHAT IT TOUCHES FIRES.", 6);
@@ -571,7 +573,7 @@ void Game::uiTrio() {
             }
         }
         g.s = (calm ? 50.0f : 38.0f) * dp * in * (1 + 0.25f * sat(T.hold[k] / sim::kOrbHold)), g.name = (calm ? 10.5f : 9.0f) * (g.mash ? 1.15f : 1.0f) * dp;
-        g.tall = g.s + g.name * 1.9f + step * float(words(g.t, 0, 0, size, wide, step, {0, 0, 0, 0}, {kMid, 0.04f}) + (g.with[0] ? 1 : 0)) + 9 * dp;
+        g.tall = g.s + g.name * 1.9f + step * float(words(g.t, 0, 0, size, wide, step, {0, 0, 0, 0}, {kMid, 0.04f}) + words(g.with, 0, 0, size * 0.92f, wide, step, {0, 0, 0, 0}, {kMid, 0.04f})) + 9 * dp;
         g.x = px.x, g.top = px.y - 24 * dp - g.tall;  // it stands over its ring
     }
     // They stay on the glass when their ring has left it, clear of the two buttons and of each other.
@@ -612,7 +614,7 @@ void Game::uiTrio() {
         ny += g.name * 0.55f + step * 0.85f;
         const TextOpt edge{kMid, 0.04f, 0, 2.6f * dp, paper(0.82f)};
         ny += step * float(words(g.t, x, ny, size, wide, step, ink(0.95f), edge));
-        if (g.with[0]) ui_.text(g.with, x, ny, size * 0.92f, kText, gold, edge);
+        words(g.with, x, ny, size * 0.92f, wide, step, gold, edge);
         if (calm) hot(60 + k, x, g.top + g.tall * 0.5f, wide, g.tall + 40 * dp);  // with the thumbs free, a tap does it too
     }
 }

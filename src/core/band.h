@@ -8,7 +8,7 @@
 
 namespace rv {
 
-enum RiffId { RiffHats, RiffStab, RiffRun, RiffTom, RiffPump, RiffSplash, RiffSub, RiffZap, RiffCrowd, kRiffs };
+enum RiffId { RiffHats, RiffStab, RiffRun, RiffTom, RiffPump, RiffSplash, RiffSub, RiffZap, RiffCrowd, RiffRoll, RiffWarm, RiffClap, kRiffs };
 struct RiffDef {
     const char* name;
     int side;            // 0 A, 1 B, 2 both

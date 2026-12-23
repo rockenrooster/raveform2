@@ -368,6 +368,8 @@ void Engine::tuneNote(int gun, int lead, int step, double when, float vel) {
     if (gun >= 0) add({when, gun, 0, 0, 0.72f * s.vel * vel, 0, 0, u8(m)});
     for (int h = 0; h < more; ++h) add({when, lead, 0, 0, 0.46f * s.vel * vel, 0, len, u8(h == 2 ? m + 12 : under(m, when, h))});  // HARMONY: the chord's notes below it, then the octave
     if (deep) add({when, lead, 0, 0, (0.34f + 0.10f * float(deep)) * s.vel * vel, 0, len, u8(m - 12)});
+    if (const int wide = wide_.load(std::memory_order_relaxed))  // STEREO: the tune once more on either side, a hair apart
+        for (int k = 0; k < 2; ++k) add({when + 0.02 + 0.015 * k, lead, 0, 0, (0.26f + 0.08f * float(wide)) * s.vel * vel, 0, len, u8(m), i8(k ? 9 : -9)});
 }
 
 // A shot is a note. In play the song's tune is the ship's alone: the shot that comes with a note of it plays that note. The others carry it: on
@@ -621,7 +623,7 @@ void Engine::block(St& out) {
                     Track& t = parts_[size_t(d.track)];
                     if (d.midi) {
                         t.used = true;
-                        voice(d.track, t.p->patch, float(d.midi), d.vel, t.p->pan, (d.len > 0 ? d.len : t.p->gate * 0.25f) * 60 / song_->bpm);
+                        voice(d.track, t.p->patch, float(d.midi), d.vel, clampv(t.p->pan + 0.1f * float(d.pan), -1.0f, 1.0f), (d.len > 0 ? d.len : t.p->gate * 0.25f) * 60 / song_->bpm);
                     } else {
                         Step st = (d.from >= 2 ? t.up[d.from - 2] : (d.from ? t.steps4 : t.steps))[size_t(d.step)];
                         st.vel *= d.vel, st.oct = i8(st.oct + d.oct);
@@ -687,12 +689,15 @@ void Engine::block(St& out) {
     const float dip = (since < 0 || since > 1 ? 0 : (1 - since) * (1 - since) * minv(since * 40, 1.0f)) * kickDeep_;
     // The song's own kick is a hint in play (a little more of one in a drop): the big one comes with SIDECHAIN. Its other low drums stand back too.
     const bool own = byShots_.load(std::memory_order_relaxed);
+    const int eaten = eaten_.load(std::memory_order_relaxed);
+    for (int k = 0; k < 4; ++k) left_[k] += (((eaten >> k) & 1 ? 0.03f : 1.0f) - left_[k]) * 0.004f;
     kickNow_ += ((own ? (lv_ == 4 ? 0.50f : 0.25f) : 1.0f) - kickNow_) * 0.006f;
     for (Track& t : parts_) {
         const Part& p = *t.p;
         if (!t.used) continue;
         if (p.chorus > 0) t.cho.run(t.buf, p.chorus);
         float g = t.gain * (1 - p.duck * dip) * volMu_ * fade_;
+        if (p.riff < 0) g *= p.role == Role::Bass ? left_[1] : (p.role == Role::Chord ? left_[2] : (p.role == Role::Pad || p.role == Role::Arp ? left_[3] : (p.read == Read::Drum ? left_[0] : 1.0f)));
         if (own && p.riff < 0 && (p.role == Role::Gun || p.role == Role::Lead) && lv_ > 0) g *= dbGain(kTuneDb[songAt_][lv_ == 4 ? 2 : p.side & 1]);
         if (p.riff < 0 && p.role == Role::Bass) g *= 1 + 0.60f * (1 - kickNow_);  // where the drum stands back the bass line carries the bottom
         if (p.riff < 0 && p.role == Role::Kick) g *= kickNow_;

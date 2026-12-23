@@ -68,7 +68,7 @@ In Bot::play(const World& w, int who) {
                     if (x < b.r + 0.6f) cost += (b.r + 0.6f - x) * (b.warn < 1.5f ? 5.0f : 2.0f);
                 }
                 for (const Ring& b : w.ring) {
-                    if (!b.on || b.kind || (b.side != 2 && b.side != q.side)) continue;
+                    if (!b.on || b.kind || b.warn > 0.5f || (b.side != 2 && b.side != q.side)) continue;
                     if (clumsy && hashf(u32(b.gap * 977.0f) + 3u) < 0.35f) continue;
                     const V2 g = at - b.pos;
                     const float rad = b.rad + b.speed * t, x = len(g) - rad;

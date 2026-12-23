@@ -228,7 +228,7 @@ void Eye::event(const sim::Event& e, const sim::World& w, DrawList& d, const Sid
             }
             break;
         }
-        case Ev::Crowd: cheer = 1; break;
+        case Ev::Crowd: cheer = maxv(cheer, e.v > 0.5f ? 1.0f : 0.45f); break;
         case Ev::Cell:
         case Ev::HypeFull:
             ring(e.pos, 4.5f, 0.6f, own * (side.side ? 1.0f : 1.6f), 2, 0.07f);
@@ -701,6 +701,12 @@ void Eye::draw(const sim::World& w, DrawList& d, FrameU& f, const SideState& s, 
     for (const sim::Ring& b : w.ring) {
         if (!b.on || !(b.side == 2 || b.side == s.side || cutAll)) continue;
         const SidePal& P = pal[b.side == 2 ? s.side : b.side];
+        if (b.warn > 0) {  // it gathers for a beat: a ring closes on the place, a mark shows where the gap will be
+            const float u = sat(b.warn);
+            d.floor.add({v4(ground(b.pos, 0.10f), 1.4f + 4.6f * u), v4(rgb(P.danger) * (b.side == 1 || (b.side == 2 && s.side) ? 1.0f : 1.5f), 0.9f), {kFloorRing, 0, 0.05f + 0.05f * (1 - u), float(b.side)}});
+            if (b.gapW > 0) d.floor.add({v4(ground(b.pos + ddir(b.gap) * (3.4f + 1.5f * (1 - u)), 0.10f), 1.0f), v4(rgb(P.acc[3]) * 1.0f, 0.8f), {kFloorRing, 0, 0.16f, float(b.side)}});
+            continue;
+        }
         // A wall of short pieces, so the gap shows.
         const int n = clampv(int(b.rad * 2.6f), 14, 64);
         for (int k = 0; k < n; ++k) {
@@ -759,8 +765,15 @@ void Eye::draw(const sim::World& w, DrawList& d, FrameU& f, const SideState& s, 
 
     // ---- The band on the label: a ring of dots for every instrument of the player's own, one turn of the needle long. The needle plays them. ----
     {
-        int row = 0;
+        int row = 0, rows = 0;
         const float now = float(fract(m.beats / 8)) * float(kRiffSteps);
+        for (int k = 0; k < kRiffs; ++k)
+            for (int i = 0; i < w.players; ++i)
+                if (w.p[i].lv(sim::kRiffCut[k]) > 0) {
+                    ++rows;
+                    break;
+                }
+        const float apart = minv(0.41f, 3.75f / float(maxv(rows - 1, 1)));
         for (int k = 0; k < kRiffs; ++k) {
             int lv = 0;
             for (int i = 0; i < w.players; ++i) lv = maxv(lv, w.p[i].lv(sim::kRiffCut[k]));
@@ -768,7 +781,7 @@ void Eye::draw(const sim::World& w, DrawList& d, FrameU& f, const SideState& s, 
             bool gold = false;
             for (int i = 0; i < w.players; ++i)
                 for (int q = 0; q < sim::kMashes; ++q) gold = gold || (w.p[i].has(sim::Mash(q)) && (sim::kMash[q].a == sim::kRiffCut[k] || sim::kMash[q].b == sim::kRiffCut[k]));
-            const float rad = 4.76f - 0.41f * float(row++);
+            const float rad = 4.76f - apart * float(row++);
             const bool heard = kRiff[k].side == 2 || kRiff[k].side == s.side || w.dropping;
             const V3 c = gold ? cutColour(sim::kMashAt) : lerp(cutColour(int(sim::kRiffCut[k])), rgb(pal[s.side].acc[k % 3]), 0.35f);
             for (int n = 0; n < kRiffSteps; ++n) {
@@ -780,7 +793,7 @@ void Eye::draw(const sim::World& w, DrawList& d, FrameU& f, const SideState& s, 
                 }
                 float since = now - float(n);
                 if (since < 0) since += float(kRiffSteps);
-                const float hit = heard ? std::exp(-since * 0.45f) : 0.0f, r = (sign == 'o' ? 0.15f : (sign == 'X' ? 0.27f : 0.22f)) * (1 + 1.0f * hit) * (gold ? 1.25f : 1.0f);
+                const float hit = heard ? std::exp(-since * 0.45f) : 0.0f, r = (sign == 'o' ? 0.15f : (sign == 'X' ? 0.27f : 0.22f)) * (1 + 1.0f * hit) * (gold ? 1.25f : 1.0f) * (apart / 0.41f);
                 const V3 col = s.side ? lerp(c * (heard ? 0.80f : 0.60f), rgb(pal[1].danger), 0.8f * hit) : c * ((heard ? 1.5f : 0.35f) + 3.4f * hit) + V3{1, 1, 1} * (1.1f * hit);
                 d.floor.add({v4(ground(at, 0.07f), r), v4(col, heard ? 1.0f : 0.4f), {kFloorDisc, 0, 0, 2}});
             }
@@ -907,7 +920,7 @@ void Eye::draw(const sim::World& w, DrawList& d, FrameU& f, const SideState& s, 
             const int c = hh == 1 ? 2 : (hh == 2 ? 3 : 5);
             const float cut = riffAt(RiffHats, hh, i64(std::floor(m.beats * 4))) ? std::exp(-float(fract(m.beats * 4)) * 3.0f) : 0.0f;  // on the note they cut
             for (int k = 0; k < (q.has(sim::Mash::Planetarium) ? c + 6 : c); ++k) {
-                const V2 p2 = k < c ? at + ddir(q.hatAng + kTau * float(k) / float(c)) * 2.5f : at + ddir(-0.6f * q.hatAng + kTau * float(k - c) / 6) * 5.2f;
+                const V2 p2 = k < c ? at + ddir(q.hatAng + kTau * float(k) / float(c)) * q.hats() : at + ddir(-0.6f * q.hatAng + kTau * float(k - c) / 6) * 5.2f;
                 mesh(Mdl::Hat, ground(p2, 0.7f), quatMul(quatYaw(time * 14), quatAxis({1, 0, 0}, 0.2f)), 0.85f + 0.22f * cut, sd, rgb(P.body[0]), rgb(P.acc[2]), 1.0f + 2.6f * cut, 0.25f * cut, 1, 1, 0);
             }
         }

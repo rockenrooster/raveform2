@@ -53,7 +53,7 @@ struct MashDef { const char* name; const char* brief; Cut a, b; };
 extern const MashDef kMash[kMashes];
 
 enum class Phase : u8 { LeadIn, Part1, Pick1, Part2, Pick2, BossIn, Boss, RunOut, Over };
-enum class Mode : u8 { Set, Single, After, Listen };
+enum class Mode : u8 { Set, After, Listen };
 
 constexpr float kMixWindow = 0.095f;  // seconds round the beat that count as in the mix
 struct RecordDef {

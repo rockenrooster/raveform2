@@ -168,7 +168,7 @@ void World::bossStep() {
                     if (my >= 12 && my - db < 12) {
                         emit(Ev::Slam, H.pos, {}, 4, 2, 200, h);
                         if (act) {
-                            wave(H.pos, 10.5f, 0.38f, 2, angleOf(q.pos - H.pos) + 0.7f, B.phase ? 0.42f : 0.60f, 24);
+                            wave(H.pos, 10.5f, 0.38f, 2, angleOf(q.pos - H.pos) + 0.7f, B.phase ? 0.42f : 0.60f, 24, 0);  // (its fall was told by the disc)
                             if (B.phase >= 1) ringOf(H.pos, 10 + 4 * B.phase, 5.5f, q.side, rng.f() * 3);
                         }
                     }
@@ -223,7 +223,9 @@ void World::bossStep() {
                     emit(Ev::Slam, c.pos, ddir(a), 1.6f, 0, 201, i);
                 }
             }
-            if (act && passed(beat, db, 8)) wave(core.pos, 8.5f, 0.4f, 2, angleOf(q.pos - core.pos) + (rng.f() - 0.5f) * 1.8f, 0.55f - 0.08f * float(B.phase), 27), core.k = 1;
+            if (act && passed(beat, db, 8, 7))
+                if (Ring* r = wave(core.pos, 8.5f, 0.4f, 2, angleOf(q.pos - core.pos) + (rng.f() - 0.5f) * 1.8f, 0.55f - 0.08f * float(B.phase), 27)) r->from = 0;
+            if (act && passed(beat, db, 8)) core.k = 1;             // the cone jumps as the wave leaves it
             if (act && !left && passed(beat, db, 1)) fan(core.pos, B.ang * 5, 3 + B.phase, kTau * 0.75f, 6.5f, int(bt & 1));
             break;
         }
@@ -252,10 +254,9 @@ void World::bossStep() {
                     for (int k = 0; k < players; ++k)
                         if (len2(p[k].pos - c.pos) < sq(c.r * 0.85f + 0.3f)) hurtPlayer(k, c.pos, Why::Boss);
             }
-            if (act && passed(beat, db, 4)) {                   // it sings: rings from the head
-                wave(B.part[0].pos, 7.5f, 0.34f, (bar4 & 1) ? q.side : q.side ^ 1, angleOf(q.pos - B.part[0].pos), 0.75f, 18);
-                emit(Ev::Cue, B.part[0].pos, {}, 0, 0, 3, 0);
-            }
+            if (act && passed(beat, db, 4, 3))                      // it sings: rings from the head
+                if (Ring* r = wave(B.part[0].pos, 7.5f, 0.34f, (bar4 & 1) ? q.side : q.side ^ 1, angleOf(q.pos - B.part[0].pos), 0.75f, 18)) r->from = 0;
+            if (act && passed(beat, db, 4)) emit(Ev::Cue, B.part[0].pos, {}, 0, 0, 3, 0);
             if (act && passed(beat, db, 2, 1))
                 for (int i = 2; i < B.parts; i += 4 - B.phase) {
                     const V2 n = perp(ddir(B.part[i].ang));
@@ -347,7 +348,9 @@ void World::bossStep() {
                 l.k = ((bt + i) & 1) ? dsin(sat(st) * kPi) : 0;
             }
             if (act && passed(beat, db, 2)) emit(Ev::Slam, body.pos, {}, 3.4f, 0, 205, 0);
-            if (act && passed(beat, db, 8)) wave(body.pos, 10, 0.42f, 2, body.ang + (rng.f() - 0.5f) * 1.8f, 0.62f - 0.05f * float(B.phase), 26), body.k = 1;
+            if (act && passed(beat, db, 8, 7))
+                if (Ring* r = wave(body.pos, 10, 0.42f, 2, body.ang + (rng.f() - 0.5f) * 1.8f, 0.62f - 0.05f * float(B.phase), 26)) r->from = 0;
+            if (act && passed(beat, db, 8)) body.k = 1;
             if (act && passed(beat, db, 4, 2)) fan(body.pos + ddir(body.ang) * 2.6f, body.ang, 5 + 3 * B.phase, 1.5f, bs * 0.9f, q.side), body.k2 = 1;
             if (act && B.phase >= 1 && passed(beat, db, 1, 0.5)) fire(body.pos + ddir(body.ang + 0.4f) * 3.0f, ddir(an) * (bs * 1.35f), q.side ^ (int(bt) & 1), 1, 0.24f);
             if (act && B.phase >= 2 && passed(beat, db, 16, 8)) line(body.pos, body.pos + ddir(body.ang) * 40.0f, 1.5f, 3.0f, 2.0f, q.side);
@@ -457,7 +460,8 @@ void World::bossStep() {
                 left += c.on;
                 if (act && c.on && passed(beat, db, 4, float(i - 1))) fan(c.pos, angleOf(q.pos - c.pos), 3 + B.phase, 0.6f, bs, c.side), emit(Ev::Cue, c.pos, {}, float(i), 0, 9, i);
             }
-            B.layers = 4 - left;                                    // what is still playing
+            B.eaten = 0;                                            // it holds the song in its shards: break one, and that layer plays again
+            for (int i = 1; i < 5; ++i) B.eaten = u8(B.eaten | (B.part[i].on ? 1 << (i - 1) : 0));
             v.open = left < 3;
             if (left == 0 && passed(beat, db, 32)) {                // they grow back, weaker
                 for (int i = 1; i < 5; ++i) B.part[i].hp = B.part[i].hpMax * 0.6f, B.part[i].on = true;
@@ -473,7 +477,8 @@ void World::bossStep() {
                     }
                 if (passed(beat, db, 1)) fan(v.pos, B.ang += 0.41f, 2 + B.phase, kTau * float(1 + B.phase) / float(2 + B.phase), 5.8f, int((bt >> 2) & 1));
                 if (passed(beat, db, 16, 12)) dir.floodAt = beat + 4, dir.floodSide = q.side, emit(Ev::SideFlood, {}, {}, 4, 0, 0, 0, q.side, beat + 4);
-                if (B.phase >= 1 && passed(beat, db, 8, 4)) wave(v.pos, 10, 0.4f, 2, angleOf(q.pos - v.pos) + (rng.f() - 0.5f) * 1.6f, 0.45f, 27);
+                if (B.phase >= 1 && passed(beat, db, 8, 3))
+                    if (Ring* r = wave(v.pos, 10, 0.4f, 2, angleOf(q.pos - v.pos) + (rng.f() - 0.5f) * 1.6f, 0.45f, 27)) r->from = 0;
             }
             break;
         }

@@ -176,12 +176,13 @@ void World::burst(V2 at, float r, float warn, int side) {
             return;
         }
 }
-Ring* World::wave(V2 at, float speed, float w, int side, float gap, float gapW, float mx) {
+Ring* World::wave(V2 at, float speed, float w, int side, float gap, float gapW, float mx, float warn) {
     for (Ring& q : ring)
         if (!q.on) {
             q = Ring{};
-            q.on = true, q.pos = at, q.speed = speed, q.w = w, q.side = u8(side), q.gap = gap, q.gapW = gapW, q.max = mx;
-            emit(Ev::Ring, at, {}, speed, mx, 0, 0, side);
+            q.on = true, q.pos = at, q.speed = speed, q.w = w, q.side = u8(side), q.gap = gap, q.gapW = gapW, q.max = mx, q.warn = warn;
+            if (warn > 0) emit(Ev::BlastWarn, at, {}, warn, 0, 1, 0, side);
+            else emit(Ev::Ring, at, {}, speed, mx, 0, 0, side);
             return &q;
         }
     return nullptr;
@@ -204,7 +205,7 @@ void World::addHype(int i, float v) {
     Player& q = p[i];
     if (dropping || building) return;
     const float was = q.hype;
-    q.hype = sat(q.hype + v * (1 + 0.5f * float(q.lv(Cut::HypeMan))));
+    q.hype = sat(q.hype + v * (1 + 0.25f * float(q.lv(Cut::HypeMan))));
     q.bestHype = maxv(q.bestHype, q.hype);
     if (was < 1 && q.hype >= 1) emit(Ev::HypeFull, q.pos, {}, 0, 0, i);
 }
@@ -289,6 +290,10 @@ void World::hurtBoss(int k, float dmg, V2 at, int who) {
     boss.flash = maxv(boss.flash, q.open ? 0.6f : 0.2f);
     p[who].score += i64(d * 6 * float(p[who].mult()));
     addHype(who, d * 0.0009f);
+    if (boss.id == 4 && !dropping && ++boss.given % 7 == 0) {  // MIRRORBALL hands every seventh shot back, as a spot of light
+        const V2 in = norm(at - p[who].pos), n = norm(at - q.pos, in * -1.0f);
+        fire(q.pos + n * (q.r + 0.4f), rot(in - n * (2 * dot(in, n)), rng.f(-0.22f, 0.22f)) * 7.0f, p[who].side, 4, 0.34f);
+    }
     emit(Ev::BossHurt, at, at - q.pos, d, q.y, k, q.open, q.side);
     if (boss.hp <= 0) bossDie();
 }
@@ -357,7 +362,6 @@ void World::begin(const Setup& st, const Player* carry, int n, double from) {
     setup = st;
     rng.reseed(st.seed * 977 + u64(st.record) * 31 + u64(st.stage) * 7919, 11);
     players = clampv(n, 1, kPlayers);
-    slow = 1;
     boss = Boss{};
     nextId = 1;
     beat = start = from;
@@ -373,6 +377,7 @@ void World::begin(const Setup& st, const Player* carry, int n, double from) {
         q.flipWait = 0, q.fresh = 0, q.charge = 0, q.muted = 0;
         for (V2& v : q.past) v = q.pos;
         if (carry && q.cells < q.cellsMax) ++q.cells;
+        if (st.mode != Mode::Listen) q.rewinds = maxv(q.rewinds, 1);  // every record brings one (the owner, for the first game: "An Extra Life every Track")
         q.cells = maxv(q.cells, 3);
     }
     for (Enemy& x : e) x = Enemy{};
@@ -657,7 +662,7 @@ void World::doFlip(int i, bool onBeat) {
         if (!x.on || x.side != q.side || (len2(x.pos - q.pos) > r * r && !q.has(Mash::Turntablism))) continue;
         x.on = false;
         emit(Ev::Clear, x.pos, {}, 0, 0, 0, 0, x.side);
-        if (sm) shoot(i, 5, x.pos, norm(x.pos - q.pos) * 22.0f, 1.6f * float(sm), 0.34f, 1.6f, 0);
+        for (int c = 0; c < sm; ++c) shoot(i, 5, x.pos, rot(norm(x.pos - q.pos), (float(c) - float(sm - 1) * 0.5f) * 0.5f) * 22.0f, 5.0f * hpScale(), 0.38f, 2.2f, 1);
     }
     if (boss.on && !boss.dead)
         for (int k = 0; k < boss.parts; ++k)
@@ -749,7 +754,7 @@ void World::weapons(int i, bool on16, i64 n16) {
                 const int back = int(float(k) * 0.5f / dBeat);
                 if (back >= 96) break;
                 const int at = (q.pastAt - back + 96 * 2) % 96;
-                if (Shot* x = shoot(i, 4, q.past[at] + q.pastAim[at] * 0.8f, q.pastAim[at] * 32.0f, 0.5f * boost, 0.28f, 0.6f, pierce)) x->side = dropping ? u8(2) : u8(0);
+                if (Shot* x = shoot(i, 4, q.past[at] + q.pastAim[at] * 0.8f, q.pastAim[at] * 32.0f, 0.9f * boost, 0.30f, 0.6f, pierce)) x->side = dropping ? u8(2) : u8(0);
             }
     }
     // The brush: every eighth under a thumb, every beat by itself.
@@ -839,12 +844,13 @@ void World::weapons(int i, bool on16, i64 n16) {
             if (b[k].on && turn(b[k].side) && len2(b[k].pos - q.pos) < r * r) b[k].on = false, emit(Ev::Clear, b[k].pos, {}, 0, 0, 0, 0, b[k].side);
         emit(Ev::Ring, q.pos, {}, 9, r, 1, 2, side);
     }
+    if (plays(RiffClap)) emit(Ev::Crowd, q.pos, {}, 0, 0, i);
     if (plays(RiffCrowd) && !dropping) addHype(i, 0.004f), emit(Ev::Crowd, q.pos, {}, float(q.lv(Cut::HypeMan)), 0, i);
     if (const char c = plays(RiffPump); c && !building) {
         const int sc = q.lv(Cut::Sidechain);
         const float r = (3.2f + 1.3f * float(sc - 1)) * (c == 'o' ? 0.6f : 1.0f);
         const bool wall = q.has(Mash::WallOfSound);
-        area(q.pos, r, 0.8f * float(sc) * boost, side, i, 11 + 2.0f * float(sc));
+        area(q.pos, r, (1.0f + 1.0f * float(sc)) * boost, side, i, 11 + 2.0f * float(sc));
         for (int k = 0; k < bullets && wall; ++k)
             if (b[k].on && turn(b[k].side) && len2(b[k].pos - q.pos) < r * r) b[k].on = false, emit(Ev::Clear, b[k].pos, {}, 0, 0, 0, 0, b[k].side);
         emit(Ev::Ring, q.pos, {}, 14, r, 1, wall ? 3 : 1, side);
@@ -901,7 +907,7 @@ void World::stepPlayer(int i, const In& in) {
 
     const i64 n16 = i64(std::floor(beat * 4 + 1e-9)), w16 = i64(std::floor((beat - double(dBeat)) * 4 + 1e-9));
     weapons(i, n16 != w16, n16);
-    if (const int sl = q.lv(Cut::Slipmat); sl && n16 != w16 && (n16 & 1) == 0 && len2(q.vel) > 30) area(q.pos - norm(q.vel) * 1.4f, 1.35f, 1.2f * float(sl), dropping ? 2 : q.side, i, 2);
+    if (const int sl = q.lv(Cut::Slipmat); sl && n16 != w16 && bandAt(RiffRoll, sl, q.side, n16) && len2(q.vel) > 30) area(q.pos - norm(q.vel) * 1.4f, 1.6f, 2.2f * float(sl), dropping ? 2 : q.side, i, 2);
 
     // The needle's gift.
     if (const int nr = q.lv(Cut::NeedleRider)) {
@@ -913,12 +919,13 @@ void World::stepPlayer(int i, const In& in) {
         q.hatAng += kTau / 2 * db;
         const bool wide = q.has(Mash::Planetarium);
         const char c = n16 != w16 ? riffAt(RiffHats, hh, n16) : char(0);  // they cut on the notes the hats play
-        const float bite = c == 'X' || c == 'r' ? 2.6f : (c == 'x' ? 2.0f : 1.0f);
+        const float bite = c == 'X' || c == 'r' ? 4.0f : (c == 'x' ? 3.0f : 1.6f);
+        q.hatOut = c && c != 'o' ? 1.0f : maxv(0.0f, q.hatOut - 2.6f * db);  // and leap out on them
         for (int k2 = 0; k2 < (wide ? n + 6 : n); ++k2) {
-            const V2 at = k2 < n ? q.pos + ddir(q.hatAng + kTau * float(k2) / float(n)) * 2.5f : q.pos + ddir(-0.6f * q.hatAng + kTau * float(k2 - n) / 6) * 5.2f;
+            const V2 at = k2 < n ? q.pos + ddir(q.hatAng + kTau * float(k2) / float(n)) * q.hats() : q.pos + ddir(-0.6f * q.hatAng + kTau * float(k2 - n) / 6) * 5.2f;
             for (int m = 0; m < bullets; ++m)
                 if (b[m].on && b[m].side == q.side && b[m].kind != 2 && len2(b[m].pos - at) < 0.5f) b[m].on = false, emit(Ev::Clear, b[m].pos, {}, 0, 0, 0, 0, q.side);
-            if (c) area(at, 0.75f, bite, q.side, i, 0);
+            if (c) area(at, 1.15f, bite, q.side, i, 0);
         }
     }
 }
@@ -982,20 +989,27 @@ void World::stepShots() {
             continue;
         }
         const int cx = clampv(int((q.pos.x + 28) * 0.25f), 0, G - 1), cy = clampv(int((q.pos.y + 28) * 0.25f), 0, G - 1);
-        const float st = 0.334f * float(p[q.owner].lv(Cut::Stereo));
+        const float st = p[q.owner].lv(Cut::Stereo) ? 0.25f + 0.25f * float(p[q.owner].lv(Cut::Stereo)) : 0.0f;
         for (int y = maxv(cy - 1, 0); y <= minv(cy + 1, G - 1) && q.on; ++y)
             for (int x = maxv(cx - 1, 0); x <= minv(cx + 1, G - 1) && q.on; ++x)
                 for (int k = head[y * G + x]; k >= 0 && q.on; k = next[k]) {
                     Enemy& v = e[k];
                     if (!v.on) continue;
-                    const bool same = dropping || q.side == 2 || v.side == 2 || v.side == q.side;
-                    if (!same && st <= 0) continue;
+                    if (!(dropping || q.side == 2 || v.side == 2 || v.side == q.side)) continue;
                     const float rr = q.r + kFoe[int(v.type)].r;
                     if (len2(v.pos - q.pos) > rr * rr) continue;
                     if (q.last[0] == v.id || q.last[1] == v.id || q.last[2] == v.id) continue;
                     q.last[2] = q.last[1], q.last[1] = q.last[0], q.last[0] = v.id;
                     if (v.type != Foe::Sub && v.type != Foe::Siren && v.type != Foe::Note) v.vel += norm(q.vel) * (q.kind == 1 ? 3.6f : 1.1f);
-                    hurt(k, same ? q.dmg : q.dmg * st, q.pos - norm(q.vel) * 0.5f, q.owner);
+                    const V2 at = v.pos;
+                    hurt(k, q.dmg, q.pos - norm(q.vel) * 0.5f, q.owner);
+                    if (st > 0 && !dropping) {  // STEREO: the hit is heard on the other side of the record, by whoever is nearest there
+                        int other = -1;
+                        float d = 36;
+                        for (int m = 0; m < enemies; ++m)
+                            if (e[m].on && e[m].birth <= 0 && e[m].side == (p[q.owner].side ^ 1) && len2(e[m].pos - at) < d) d = len2(e[m].pos - at), other = m;
+                        if (other >= 0) emit(Ev::Zap, at, e[other].pos, 0, 0, 1, 0, p[q.owner].side), hurt(other, q.dmg * st, at, q.owner);
+                    }
                     if (q.kind == 1)
                         if (const int sp = p[q.owner].lv(Cut::Splash); sp && !q.last[1]) {
                             const float r = 1.9f + 0.75f * float(sp - 1);
@@ -1094,6 +1108,12 @@ void World::stepHazards() {
     for (Ring& q : ring) {
         if (!q.on) continue;
         const bool live = active(q.side) || q.side == 2;
+        if (q.warn > 0) {
+            if (q.from >= 0 && boss.on) q.pos = boss.part[q.from].pos;
+            q.warn -= db * (live ? 1.0f : 0.25f);
+            if (q.warn <= 0) emit(Ev::Ring, q.pos, {}, q.speed, q.max, 0, 0, q.side);
+            continue;
+        }
         q.rad += q.speed * kDt * (live ? 1.0f : 0.25f) * surge;
         if (q.rad > q.max) {
             q.on = false;
