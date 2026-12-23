@@ -42,7 +42,7 @@ bool Game::init(const Args& a, const Env& e, const ModelPack&, const FontPack& f
     rng_.reseed(a.seed >= 0 ? u64(a.seed) : u64(SDL_GetPerformanceCounter()), 5);
     botPlays_ = a.bot[0] != 0;
     bot_.skill = !std::strcmp(a.bot, "child") ? 0 : (!std::strcmp(a.bot, "new") ? -1 : 1);
-    eye_.quality = a.tier == 0 ? 0.3f : (a.tier == 1 ? 0.55f : 1.0f);
+    resize(e);
     if (!std::strcmp(a.scene, "play")) {  // straight into a record: tests, pictures, measurements
         startRecord(clampv(a.record, 0, 9), sim::Mode::Set, true, a.side == 1);
         giveCuts(a.cuts);
@@ -122,7 +122,38 @@ void Game::openOn(const char* n) {
     if (!std::strcmp(n, "over")) finishRecord(false), go(Screen::Over);
 }
 
-void Game::resize(const Env& e) { env_ = e; }
+// The whole set by itself: title, crate, settings, ten records with pauses, results; a line a step.
+void Game::flow() {
+    if (flowAt_ == 0 && screen_ == Screen::Title && screenT_ > 1) tap(13), flowAt_ = 1;
+    else if (flowAt_ == 1 && screenT_ > 1) tap(50), flowAt_ = 2, RV_LOG("flow: settings and back");
+    else if (flowAt_ == 2 && screenT_ > 1) save_.plays = 1, tap(10), flowAt_ = 3;
+    else if (flowAt_ == 3 && screenT_ > 1) crateAt_ = 2, flowAt_ = 4;
+    else if (flowAt_ == 4 && screenT_ > 3) tap(12), crateAt_ = 0, flowAt_ = 5, RV_LOG("flow: the crate, heard record %d", heardRec_ + 1);
+    else if (flowAt_ == 5 && screenT_ > 5) crateSide_ = 0, tap(16), flowAt_ = 6, RV_LOG("flow: listen");
+    else if (flowAt_ == 6 && screenT_ > 6 && !w_->dropping && !w_->building) w_->p[0].hype = 1, flowAt_ = 7;
+    else if (flowAt_ == 7 && screenT_ > 24) RV_LOG("flow: listened, side %d, drops %d", w_->p[0].side, w_->p[0].drops), go(Screen::Pause), flowAt_ = 8;
+    else if (flowAt_ == 8 && screenT_ > 1) tap(22), flowAt_ = 9;
+    else if (flowAt_ == 9 && screenT_ > 1) startRecord(maxv(0, args_.record), sim::Mode::Set, true), flowAt_ = 10;
+    if (flowAt_ < 10) return;
+    if (screen_ == Screen::Play && flowAt_ == 10 && w_->phase == Phase::Part2 && w_->beat - w_->start > 20) go(Screen::Pause), flowAt_ = 11;
+    else if (screen_ == Screen::Pause && screenT_ > 1.2f) tap(20);
+    else if (screen_ == Screen::Result && screenT_ > 2) {
+        RV_LOG("flow: record %d done: %s, %lld points, %d hits, %d of 10 screens fine", w_->setup.record + 1, certName(cert_), (long long)(w_->p[0].score - recordFrom_), w_->p[0].hits - atStart_[0].hits, w_->setup.record + 1);
+        flowAt_ = 10;
+        if (w_->setup.record == 9) quit_ = true;
+        else tap(30);
+    } else if (screen_ == Screen::Over && screenT_ > 2) {
+        RV_LOG("flow: record %d lost", w_->setup.record + 1);
+        flowAt_ = 10;
+        if (++flowFails_ > 12) quit_ = true;
+        else tap(40);
+    }
+}
+
+void Game::resize(const Env& e) {
+    env_ = e;
+    eye_.quality = e.tier == 0 ? 0.35f : (e.tier == 1 ? 0.6f : 1.0f);
+}
 
 void Game::applyVolumes() {
     const float m = float(save_.music) / 100, x = float(save_.effects) / 100;
@@ -251,11 +282,13 @@ void Game::startRecord(int rec, sim::Mode mode, bool fresh, int side) {
     audio_.crowd(0.035f);
     stage_.armUp = 1;
     playMusic(rec, 0, 0, side);
-    if (mode == sim::Mode::Listen) audio_.level(2, 8);
+    listenAt_ = 0;
     camT_ = 0;
     fade_ = 1;
     scoreShown_ = float(w_->p[0].score);
-    say(S::song(rec + 1).title, mode == sim::Mode::After ? "AFTERHOURS" : (mode == sim::Mode::Listen ? "LISTEN" : nullptr), 3.4f, true);
+    char after[32];
+    std::snprintf(after, sizeof after, "AFTERHOURS  %d", stageN_ + 1);
+    say(S::song(rec + 1).title, mode == sim::Mode::After ? after : (mode == sim::Mode::Listen ? "LISTEN" : nullptr), 3.4f, true);
 }
 
 // How much of the band plays in each part of a record.
@@ -811,18 +844,23 @@ void Game::frame(float dt, Picture& p) {
     ui_.begin(&p.d);
     p.d.rate = clampv(dt * 60, 0.2f, 2.0f);
     const float seen = dt;
-    // Too slow for this machine? One step lighter, once in a while.
-    if (!args_.fixed && args_.tier < 0 && save_.quality < 0 && time_ > 6) {
+    // Too slow for this machine? A step lighter, and remembered. (On a fast panel sixty clean frames beat a poorer picture.)
+    if (!args_.fixed && args_.tier < 0 && save_.quality < 0 && time_ > 5 && screen_ != Screen::Pause) {
         ++frames_;
-        slowFrames_ += seen > 1.55f / env_.hz ? 1.0f : 0.0f;
-        if (frames_ >= int(env_.hz * 5)) {
-            if (slowFrames_ > float(frames_) * 0.30f && autoTier_ != 0) autoTier_ = autoTier_ < 0 ? 0 : autoTier_ - 1, wantTier_ = maxv(autoTier_, 0);
+        slowFrames_ += seen > 1.5f / env_.hz ? 1.0f : 0.0f;
+        if (frames_ >= int(env_.hz * 4)) {
+            if (slowFrames_ > float(frames_) * 0.30f) {
+                if (env_.hz > 75 && env_.tier <= 1) platform::requestRefreshRate(60);
+                else if (env_.tier > 0) wantTier_ = save_.autoTier = env_.tier - 1, save_.store();
+            }
             frames_ = 0, slowFrames_ = 0;
         }
     }
     hear(dt);
     killsNow_ = 0;
     if (screen_ == Screen::Crate) {  // the record in the middle is the one that plays
+        const int mid = clampv(int(std::floor(crate_ + 0.5f)), 0, 9);
+        if (mid != crateMid_) crateMid_ = mid, audio_.shot(S::Wood, 0.16f, 0, float(mid) - 3), audio_.shot(S::NeedleLift, 0.10f), save_.haptics ? platform::haptic(0) : void();
         if (!dragging_) crate_ = damp(crate_, float(crateAt_), 9, dt);
         if (heardRec_ != crateAt_) {
             crateWait_ += dt;
@@ -833,6 +871,12 @@ void Game::frame(float dt, Picture& p) {
     }
     const bool runs = screen_ != Screen::Pause && !(screen_ == Screen::Settings && back_ == Screen::Pause) && screen_ != Screen::Over;
     if (runs) stepWorld(dt, p.d);
+    if (screen_ == Screen::Play && mode_ == sim::Mode::Listen && !w_->dropping && !w_->building) {
+        static const u8 kWay[8] = {1, 2, 3, 3, 0, 2, 3, 3};  // eight bars each
+        const int k = int(clock_ / 32) & 7;
+        if (k + 1 != listenAt_) listenAt_ = k + 1, audio_.level(kWay[k], std::floor(clock_ / 4) * 4), audio_.muffle(20000, 0.8f), audio_.crackle(0.04f), audio_.crowd(kWay[k] == 3 ? 0.06f : 0.03f);
+        w_->p[0].hype = 1;
+    }
     const bool demo = screen_ != Screen::Play && screen_ != Screen::Pause;
     if (demo && screen_ != Screen::Result && screen_ != Screen::Over && w_->alive[0] + w_->alive[1] < 6 && w_->phase != Phase::Over) w_->dir.nextAt = minv(w_->dir.nextAt, w_->beat + 1);
     eye_.update(dt * (rewind_ > 0 ? 0.0f : 1.0f));
@@ -922,6 +966,7 @@ void Game::frame(float dt, Picture& p) {
         else audio_.speed(0, 0.9f), audio_.shot(S::NeedleLift, 0.8f), go(Screen::Over);
     }
     if (!args_.noHud) drawUi(p, dt);
+    if (args_.flow) flow();
 }
 
 }  // namespace rv

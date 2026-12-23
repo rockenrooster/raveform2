@@ -49,6 +49,7 @@ private:
     void giveCuts(const char* list);
     void fastForward(double beats, const char* phase);
     void openOn(const char* screen);
+    void flow();
 
     // hud.cpp
     struct Button { float x, y, w, h; int id; bool round; };
@@ -141,7 +142,7 @@ private:
     char hint_[96] = "";
     float hintT_ = 0;
     float crate_ = 0;              // the carousel's place
-    int crateAt_ = 0, crateSide_ = 0, heardRec_ = -1;
+    int crateAt_ = 0, crateMid_ = 0, crateSide_ = 0, heardRec_ = -1, listenAt_ = 0;
     float crateWait_ = 0;
     float camT_ = 0;
     V3 camAt_, camEye_;
@@ -155,9 +156,10 @@ private:
     float dropGlow_ = 0;
     // Frame times: when a machine cannot keep up the picture gets lighter.
     float slowFrames_ = 0;
-    int frames_ = 0, autoTier_ = -1;
+    int frames_ = 0;
     float skyLift_ = 0.4f, dust_ = 0;
     bool kicked_ = false;
+    int flowAt_ = 0, flowFails_ = 0;
 };
 
 const char* certName(int c);

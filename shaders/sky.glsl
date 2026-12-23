@@ -31,21 +31,21 @@ vec3 skyA(vec3 d, vec3 wd, float t) {   // d turns with the backdrop, wd is the 
     vec3 c = mix(S.skyLow.rgb, S.skyMid.rgb, smoothstep(-0.05, S.skyMid.w, el));
     c = mix(c, S.skyTop.rgb, smoothstep(S.skyMid.w * 0.6, 0.85, el));
     float az = atan(d.x, -d.z);
-    vec2 q = vec2(az * 0.42, el * 1.15);
+    vec2 q = vec2(az / TAU, el);  // everything round the horizon in whole turns, so no seam shows
     // Nebula: two warped layers of cloud lit from inside.
-    vec4 n0 = textureLod(uNoise, q * vec2(0.55, 0.9) + vec2(t * 0.0021, 0.0), 0.0);
-    vec4 n1 = textureLod(uNoise, q * vec2(1.3, 2.1) + (n0.ar - 0.5) * 0.35 + vec2(-t * 0.004, t * 0.0015), 0.0);
+    vec4 n0 = textureLod(uNoise, q * vec2(1.0, 1.035) + vec2(t * 0.0021, 0.0), 0.0);
+    vec4 n1 = textureLod(uNoise, q * vec2(3.0, 2.415) + (n0.ar - 0.5) * 0.35 + vec2(-t * 0.004, t * 0.0015), 0.0);
     float cloud = smoothstep(0.42, 0.95, n0.r * 0.65 + n1.r * 0.5);
     c += S.acc[0].rgb * cloud * 0.16 * smoothstep(-0.02, 0.25, el) + S.acc[1].rgb * sq(cloud) * n1.g * 0.22;
     // Aurora: curtains whose folds follow the slow clouds and whose rays are the ridges.
-    float fold = az * 1.4 + (n0.a - 0.5) * 2.2 + t * 0.012;
+    float fold = az * (3.0 / 2.1) + (n0.a - 0.5) * 2.2 + t * 0.012;
     float hem = 0.09 + 0.07 * sin(fold * 2.1) + 0.05 * (n1.a - 0.5);
-    float ray = textureLod(uNoise, vec2(fold * 1.9, 0.11 + t * 0.004), 0.0).g;
+    float ray = textureLod(uNoise, vec2(fold * (2.1 / 3.0 * 17.0 / TAU), 0.11 + t * 0.004), 0.0).g;
     float up = (el - hem) / 0.42;
     float cur = smoothstep(0.0, 0.03, el - hem) * exp(-max(up, 0.0) * 4.2) * (0.35 + 0.9 * sq(ray)) * (0.8 + 0.5 * uPulse.w);
     c += mix(S.acc[1].rgb, S.acc[2].rgb, sat(up * 1.6)) * cur * S.skyLow.w;
     // Stars.
-    vec2 g = vec2(az * 34.0, el * 60.0), id = floor(g);
+    vec2 g = vec2(az * (214.0 / TAU), el * 60.0), id = floor(g);
     float h = hash2(id);
     float star = smoothstep(0.965, 1.0, h) * exp(-dot(fract(g) - 0.5, fract(g) - 0.5) * 42.0) * (0.6 + 0.4 * sin(t * 2.0 + h * 90.0));
     c += vec3(0.8, 0.9, 1.0) * star * S.skyTop.w * smoothstep(0.02, 0.2, el) * (1.0 - cloud);
@@ -74,9 +74,9 @@ vec3 skyB(vec3 d, vec3 wd, float t) {
     float toward = pow(sat(dot(wd, S.sunDir.xyz) * 0.5 + 0.5), 5.0);
     c += S.sunCol.rgb * toward * S.sunCol.w * 0.25;
     // Marbled cloud: ink dropped into milk, lit on the sun's side.
-    vec2 q = vec2(az * 0.36 + t * 0.0016, el * 1.25);
+    vec2 q = vec2(az * (2.0 / TAU) + t * 0.0016, el * 1.25);
     vec4 n0 = textureLod(uNoise, q, 0.0);
-    vec2 wq = q * 1.7 + (n0.ra - 0.5) * 0.55;
+    vec2 wq = q * vec2(1.5, 1.7) + (n0.ra - 0.5) * 0.55;
     vec4 n1 = textureLod(uNoise, wq + vec2(t * 0.0021, 0.0), 0.0);
     vec4 n2 = textureLod(uNoise, wq + vec2(t * 0.0021 + 0.013, 0.012), 0.0);
     float cl = smoothstep(0.46, 0.80, n1.r * 0.7 + n0.r * 0.42) * S.skyTop.w * smoothstep(-0.05, 0.10, el);

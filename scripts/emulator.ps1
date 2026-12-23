@@ -23,10 +23,12 @@ if (-not ((& $RV_ADB devices) -match "^$serial\s")) {
         -WindowStyle Hidden -RedirectStandardOutput $log -RedirectStandardError "$log.err" | Out-Null
     $me.ProcessorAffinity = $mask
 }
-$until = (Get-Date).AddSeconds(240)
+$until = (Get-Date).AddSeconds(420)
 while ((Get-Date) -lt $until) {
-    if ("$(& $RV_ADB -s $serial shell getprop sys.boot_completed 2>$null)".Trim() -eq '1') { break }
-    Start-Sleep -Seconds 2
+    # Up means: said so, and the services an installation needs answer.
+    $r = "$(& $RV_ADB -s $serial shell 'getprop sys.boot_completed; service check notification; service check package; service check mount; service check activity' 2>&1)"
+    if ($r -match '^\s*1\b' -and $r -notmatch 'not found|offline|error') { Start-Sleep -Seconds 5; break }
+    Start-Sleep -Seconds 3
 }
 Get-CimInstance Win32_Process -Filter "Name like 'qemu-system%'" | Where-Object { $_.CommandLine -match $name } | ForEach-Object {
     (Get-Process -Id $_.ProcessId).ProcessorAffinity = (Get-Process -Id $PID).ProcessorAffinity  # only this one: others may be running

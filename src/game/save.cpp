@@ -10,7 +10,7 @@ namespace rv {
 namespace {
 struct Field { const char* name; int Save::*p; };
 const Field kInts[] = {{"music", &Save::music}, {"effects", &Save::effects}, {"haptics", &Save::haptics}, {"quality", &Save::quality}, {"calm", &Save::calm}, {"level", &Save::level},
-                       {"swap", &Save::swap}, {"delay", &Save::delay}, {"reached", &Save::reached}, {"stage", &Save::bestStage}, {"plays", &Save::plays}, {"flips", &Save::flips}, {"mixes", &Save::mixes},
+                       {"swap", &Save::swap}, {"delay", &Save::delay}, {"autotier", &Save::autoTier}, {"reached", &Save::reached}, {"stage", &Save::bestStage}, {"plays", &Save::plays}, {"flips", &Save::flips}, {"mixes", &Save::mixes},
                        {"drops", &Save::drops}, {"kills", &Save::kills}, {"taught", &Save::taught}, {"last", &Save::last}};
 }  // namespace
 
@@ -33,7 +33,7 @@ void Save::load() {
     }
     std::fclose(f);
     reached = clampv(reached, 2, 9), last = clampv(last, 0, 9), level = clampv(level, 0, 2);
-    delay = clampv(delay, -200, 400), music = clampv(music, 0, 100), effects = clampv(effects, 0, 100), quality = clampv(quality, -1, 3);
+    delay = clampv(delay, -200, 400), autoTier = clampv(autoTier, -1, 3), music = clampv(music, 0, 100), effects = clampv(effects, 0, 100), quality = clampv(quality, -1, 3);
 }
 
 void Save::store() const {

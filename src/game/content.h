@@ -12,6 +12,7 @@ struct Env {
     float dp = 2.5f;                        // pixels a dp
     float left = 0, right = 0, top = 0, bottom = 0;  // unsafe edges, pixels
     float hz = 60;
+    int tier = 3;                           // the effects in use
     bool touch = false;
 };
 

@@ -198,7 +198,7 @@ void World::rush(int k) {
 
 void World::stepDirector() {
     Director& D = dir;
-    if (dropping && beat > dropFrom + 0.6 && beat < dropTo - 2 && passed(beat, dBeat, 1)) rush(int(std::floor(beat - dropFrom + 0.01)));
+    if (dropping && setup.mode != Mode::Listen && beat > dropFrom + 0.6 && beat < dropTo - 2 && passed(beat, dBeat, 1)) rush(int(std::floor(beat - dropFrom + 0.01)));
     for (Pend& q : D.pend)
         if (q.at >= 0 && beat >= q.at) {
             if (phase == Phase::Part1 || phase == Phase::Part2 || phase == Phase::Boss) squad(q.f, q.n, q.side);

@@ -2,11 +2,13 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 
 #include "build_stamp.h"
 #include "core/png.h"
 #include "game/platform.h"
+#include "game/save.h"
 #include "game/ui.h"
 
 extern "C" {
@@ -14,6 +16,26 @@ extern const unsigned char rv_models[], rv_models_end[], rv_font[], rv_font_end[
 }
 
 namespace rv {
+
+// Where to begin on a GPU never seen here before; the game goes lower by itself when frames come late.
+static int tierFor(const gpu::Caps& c) {
+    if (!c.mobile) return 3;
+    auto number = [&](const char* after) {
+        const char* p = std::strstr(c.name, after);
+        while (p && *p && (*p < '0' || *p > '9')) ++p;
+        return p ? std::atoi(p) : 0;
+    };
+    if (std::strstr(c.name, "Adreno")) {
+        const int n = number("Adreno");
+        return n >= 730 ? 2 : (n >= 640 ? 1 : 0);
+    }
+    if (std::strstr(c.name, "Mali-G") || std::strstr(c.name, "Immortalis")) {
+        const int n = number("-G");
+        return n >= 700 ? 2 : ((n >= 76 && n < 100) || n >= 610 ? 1 : 0);
+    }
+    if (std::strstr(c.name, "Xclipse")) return 2;
+    return 1;
+}
 
 int App::run(int argc, char** argv) {
     if (!parseArgs(argc, argv, args_)) return 2;
@@ -65,7 +87,12 @@ bool App::start() {
     geometry();
     // Which effects: asked for, else by the kind of machine (the game may change it later).
     int tier = args_.tier;
-    if (tier < 0) tier = gpu::caps().mobile ? 1 : 3;
+    if (tier < 0) {
+        Save kept;
+        if (!args_.fresh) kept.load();
+        tier = kept.quality >= 0 ? kept.quality : (kept.autoTier >= 0 ? kept.autoTier : tierFor(gpu::caps()));
+    }
+    env_.tier = tier;
     pic_.d.init();
     const double t0 = nowSeconds();
     if (windowed_) {
@@ -218,7 +245,7 @@ void App::frame() {
     float dt = args_.fixed ? 1.0f / 60 : float(clampv(t0 - last_, 0.0, 0.1));
     dt *= args_.speed;
     last_ = t0;
-    if (const int t = content_->wantTier(); t >= 0 && t != render_.tier().level) render_.setTier(Tier::of(t));
+    if (const int t = content_->wantTier(); t >= 0 && t != render_.tier().level) render_.setTier(Tier::of(t)), env_.tier = t, content_->resize(env_);
     if (content_->wantCalm()) render_.calm();
     pic_.d.clear();
     pic_.post = Post{};

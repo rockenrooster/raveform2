@@ -19,6 +19,7 @@ bool parseArgs(int argc, char** argv, Args& a) {
         else if (is("--fixed")) a.fixed = true;
         else if (is("--fresh")) a.fresh = true;
         else if (is("--no-hud")) a.noHud = true;
+        else if (is("--flow")) a.flow = true;
         else if (is("--scene")) str(a.scene, sizeof a.scene, v), ++i;
         else if (is("--shot")) str(a.shot, sizeof a.shot, v), ++i;
         else if (is("--frames")) a.frames = std::atoi(v), ++i;

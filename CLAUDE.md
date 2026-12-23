@@ -1,0 +1,48 @@
+# RAVEFORM 2 — notes for Claude sessions
+
+The sequel to `..\Raveform`: a twin-stick rhythm shooter on a giant record with two sides. Read `docs/DESIGN.md` (vision, rules,
+the ten records), then `docs/PROGRESS.md` (what is done, measured, decided, open). Everything is made in code: models, typefaces,
+music, sounds, icon. The engines are this project's own: LACQUER (Vulkan 1.1 renderer) and STYLUS (synthesis at 48 kHz).
+
+## Commands (PowerShell 7, repo root; every script dot-sources `scripts\env.ps1`: 4 cores, tool paths)
+
+| Task | Command |
+|---|---|
+| Platform libraries at pinned commits (SDL3, volk, Vulkan headers) | `scripts\fetch-deps.ps1` |
+| Build the desktop game and tools (`dev` = RelWithDebInfo). Do not pipe it through `Select -Last`: errors get lost | `scripts\build.ps1 [-Target raveform2,raveform2_headless,raveform2_forge]` |
+| One picture (`captures\name.jpg`), or a strip | `scripts\shot.ps1 name -NoBuild -A '--scene play --record 3 --phase boss --at 12 --bot steady --seed 5' -Frames 60 [-Strip 9 -Step 14]` |
+| Every screen | `scripts\shots.ps1 [-Names title,crate,drop] [-Record 5]`; side by side: `sh tools/sheet.sh out.jpg columns width a.jpg b.jpg ...` |
+| Play it on the PC (a window, sound: only when the owner asks) | `build\dev\raveform2.exe` |
+| Balance: bots play every record | `build\dev\raveform2_headless.exe sim [--record n] [--seeds n] [--skill -1..2] [--level 0..2] [--set] [--why] [--trace]` |
+| Determinism | `build\dev\raveform2_headless.exe same` |
+| Sound into files (the PC stays silent) | `raveform2_headless.exe song n A\|B\|drop level seconds out.wav`, `demo n out.wav`, `medley out.wav`, `shots out.wav`; `python -I -B tools\hear.py x.wav --png x.png` |
+| Loudness trims after a change to a song or a voice | `raveform2_headless.exe levels src\audio\trims.inc`, then rebuild |
+| Models and typefaces after a change in `src\forge` | `build\dev\raveform2_forge.exe assets models\|font` (a third argument names the only models sculpted finely: for drafts) |
+| The app icon | `python -I -B tools\make_icon.py --install` |
+| APK (never edit `src`, `shaders`, `assets` while it runs) | `scripts\build-android.ps1 [-Config dev\|release] [-Emulator]` -> `build\apk\` |
+| This project's emulator (off screen, silent) | `scripts\emulator.ps1` / `-Stop`; drive it: `scripts\emu.ps1 -Install -Start -A '...' -Do 'tap 1200 900; wait 2; shot a; log'` |
+| The shared phone | `scripts\phone.ps1 -Install -A '...' -Wait 25 -Shot x`; several measurements in one turn: `scripts\phone-bench.ps1 -Apk build\apk\raveform2-dev.apk -Runs 'name\|args',...` |
+
+Arguments (argv; on Android the `args` extra of debuggable builds): `--scene game|play|look|low|sheet`, `--record 1..10`, `--phase
+part1|pick1|part2|pick2|bossin|boss|drop|runout`, `--at beats`, `--screen title|crate|settings|pause|result|over`, `--cuts
+harmony:3,splash:1|random:8|hype`, `--bot steady|child|new`, `--seed n`, `--tier 0..3`, `--seconds n` (measure, log `RVBENCH`),
+`--side A|B`, `--shot x.png --frames n`, `--strip n --strip-step n`, `--res WxH`, `--fixed`, `--fresh`, `--no-hud`, `--no-audio`,
+`--silent`, `--offscreen`, `--validate`.
+
+## Owner's rules
+
+- Visuals and sound must wow: the bar is above the first game. Engines from scratch, no engine code from the other games.
+- Beatable with the auto-aim alone (the bots never aim). No subagents unless asked.
+- PC runs silent and off screen, at most 4 cores; no web build on the PC; own emulator only, shut down after use.
+- Phones are shared: `-s <serial>` always, the lock in `..\Raveform\captures\locks\`, never over another app, force-stop only
+  `dev.raveform2.game`. The OnePlus 12R only when the owner says so.
+- Never write into a sibling game's folder. Publishing (GitHub, Pages, a release key) needs the owner's yes.
+- You cannot hear or see motion: report measurements, not that something sounds good.
+
+## Conventions
+
+C++20, no exceptions, no RTTI, warnings are errors. `src/sim` is deterministic (120 steps a second of song time, own
+trigonometry, no allocation, `World` is one flat struct copied whole for REWIND). `World::evs` is reset by the caller before each
+step; the caller performs the rewind on `Ev::RewindUse`. What is poured into the liquid every frame goes through
+`DrawList::pour*` (scaled by frame time); what happens once is added whole. The sound thread never allocates or locks. Text on
+screen: capitals, digits and common punctuation only.

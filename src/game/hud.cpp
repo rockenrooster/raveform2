@@ -124,6 +124,7 @@ void Game::tap(int id) {
         case 53:
             save_.quality = save_.quality >= 3 ? -1 : save_.quality + 1;
             if (save_.quality >= 0) wantTier_ = save_.quality;
+            else save_.autoTier = -1;  // it finds its own way down again
             break;
         case 54: save_.level = (save_.level + 1) % 3; break;
         case 55: save_.swap ^= 1; break;
@@ -363,8 +364,8 @@ void Game::uiPlay() {
         ui_.text("FLIP", x, y, 11.5f * dp, kGroove, rgba(0xffffff), {kMid, 0.04f, 0, 3.2f * dp, rgba(0x0a0a18, 0.85f)});
         hot(1, x, y, r * 2.35f, r * 2.35f, true);
     }
-    // DROP: fills with the crowd's hype.
-    if (mode_ != sim::Mode::Listen) {
+    // DROP: fills with the crowd's hype. (LISTEN gives it away.)
+    {
         const float x = bx(182 * dp), y = H - env_.bottom - 54 * dp, full = q.hype >= 1 && !w_->building && !w_->dropping ? 1.0f : 0.0f;
         const float r = 33 * dp * (pressed_ == 2 ? 0.92f : 1.0f) * (1 + (full > 0 ? 0.10f : 0.02f) * m_.kick);
         dropGlow_ = damp(dropGlow_, full, 8, 0.016f);
