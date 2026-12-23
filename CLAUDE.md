@@ -11,6 +11,7 @@ music, sounds, icon. The engines are this project's own: LACQUER (Vulkan 1.1 ren
 | Platform libraries at pinned commits (SDL3, volk, ENet, Vulkan headers) | `scripts\fetch-deps.ps1` |
 | Build the desktop game and tools (`dev` = RelWithDebInfo). Do not pipe it through `Select -Last`: errors get lost | `scripts\build.ps1 [-Target raveform2,raveform2_headless,raveform2_forge]` |
 | One picture (`captures\name.jpg`), or a strip | `scripts\shot.ps1 name -NoBuild -A '--scene play --record 3 --phase boss --at 12 --bot steady --seed 5' -Frames 60 [-Strip 9 -Step 14]` |
+| A film with its own sound (silent on the PC; also the way to measure the mix of real play: `tools\hear.py` on its sound) | `scripts\film.ps1 name -Seconds 12 -A '--scene play --record 7 --phase part2 --at 0 --cuts hype --bot steady --seed 5 [--music 0\|--effects 0]'` |
 | Every screen | `scripts\shots.ps1 [-Names title,crate,drop] [-Record 5]`; side by side: `sh tools/sheet.sh out.jpg columns width a.jpg b.jpg ...` |
 | Play it on the PC (a window, sound: only when the owner asks) | `build\dev\raveform2.exe` |
 | Balance: bots play every record | `build\dev\raveform2_headless.exe sim [--record n] [--seeds n] [--skill -1..2] [--level 0..2] [--set] [--why] [--trace]` |

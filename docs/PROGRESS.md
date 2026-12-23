@@ -19,7 +19,9 @@ Started 2026-12-22. Version 0.1.0, nothing published, no release key made (both 
 
 ## Measured
 
-- Music: -8.4 to -9.9 LUFS (louder moments), peak -0.4 dB; the kick stands 7 to 13 dB over the bass in the four-to-the-floor songs.
+- **Real play, with everything that sounds in it** (`film.ps1`, twelve seconds a record): -9.8 to -11.8 LUFS in ordinary play, -9.4 to
+  -9.9 in every record's drop; the bass or the sub is the loudest band in eight of the ten drops (within 2 dB in the other two).
+- Music alone: -8.4 to -9.9 LUFS (louder moments), peak -0.4 dB; the kick stands 7 to 13 dB over the bass in the four-to-the-floor songs.
   Against the first game's medley: 235 partials at once instead of 144, wider, brighter, 4 dB louder at the same crest factor.
 - **Motorola One 5G Ace** (Adreno 619, 60 Hz, tier 0: 1200x540 filled up to 2400x1080), GPU a frame: 13.3 ms in ordinary play with
   smoothed edges, 14.8 in a drop with both worlds on the screen (it was 30 to 37 at first). Five and a half minutes through every
@@ -36,6 +38,12 @@ Started 2026-12-22. Version 0.1.0, nothing published, no release key made (both 
   whole record and 92 comparisons without a difference. Between the Moto and the PC over Wi-Fi: 34 comparisons without a difference,
   5 to 9 ms apart, 5 waiting frames in 70 seconds.
 - The simulation's bits: all ten records from the first beat to the last, with one player and with two, equal on ARM and x86.
+
+## Found by filming real play and fixed
+
+- In a drop's crowd the notes the needle plays on the enemies stood 8 dB over the song (up to 47 voices) and buried its bass. One of
+  each pitch at a time now, softer the more there are, and held 10 dB under the song; the drop itself is 2 dB louder.
+- The title's name turned dark before the sky behind it had turned bright.
 
 ## Found on the phone and fixed
 

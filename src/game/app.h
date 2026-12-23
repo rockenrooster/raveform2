@@ -33,7 +33,7 @@ private:
     Args args_;
     SDL_Window* win_ = nullptr;
     SoundOut sound_;
-    std::FILE* film_ = nullptr;
+    [[maybe_unused]] std::FILE* film_ = nullptr;  // (desktop only)
     SDL_Gamepad* pad_ = nullptr;
     ModelPack models_;
     FontPack font_;
