@@ -5,7 +5,7 @@ is a signed release `build-<commits>` (first: build-25). The release key is in `
 owner should keep one more elsewhere. The title's UPDATE button downloads a newer release, checks its sum and signer and hands it to
 Android's installer.
 
-## The owner's third verdict (2026-12-23): the bullets are the tune, kicks come from cuts; the game against its plan (build 47 on)
+## The owner's third verdict (2026-12-23): the bullets are the tune, kicks come from cuts; the game against its plan (build 49)
 
 "You missed that the main notes should be the bullet notes like Raveform 1", "drum kicks should only come from powerups, otherwise the kicks
 should be quiet", "then audit against the plan, then fix, then release".
@@ -27,6 +27,9 @@ should be quiet", "then audit against the plan, then fix, then release".
   HEADPHONES, BACKSPIN, REWIND) shows nothing with a bot that is hardly ever hit.
 - Effects stand 4.7 to 12 dB under the song (`scripts\mix.ps1`, headliners too): the same effect several times on one moment is one sound now.
 - Balance after all of it: whole sets won by both bots, scores within 9 % of the certifications' par. All ten songs: roughness 0.018 to 0.036.
+- **On the Moto, GitHub's APK by touch,** title to the headliner of the first record: 59.9 frames a second, none late, no dropouts, sound 5 to 18 % of
+  its time, 37 ms to the ear, 50 to 53 to the glass. SILENCE and a drop of record 7 with sixteen cuts aboard: 0 of 719 frames late, GPU 13.8
+  and 14.2 ms, sound 28 % (peaks 62 %). The simulation's bits on its ARM as on the PC (20 of 20). B2B on the PC: no repair, no stall.
 
 ## The owner's second verdict (2026-12-23) and the answer (builds 36 to 45)
 

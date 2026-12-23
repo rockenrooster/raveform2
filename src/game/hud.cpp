@@ -459,7 +459,7 @@ void Game::uiPlay() {
     // What to do, said once.
     if (mode_ == sim::Mode::Set) {
         const double in = w_->beat - w_->start;
-        if (w_->phase == Phase::LeadIn && in > 5) hint(0, "LEFT THUMB FLIES.|YOUR SHIP FIRES BY ITSELF.", 7);
+        if (w_->phase == Phase::LeadIn && in > 5) hint(0, "LEFT THUMB FLIES. YOUR SHIP FIRES:|ITS SHOTS PLAY THE TUNE.", 7);
         if (w_->phase == Phase::Part1 && in > 17) hint(1, "THE NEEDLE PLAYS THE RECORD.|WHAT IT TOUCHES FIRES.", 6);
         if (w_->phase == Phase::Part1 && in > 33 && q.flips == 0) hint(2, "FLIP THE RECORD TO THE OTHER SIDE.|ON THE BEAT IS BEST.", 14);
         if (w_->phase == Phase::Part1 && q.xp > 6 && q.level == 0) hint(6, "THEY DROP NOTES. GATHER THEM:|ENOUGH OF THEM MAKE A CUT.", 6);

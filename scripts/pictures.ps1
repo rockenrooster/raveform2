@@ -11,7 +11,7 @@ $all = [ordered]@{
     mash  = @("$p --record 7 --side B --seed 5 --phase part1 --at 26 --no-hud", 40)
     boss  = @("$p --record 1 --seed 5 --phase boss --at 12", 60)
     choir = @("$p --record 9 --seed 14 --phase bossdead --at 4.6 --no-hud", 170)
-    cuts  = @("$p --record 2 --seed 5 --phase part2 --at 10 --cuts hi-hats:2,laser:2,quills:2,blot:1,sidechain:2,feedback:2,harmony:2", 40)
+    cuts  = @("$p --record 2 --seed 5 --phase part2 --at 0 --cuts hi-hats:2,laser:2,quills:2,blot:1,sidechain:2,feedback:2,harmony:2", 472)
     '5'   = @("$p --record 5 --seed 11 --phase part2 --at 44 --cuts random:10", 60)
 }
 $do = @($(if ($Names.Count) { $Names } else { $all.Keys }) | ForEach-Object { [pscustomobject]@{ n = "$_"; a = $all["$_"][0]; f = $all["$_"][1] } })
