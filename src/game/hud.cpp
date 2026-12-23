@@ -626,7 +626,7 @@ void Game::uiTrio() {
             const sim::CutDef& C = sim::kCut[c];
             const int lv = mine().cut[c];
             g.title = C.name;
-            if (calm && lv > 0) std::snprintf(g.t, sizeof g.t, "%s: %s", C.brief, C.what[minv(lv, 2)]);
+            if (calm && lv > 0 && sim::Cut(c) != sim::Cut::Rewind) std::snprintf(g.t, sizeof g.t, "%s: %s", C.brief, C.what[minv(lv, 2)]);
             else std::snprintf(g.t, sizeof g.t, "%s", calm ? C.what[0] : C.brief);
             for (int m = 0; m < sim::kMashes; ++m) {  // what it goes together with, once the other half is aboard
                 const sim::MashDef& q = sim::kMash[m];
@@ -647,7 +647,7 @@ void Game::uiTrio() {
             for (int b = a + 1; b < 3; ++b) {
                 Sign &p = sign[a], &q = sign[b];
                 if (p.c < 0 || q.c < 0 || p.top > q.top + q.tall || q.top > p.top + p.tall) continue;
-                const float gap = wide * 0.92f - std::fabs(q.x - p.x);
+                const float gap = wide * 1.04f - std::fabs(q.x - p.x);
                 if (gap <= 0) continue;
                 const float way = (q.x != p.x ? q.x > p.x : b > a) ? 0.5f : -0.5f;
                 p.x = clampv(p.x - gap * way, x0, x1), q.x = clampv(q.x + gap * way, x0, x1);

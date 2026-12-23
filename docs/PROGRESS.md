@@ -5,7 +5,7 @@ is a signed release `build-<commits>` (first: build-25). The release key is in `
 owner should keep one more elsewhere. The title's UPDATE button downloads a newer release, checks its sum and signer and hands it to
 Android's installer.
 
-## "Audit again keeping in mind the spirit of raveform" (the owner, 2026-12-23): the swarm is back (build 50 on)
+## "Audit again keeping in mind the spirit of raveform" (the owner, 2026-12-23): the swarm is back (build 51)
 
 The first audit held the game against its own plan; this one against the first game. Both were measured the same way (DESIGN.md, section 0): a bot
 that never aims, looking through the game's camera. **RAVEFORM 2 played the song and had lost the swarm:** 4 to 18 enemies on the screen where the first
@@ -23,6 +23,12 @@ first drop after 53 to 109 seconds or never, no pick-ups, a multiplier that ende
   Certifications go by the record's own part of it, set anew from the steady bot's runs.
 - **Measured:** 38 to 120 on the screen, 300 to 490 as it drops, 1,300 to 10,000 kills a minute, first drop after 23 to 31 seconds in every run; hits as
   before or fewer (the clumsy bot 1 to 4 a record, whole sets won by both). B2B in step (30 comparisons, no repair), every run repeatable.
+- **On the Moto:** the heaviest scenes (a climb with its full curtain, the drops of records 7 and 10 with fourteen cuts and two singles, part 2 of record
+  9): 59.9 frames a second, none late, GPU 13.4 to 14.0 ms, sound 19 to 43 % of its time. GitHub's APK by touch from the first record's lead-in through
+  both drops, a single, the calm and a REWIND in the headliner's fight: none late, no dropouts, 37 ms to the ear, 51 to 53 to the glass. The
+  simulation's bits on its ARM as on the PC.
+- Playing slowly by touch showed what the bots never would: a drop earns several cuts and the calm offered them all, a minute of standing still. It
+  offers one now (as the first game's break), the others open in the next fight.
 - With the swarm QUILLS (+55 % kills) and ENCORE (+99 % score) stood far out and are weaker now. One pot of colour for all who fall: in LOCKED GROOVE's
   drop their ink had turned the whole floor pale.
 

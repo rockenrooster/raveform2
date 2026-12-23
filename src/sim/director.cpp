@@ -305,9 +305,9 @@ void World::stepDirector() {
             break;
         }
         case Phase::Pick1:
-        case Phase::Pick2: {  // the calm: until everybody has their cut, then on with it at a bar line, not at once
+        case Phase::Pick2: {  // the calm: until everybody has their one cut, then on with it at a bar line, not at once (more that were earned open in the next fight)
             bool all = beat - start >= 8;
-            for (int i = 0; i < players; ++i) all = all && ((chosen[i] && p[i].owed == 0) || !p[i].here || p[i].down);
+            for (int i = 0; i < players; ++i) all = all && (chosen[i] || !p[i].here || p[i].down);
             if (all && phaseEnd > 1e11) phaseEnd = std::floor(beat / 4 + 1e-9) * 4 + (beat - std::floor(beat / 4) * 4 > 2.5 ? 8 : 4);
             if (beat >= phaseEnd) phaseTo(phase == Phase::Pick1 ? Phase::Part2 : Phase::BossIn);
             break;

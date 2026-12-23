@@ -433,7 +433,7 @@ void World::phaseTo(Phase ph) {
             for (int i = 0; i < players; ++i) {
                 if (trio[i].open) ++p[i].owed;
                 chosen[i] = !p[i].here, trio[i].open = false;
-                openTrio(i, 28);
+                openTrio(i, 20);
             }
             break;
         case Phase::Part2:
@@ -655,8 +655,8 @@ void World::stepTrio(int i) {
     if (!q.here || q.down) return;
     const bool fight = phase == Phase::Part1 || phase == Phase::Part2 || (phase == Phase::Boss && !boss.dead);
     if (!T.open) {  // earned ones open on a bar line, wherever the fight is
-        const bool bar = std::floor(beat / 4) != std::floor((beat - double(dBeat)) / 4), calm = phase == Phase::Pick1 || phase == Phase::Pick2;
-        if (q.owed > 0 && bar && (calm || (fight && !building && !dropping))) --q.owed, chosen[i] = false, openTrio(i, calm ? 28 : 16);
+        const bool bar = std::floor(beat / 4) != std::floor((beat - double(dBeat)) / 4);
+        if (q.owed > 0 && bar && fight && !building && !dropping) --q.owed, chosen[i] = false, openTrio(i, 16);
         return;
     }
     if (beat < T.from + 1) return;  // not by accident: nothing can be taken for a beat, and then only by staying in it

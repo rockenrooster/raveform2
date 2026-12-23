@@ -88,7 +88,7 @@ the first game: its own `--sim crowd`, 2026-12-23). Whoever changes the rules me
 - **Notes and cuts** (upgrades). The fallen leave notes; the ship draws them in from 3.6 m. A full meter earns a cut: on the next bar line
   three rings open round the ship, wherever the fight is. Nothing can be taken for a beat; then the one you stay in for two beats is yours.
   Inside a ring you cannot be hurt and bodies are pushed out. After four bars the nearest ring is taken. A level also blows the crowd
-  back at once. Each calm between two parts gives one more. About nine cuts in the first record, four in the last. They last the run.
+  back at once. Each calm between two parts gives one more, and only one: what a drop has earned beyond it opens in the next fight. About nine cuts in the first record, four in the last. They last the run.
 - **Mashups.** Two dots on both halves put the gold ring into the next choice. Every sign names what its cut goes together with.
 - **Two hands are better than one.** A thumb on the stick fires twice as often as the ship by itself (4, 6, 8, 12 shots a beat by the
   SEQUENCER's level, against 2, 4, 6, 8). A shot that is a note of the tune is heavier and goes through one more; those between are lighter.
