@@ -121,7 +121,7 @@ private:
         bool used = false;
     };
     // from: 0 the pattern, 1 the drop's, 2 and 3 a riff's; len: beats it is held, 0 as written; midi: this note, whatever the step says.
-    // pan: added, in tenths; sung: a note of the tune.
+    // pan: added, in tenths; sung: a note of the tune (2: a strong one, the melody's).
     struct Due { double beat; int track, step; u8 from; float vel = 1; i8 oct = 0; float len = 0; u8 midi = 0; i8 pan = 0; u8 sung = 0; };
 
     static constexpr int kBuilders = 4;
@@ -129,7 +129,7 @@ private:
     void run(const Cmd& c);
     void sixteenth(i64 n);
     void shoot(int track, double beat, int aBeat, float swing);   // the notes of the ship's shots in this sixteenth
-    void tuneNote(int track, int midi, double when, float vel, float len, bool rich);
+    void tuneNote(int track, int midi, double when, float vel, float len, bool rich, bool strong);
     int under(int midi, double beat, int which) const;            // a chord tone a third or more below a note of the tune
     void add(const Due& d) { if (dues_ < 256) due_[dues_++] = d; }
     void playStep(int track, const Step& s, double beat, bool four, float restBeats);

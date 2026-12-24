@@ -18,9 +18,10 @@ struct SideP {          // one world's colours, linear light
     vec4 vinyl;         // rgb of the record, w reflectance
     vec4 groove;        // rgb of the light the grooves throw, w rainbow (diffraction) strength
     vec4 acc[4];        // accents: primary, secondary, third, the ship's own
-    vec4 body[2];       // enemies: shell, heart
+    vec4 body[2];       // metal and porcelain: shell, heart
     vec4 danger;        // rgb of whatever hurts, w its heart's brightness
     vec4 amb;           // rgb from above, w exposure
+    vec4 foe[2];        // the enemies' own colour, which nothing else wears, and its partner
 };
 
 layout(set = 0, binding = 0, std140) uniform FrameU {
@@ -38,7 +39,7 @@ layout(set = 0, binding = 0, std140) uniform FrameU {
     vec4 uNeedle;       // x angle, y direction (+1 / -1), z brightness, w length of its trail (1 / radians)
     vec4 uDisc;         // x radius, y label radius, z the backdrop's turn, w 1 / (2 x domain half)
     vec4 uTier;         // x 0..3, y reflections, z reduce flashing, w the share of the scene's size drawn
-    vec4 uLabel;        // x the label's design, y..w its seed
+    vec4 uLabel;        // x the label's design, y how much lower the sky hangs, z the other side's needle, w the accent of side B's
     SideP uSide[2];
     vec4 uLamp[16];     // eight lamps: xyz, w reach (1 / metres); rgb, w cone's aim is implied by the light map
     vec4 uSpec[16];     // 64 bands of the spectrum
@@ -119,6 +120,26 @@ vec3 bend(vec3 p) {
 vec4 project(vec3 p) { return uVP * vec4(p, 1.0); }
 
 vec2 domainUv(vec2 p) { return p * uDisc.w + 0.5; }  // the ground's textures: light, ink, waves
+
+// ---- The needle's light is under the record --------------------------------------------------------------------------
+// How far aside (xy, metres) the eye sees what lies under the point p of the surface: the vinyl bends the look downwards, so even a flat one goes
+// no more than 0.9 times as far sideways as down. At the rim the light comes up to the diamond that runs there. z: how sharp it looks from here
+// (softer far away, or it would be lost there).
+vec3 under(vec2 p, float r) {
+    vec2 d = p - uEye.xz;
+    float l = length(d);
+    return vec3(d * (0.9 * 0.67 * smoothstep(uDisc.x, uDisc.x - 5.0, r) / (uEye.y + 0.74 * l)), 3.4 / (1.0 + 0.03 * l));
+}
+// The line's brightness at a point under the record: the way up through the vinyl has softened it. It comes out from under the label.
+float needleGlow(vec2 p, vec2 way, float sharp) {
+    float off = dot(p, vec2(-way.y, way.x)) * sharp;
+    return (0.88 / (1.0 + off * off) + 0.20 / (1.0 + 0.1 * off * off)) * smoothstep(uDisc.y * 0.6, uDisc.y * 1.25, dot(p, way));
+}
+// Its colour through pearl: of the side's accents the one that stands out best, and never a pale one.
+vec3 needleInk() {
+    vec3 c = uLabel.w < 0.5 ? uSide[1].acc[0].rgb : (uLabel.w < 1.5 ? uSide[1].acc[1].rgb : uSide[1].acc[2].rgb);
+    return c * min(0.9, 0.22 / max(lum(c), 0.01));
+}
 
 // ---- Octahedral directions -------------------------------------------------------------------------------------------
 vec2 octEncode(vec3 n) {

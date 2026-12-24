@@ -34,6 +34,19 @@ vec3 surfaceA(vec3 p, vec3 N, vec3 V, vec3 shell, vec3 heart, vec4 mat, float gl
     return c;
 }
 
+// An enemy. It has to be told at a glance from the floor, the effects and our own shots, so it mirrors nothing (chrome among coloured lights is
+// camouflage) and no coloured light reaches it: a solid thing in the one colour nobody else wears, lit from above, with a dark line round it that
+// parts it from whatever glows behind.
+vec3 surfaceFoe(vec3 N, vec3 V, vec3 body, vec3 heart, vec4 mat, float glow, float b) {
+    float NV = sat(dot(N, V)), top = 0.5 + 0.5 * N.y;
+    vec3 c = mix(body, heart, sat(mat.a + mat.b));
+    c *= mix(0.38 + 0.62 * top * top, 0.84 + 0.36 * top, b);                              // (never so bright that its colour goes white: white is ours)
+    c += heart * (mat.b * min(glow, 2.0) * (0.7 + 0.3 * uPulse.x) * mix(0.36, 0.10, b));
+    float shine = pow(sat(dot(N, normalize(V + vec3(0.25, 1.0, 0.15)))), 40.0) * (1.0 - 0.6 * mat.g);
+    c += mix(heart * 0.4 + 0.15, vec3(0.45), b) * shine;
+    return mix(c, mix(vec3(0.004), uSide[1].acc[3].rgb * 0.10, b), smoothstep(mix(0.38, 0.32, b), 0.10, NV) * 0.92);
+}
+
 vec3 surfaceB(vec3 p, vec3 N, vec3 V, vec3 shell, vec3 heart, vec4 mat, float glow) {
     SideP S = uSide[1];
     float metal = mat.r, rough = mat.g, NV = sat(dot(N, V));

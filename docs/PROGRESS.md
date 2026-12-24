@@ -5,6 +5,37 @@ is a signed release `build-<commits>` (first: build-25). The release key is in `
 owner should keep one more elsewhere. The title's UPDATE button downloads a newer release, checks its sum and signer and hands it to
 Android's installer.
 
+## "Why is the record laser thing so jumpy", "less bright, or below the surface", "hard to tell apart what are enemies and what are my bullets" (the owner on build 54; answered with build 55)
+
+**The needle** went round in steps of a sixteenth on purpose (since build 37, "everything keeps the beat"). To the eye the biggest and brightest thing on the
+record stuttered. Measured on the Moto's glass, picture by picture (`RVBENCH glide`, development builds: where the needle stood in every picture shown, and when):
+
+| | build 54 | now |
+|---|---|---|
+| Pictures in which it stands still | 47 % | none |
+| Pictures in which it leaps (1.8 times its way or more) | 25 % | none |
+| How far off an even way, typically / at worst | 16.7 / 54 ms | 0.5 to 0.7 / 3 to 4 ms |
+
+It glides now, also through a rewind and while a partner's phone keeps the world waiting. Its light is **under** the vinyl (`under`, `needleGlow` in
+`common.glsl`): it comes up through the grooves, softened, displaced as the eye moves (the vinyl bends the look), covered by the label and by what lies on the
+record; a swell on every beat. The blade that stood over everything and its glare are gone. On the bright side it has the accent that stands out best from pearl.
+
+**Who is who.** Since build 54 the bolts had their note's colour, from the same three accents as the swarm, the enemies' hearts, the notes and the liquid; the
+enemies themselves were chrome that mirrored the light show. In a bot's play on all twenty sides (`scripts\who-is-who.ps1`, distances in OKLab, 0.10 is clear):
+
+| | build 54 | now |
+|---|---|---|
+| Enemies as good as in a bullet's colour (closer than 0.12) | 36 % | 2 % |
+| From an enemy to the bullets, typically | 0.145 | 0.273 |
+| How far an enemy stands out from what is round it, typically | 0.202 | 0.266 |
+| The faintest tenth of them | 0.098 | 0.175 |
+
+What changed (DESIGN.md section 10, "Who is who"): a colour of their own for the enemies of every side, solid, with a dark line round them (`surfaceFoe`); our
+shots white light on side A, ink on side B, as round sweeps instead of angles; notes, singles and cells gold (the first game's rule); the liquid half as strong
+and never in the enemies' colour, clear round whatever stands on the floor; flashes shorter and smaller, strings thinner; two lamp colours on the floor, not three.
+
+**The stage's lasers** fired on every shot since build 54 (up to 21 a second). Only the strong notes do now: two to four a second, as before.
+
 ## "The bullets still don't play the main tone notes" (the owner on build 52; answered with build 54)
 
 They were right, and my check had asked the wrong question. It proved that every note of the tune fell on some shot and that the tune was loud enough *on

@@ -46,6 +46,7 @@ public:
     virtual bool done() const = 0;                    // it wants to close
     virtual int wantTier() = 0;                       // a tier to change to, or -1
     virtual void report() {}                          // measurements: a line about the sound
+    virtual double gliding() const { return 0; }      // measurements: the beat at which the picture's needle stands
     virtual void tooSlow() = 0;                       // even the smallest picture comes late
     virtual bool wantCalm() = 0;                      // the ground should be cleared
 };

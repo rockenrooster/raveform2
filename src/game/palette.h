@@ -11,6 +11,7 @@ struct RecordLook {
     int props[2];
     float propR[2], propScale[2];
     int label;            // the label's design
+    int needle[2];        // which accent the needle's light has: under pearl the one that stands out best from it
 };
 constexpr int kRecords = 10;
 const RecordLook& recordLook(int i);

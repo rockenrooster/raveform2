@@ -30,6 +30,7 @@ public:
     int wantTier() override;
     void tooSlow() override;
     void report() override;
+    double gliding() const override { return needleBeat_; }
     bool wantCalm() override { const bool c = calm_; calm_ = false; return c; }
 
 private:
@@ -154,6 +155,7 @@ private:
     int pastN_ = 0, pastAt_ = 0;
     i64 pastTick_ = 0;
     float rewind_ = 0, rewindFrom_ = 0;
+    double between_ = 0;              // beats from the state shown to the moment the rewind is at
     int rewindBack_ = 0;
 
     // Hands.
@@ -220,6 +222,7 @@ private:
     int partLv_ = 0;                  // how much of the band this part has now
     double thump_[4] = {-99, -99, -99, -99};  // the last low thump: their blast, ours, an enemy that lands, a headliner's step
     double tickBeat_ = -99;           // the last tick of the needle
+    double needleBeat_ = 0;           // where the picture's needle stands
     bool deep_ = false;               // SLOW JAM: the song is muffled
     float slowFor_ = 0;               // seconds of slow motion left
     double lootBeat_ = -99;           // notes gathered in a row climb the scale

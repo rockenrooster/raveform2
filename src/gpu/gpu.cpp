@@ -78,6 +78,10 @@ VkExtent2D g_swapExtent{};
 bool g_timed = false;          // the driver tells when a picture reached the glass
 u32 g_shown = 0;               // its number
 double g_madeAt[64] = {}, g_pictureOf = 0;
+#if defined(RV_DEV)
+double g_tag = 0, g_tagAt[64] = {};
+std::vector<OnGlass> g_glass;
+#endif
 float g_display = 0;
 std::vector<VkImageView>* g_swapViews = nullptr;
 std::vector<Fb>* g_swapFbs = nullptr;
@@ -1175,6 +1179,9 @@ void endFrame(bool) {
         VkPresentTimesInfoGOOGLE times{VK_STRUCTURE_TYPE_PRESENT_TIMES_INFO_GOOGLE};
         times.swapchainCount = 1, times.pTimes = &when;
         g_madeAt[g_shown & 63] = g_pictureOf;
+#if defined(RV_DEV)
+        g_tagAt[g_shown & 63] = g_tag;
+#endif
         if (g_timed) p.pNext = &times;
         const VkResult r = vkQueuePresentKHR(g_queue, &p);
         if (g_timed && r == VK_SUCCESS) {
@@ -1185,6 +1192,9 @@ void endFrame(bool) {
                 if (g_shown - past[i].presentID >= 60 || g_madeAt[past[i].presentID & 63] <= 0) continue;
                 const float late = float(double(past[i].actualPresentTime) * 1e-9 - g_madeAt[past[i].presentID & 63]);
                 if (late > 0.004f && late < 0.25f) g_display = g_display > 0 ? g_display + (late - g_display) * 0.04f : late;
+#if defined(RV_DEV)
+                if (g_glass.size() < 20000) g_glass.push_back({g_tagAt[past[i].presentID & 63], double(past[i].actualPresentTime) * 1e-9});
+#endif
             }
         }
         if (r == VK_ERROR_OUT_OF_DATE_KHR) g_swapStale = true;
@@ -1203,6 +1213,10 @@ void endFrame(bool) {
 
 void pictureOf(double when) { g_pictureOf = when; }
 float displayDelay() { return g_display; }
+#if defined(RV_DEV)
+void tag(double v) { g_tag = v; }
+const std::vector<OnGlass>& onGlass() { return g_glass; }
+#endif
 
 bool capture(u8* rgba) {
     if (g_captureFrame < 0) return false;

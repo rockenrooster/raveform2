@@ -960,12 +960,13 @@ void Game::events(DrawList& d) {
 void Game::stepWorld(float dt, DrawList& d) {
     if (rewind_ > 0) {  // the past, backwards
         rewind_ -= dt;
-        const float u = 1 - sat(rewind_ / rewindFrom_);
-        const int back = int(float(rewindBack_) * (u * u * (3 - 2 * u)) + 0.5f);
+        const float u = 1 - sat(rewind_ / rewindFrom_), way = float(rewindBack_) * (u * u * (3 - 2 * u));
+        const int back = int(way + 0.5f);
         std::memcpy(static_cast<void*>(w_), past_ + kState * size_t((pastAt_ - 1 - back + kPast * 4) % kPast), kState);
         w_->evs = 0;
         eye_.settle(mine().side, w_->dropping);
         clock_ = w_->beat;
+        between_ = double((float(back) - way) * 8 * w_->dBeat);  // (a state is kept every eight steps)
         if (rewind_ <= 0) {
             sim::Player& q = mine();
             q.cells = maxv(q.cells, 3), q.safe = 3.0f, q.rewinds = maxv(0, q.rewinds - 1);
@@ -1183,13 +1184,14 @@ void Game::frame(float dt, Picture& p) {
         eye_.shake = maxv(eye_.shake, 0.6f);
     }
     stage_.quality = eye_.quality;
-    // It goes round in sixteenths, like the head of a sequencer: a quick step, a rest.
-    auto needleNow = [&](int side) {
-        const double b = w_->beat + (runs && rewind_ <= 0 ? clampv(clock_ - w_->beat, 0.0, 2.0 * double(w_->dBeat)) : 0.0), st = std::floor(b * 4);
-        return w_->needleAt(side, (st + double(easeOutCubic(minv(float(b * 4 - st) * 1.7f, 1.0f)))) / 4);
-    };
+    // The needle glides, always: with the clock between two steps of the world (and on when the other phone keeps the world waiting for a moment), and
+    // between the states of a rewind. It is the biggest thing on the record: it went round in steps of a sixteenth once, and that was a stutter
+    // to the eye. The beat is in its light (Stage::draw).
+    needleBeat_ = w_->beat + (rewind_ > 0 ? between_ : (runs ? clampv(clock_ - w_->beat, 0.0, 0.25) : 0.0));
+    auto needleNow = [&](int side) { return w_->needleAt(side, needleBeat_); };
     stage_.needleOther = needleNow(eye_.side.side ^ 1);
     stage_.needleGlow = damp(stage_.needleGlow, stage_.armUp > 0.02f ? 0.0f : (w_->building ? 0.2f : (w_->phase == Phase::LeadIn ? 0.6f : 1.0f)), 4, dt);
+    if (std::strstr(args_.without, "needle")) stage_.needleGlow = 0;
     stage_.update(dt, m_, me.hype, w_->dropping ? 1.0f : 0.0f, build);
     const float lead = float(clampv((clock_ - w_->beat) / double(maxv(w_->dBeat, 1e-6f)), 0.0, 2.0)) * (runs && rewind_ <= 0 ? 1.0f : 0.0f);
     const int nside = eye_.side.side;
@@ -1197,7 +1199,7 @@ void Game::frame(float dt, Picture& p) {
     stage_.draw(p.f, p.d, m_, view_, eye_.side, needleNow(nside), w_->needleDir(nside), time_);
     p.f.vp = vp, p.f.invVp = inv;
     p.f.label.y = skyLift_;
-    p.f.label.z = w_->needle(nside ^ 1);  // the other side's own needle
+    p.f.label.z = stage_.needleOther;
     p.f.tier.z = float(save_.calm);
     eye_.draw(*w_, p.d, p.f, eye_.side, m_, lead, time_, me_);
     if (two_) mine() = truly;

@@ -29,6 +29,7 @@ private:
     void picture();
     void film();
     void measure(double t0, double cpu0, float gpuMs);
+    void glide();
 
     Args args_;
     SDL_Window* win_ = nullptr;

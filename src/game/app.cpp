@@ -1,6 +1,7 @@
 #include "game/app.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -331,6 +332,9 @@ void App::frame() {
         gpu::pictureOf(nowSeconds());
     }
     content_->frame(dt, pic_);
+#if defined(RV_DEV)
+    gpu::tag(content_->gliding());
+#endif
     ++frame_;
     const bool want = args_.shot[0] && (frame_ == args_.frames || (args_.strip > 1 && (args_.frames - frame_) % args_.stripStep == 0 &&
                                                                    (args_.frames - frame_) / args_.stripStep < args_.strip));
@@ -417,8 +421,31 @@ void App::measure(double t0, double cpu0, float) {
            args_.scene, render_.tier().level, render_.sceneW(), render_.sceneH(), env_.w, env_.h, fps, double(env_.hz), double(pct(ms_, 0.5f)), double(pct(ms_, 0.95f)),
            double(pct(ms_, 1.0f)), late, ms_.size(), double(pct(cpu_, 0.5f)), double(pct(cpu_, 0.95f)), line, double(sum), render_.triangles());
     content_->report();
+    glide();
     if (windowed_ && !args_.noAudio) RV_LOG("RVBENCH {\"sound_late\":%d}", sound_.late());
     running_ = false;
+}
+
+// Does what glides glide? How far the needle went between two pictures on the glass, against how far it should have gone in that time.
+void App::glide() {
+#if defined(RV_DEV)
+    const std::vector<gpu::OnGlass>& g = gpu::onGlass();
+    const size_t from = g.size() > 900 ? g.size() - 900 : 0;  // the last quarter of a minute
+    if (g.size() - from < 200) return;
+    const double pace = (g.back().v - g[from].v) / (g.back().at - g[from].at);
+    if (pace <= 0) return;
+    std::vector<float> off, gaps;
+    int still = 0, leaps = 0;
+    for (size_t i = from + 1; i < g.size(); ++i) {
+        const double t = g[i].at - g[i - 1].at, v = (g[i].v - g[i - 1].v) / pace;
+        off.push_back(float(std::fabs(v - t) * 1000)), gaps.push_back(float(t * 1000));
+        still += v < 0.2 * t, leaps += v > 1.8 * t;
+    }
+    std::sort(off.begin(), off.end()), std::sort(gaps.begin(), gaps.end());
+    auto at = [](const std::vector<float>& v, float p) { return double(v[size_t(p * float(v.size() - 1))]); };
+    RV_LOG("RVBENCH {\"glide\":\"off by [%.2f,%.2f,%.2f] ms a picture\",\"stands_still\":\"%.0f%%\",\"leaps\":\"%.0f%%\",\"pictures\":%zu,\"apart_ms\":[%.2f,%.2f,%.2f]}", at(off, 0.5f), at(off, 0.95f), at(off, 1),
+           100.0 * still / double(off.size()), 100.0 * leaps / double(off.size()), off.size(), at(gaps, 0.05f), at(gaps, 0.5f), at(gaps, 0.95f));
+#endif
 }
 
 void App::finish() {

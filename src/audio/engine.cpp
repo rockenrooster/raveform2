@@ -335,10 +335,10 @@ int Engine::under(int midi, double beat, int which) const {
 }
 
 // A note of the tune, struck by the ship's instrument; and what the cuts add to it (`rich`: on the eighths only, a phone has other things to play).
-void Engine::tuneNote(int ti, int m, double when, float vel, float len, bool rich) {
+void Engine::tuneNote(int ti, int m, double when, float vel, float len, bool rich, bool strong) {
     const int more = gunVoices_.load(std::memory_order_relaxed), deep = gunDeep_.load(std::memory_order_relaxed), wide = wide_.load(std::memory_order_relaxed);
     vel /= std::sqrt(1 + 0.16f * float(more) + (deep ? 0.12f + 0.06f * float(deep) : 0.0f) + 0.05f * float(wide));  // a wider sound, not a louder one
-    add({when, ti, 0, 0, vel, 0, len, u8(m), 0, 1});
+    add({when, ti, 0, 0, vel, 0, len, u8(m), 0, u8(strong ? 2 : 1)});
     if (!rich) return;
     for (int h = 0; h < more; ++h) add({when, ti, 0, 0, 0.44f * vel, 0, len, u8(h == 2 ? m + 12 : under(m, when, h))});  // HARMONY: the chord's notes below it, then the octave
     if (deep) add({when, ti, 0, 0, (0.32f + 0.10f * float(deep)) * vel, 0, len, u8(m - 12)});
@@ -359,7 +359,7 @@ void Engine::shoot(int ti, double b, int shots, float swing) {
         const bool grid = at * 4 - std::floor(at * 4 + 1e-6) < 1e-3;
         const float vel = strong ? 1.0f : (t.again ? 0.50f : (eighth ? 0.80f : 0.68f));
         const float len = clampv(2.6f / float(notes), 0.45f, 1.1f) * (1 + 0.5f * float(gunLong_.load(std::memory_order_relaxed)));  // two or three sound into each other
-        tuneNote(ti, (t.again ? tuneAgain(song_->line[t.step]) : int(song_->line[t.step])) - (second && p.side == 1 ? 12 : 0), at + (grid && (t.step & 1) ? double(swing) : 0.0), second ? 0.7f * vel : vel, len, eighth && !second);
+        tuneNote(ti, (t.again ? tuneAgain(song_->line[t.step]) : int(song_->line[t.step])) - (second && p.side == 1 ? 12 : 0), at + (grid && (t.step & 1) ? double(swing) : 0.0), second ? 0.7f * vel : vel, len, eighth && !second, strong);
     }
 }
 
@@ -419,7 +419,7 @@ void Engine::sixteenth(i64 n) {
             if (lv_ == 4 ? !p.drop : p.side != side_) continue;
             const int step = int(((n % kTune) + kTune) % kTune);
             if (gunOn) shoot(i, b, shots, swing);
-            else if (lv_ == 0 && n % 16 % 6 == 0 && n % 16 < 13) tuneNote(i, song_->line[step], b, 0.5f, 1.6f, false);  // a calm remembers it: three notes a bar
+            else if (lv_ == 0 && n % 16 % 6 == 0 && n % 16 < 13) tuneNote(i, song_->line[step], b, 0.5f, 1.6f, false, false);  // a calm remembers it: three notes a bar
             else if (!own && lv_ > 0 && !(building && dropAt_ - b <= 1.01)) shoot(i, b, shots, swing);  // nobody there to play it: the menus (at the pace of the ship behind them), LISTEN
             continue;
         }
@@ -532,7 +532,7 @@ void Engine::block(St& out) {
                     t.used = true;
                     const float sec = (d.len > 0 ? d.len : t.p->gate * 0.25f) * 60 / song_->bpm;
                     voice(d.track, t.p->patch, float(d.midi), d.vel, clampv(t.p->pan + 0.1f * float(d.pan), -1.0f, 1.0f), sec, dbGain(evenDb(songAt_, t.p->side, d.midi)));
-                    if (d.sung && (lv_ != 4 || t.p->side == 0)) tell(Role::Lead, lv_ == 4 ? side_ : t.p->side, d.midi, d.vel, sec, d.beat);
+                    if (d.sung && (lv_ != 4 || t.p->side == 0)) tell(Role::Lead, lv_ == 4 ? side_ : t.p->side, d.midi, d.sung == 2 ? 1.0f : 0.5f, sec, d.beat);  // (what it is to the melody, not how loud: the lights go by it)
                 } else {
                     Step st = (d.from >= 2 ? t.up[d.from - 2] : (d.from ? t.steps4 : t.steps))[size_t(d.step)];
                     st.vel *= d.vel, st.oct = i8(st.oct + d.oct);

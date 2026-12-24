@@ -12,6 +12,7 @@ struct SidePal {
     V4 acc[4];
     V4 body[2];
     V4 danger, amb;
+    V4 foe[2];  // the enemies' own colour, which nothing else wears, and its partner
 };
 
 struct FrameU {
@@ -22,8 +23,8 @@ struct FrameU {
     V4 spec[16];
     V4 wave[64];
 };
-static_assert(sizeof(SidePal) == 16 * 16);
-static_assert(sizeof(FrameU) == 128 + 13 * 16 + 512 + 256 + 256 + 1024);
+static_assert(sizeof(SidePal) == 18 * 16);
+static_assert(sizeof(FrameU) == 128 + 13 * 16 + 576 + 256 + 256 + 1024);
 
 constexpr float kDiscR = 26.0f, kLabelR = 5.2f, kDomain = 64.0f;  // metres: the record, its label, the ground pictures' width
 

@@ -1,5 +1,7 @@
 #include "game/view.h"
 
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
 
 namespace rv {
@@ -26,7 +28,15 @@ const FoeLook kLook[sim::kFoes] = {
     {Mdl::Mute, 1.25f, 0.2f, 0, 0.35f},   {Mdl::Crackle, 1.0f, 0.45f, 1, 1.1f},
 };
 
-V3 heartOf(const SidePal& p, int h) { return h == 0 ? rgb(p.body[1]) : rgb(p.acc[h - 1]); }
+// Who is who (docs/DESIGN.md 10). The enemies of a side wear the one colour that nothing else has; the kinds lean a little toward its partner. What is
+// ours is light in the dark and ink on the bright side. What the game gives is gold. What hurts is danger's.
+V3 foeBody(const SidePal& p, int kind) {
+    static constexpr float kLean[4] = {0.0f, 0.40f, 0.15f, 0.60f};
+    return lerp(rgb(p.foe[0]), rgb(p.foe[1]), kLean[kLook[kind].heart & 3]);
+}
+V3 foeHeart(const SidePal& p, int sd) { return sd ? rgb(p.foe[1]) : lerp(rgb(p.foe[1]), V3{1, 1, 1}, 0.15f); }
+V3 ours(const SidePal& p, int sd) { return sd ? rgb(p.acc[3]) : lerp(rgb(p.acc[3]), V3{1, 1, 1}, 0.40f); }
+V3 gift(int sd) { return sd ? V3{0.53f, 0.20f, 0.0f} : V3{1.0f, 0.65f, 0.15f}; }
 
 }  // namespace
 
@@ -63,14 +73,6 @@ void Eye::reset() {
     for (Pluck& p : pluck_) p = Pluck{};
 }
 
-// Low to high: through the side's three accents, a little brighter at the top.
-static V3 toned_(const SidePal& P, float u, int sd) {
-    return u < 0.5f ? lerp(rgb(P.acc[0]), rgb(P.acc[1]), u * 2) : lerp(rgb(P.acc[1]), sd ? rgb(P.acc[2]) : lerp(rgb(P.acc[2]), V3{1, 1, 1}, 0.25f), u * 2 - 1);
-}
-V3 Eye::toneColour(const sim::World& w, const SidePal& P, int tone, int sd) const {
-    return toned_(P, w.pitch(u8(tone)), sd);
-}
-
 // ---- Little helpers --------------------------------------------------------------------------------------------------------------
 
 void Eye::ring(V2 at, float size, float dur, V3 col, int sd, float thick) {
@@ -95,7 +97,7 @@ void Eye::sparks(DrawList& d, V3 at, int n, float speed, V3 a, V3 b, int sd, int
     u.col[0] = packRgba8(a, 0.5f), u.col[1] = packRgba8(b, 0.42f);
     d.bursts.add(u);
 }
-void Eye::ink(DrawList& d, V2 at, float r, V3 c, float amount) { d.dye.add({{at.x, at.y, r, r}, {1, 0, kBlob, 0}, v4(c * amount, 0)}); }
+void Eye::ink(DrawList& d, V2 at, float r, V3 c, float amount) { d.dye.add({{at.x, at.y, r, r}, {1, 0, kBlob, 0}, v4(c * (0.5f * minv(amount, 1.2f)), 0)}); }  // (never much: enemies have to stand out from it)
 void Eye::push(DrawList& d, V2 at, float r, float k) { d.push.add({{at.x, at.y, r, r}, {1, 0, kPush, 0}, {k, 0, 0, 0}}); }
 void Eye::thump(DrawList& d, V2 at, float r, float v) { d.ripple.add({{at.x, at.y, r, r}, {1, 0, kBlob, 0}, {0, v, 0, 0}}); }
 
@@ -153,13 +155,13 @@ void Eye::event(const sim::Event& e, const sim::World& w, DrawList& d, const Sid
     const V3 own = rgb(P.acc[3]), danger = rgb(P.danger), white{1, 1, 1};
     const bool mine = e.side >= 2 || e.side == side.side || side.split;
     switch (e.type) {
-        case Ev::Shoot: {  // a note: the nose flashes in its colour, a ring leaves the ship, a string is plucked
-            const V3 c = toneColour(w, pal[0], e.b, 0);
+        case Ev::Shoot: {  // a note: the nose flashes, a strong one leaves a ring, a string is plucked
+            const V3 c = ours(pal[0], 0);
             const bool strong = e.w > 0.5f, fast = w.p[e.a & 1].steps > 4;  // (in the fast gears only the strong ones ring: too many would drown the ship in light)
             d.push.add({{e.pos.x, e.pos.y, 1.5f, 0.8f}, {e.dir.x, e.dir.y, kBlob, 0}, {e.dir.x * 1.6f, e.dir.y * 1.6f, 0, 0}});
-            glow(ground(e.pos, 0.6f), strong ? 1.35f : (fast ? 0.6f : 0.95f), 0.09f, lerp(c, white, 0.3f) * (strong ? (fast ? 1.6f : 2.6f) : (fast ? 0.7f : 1.7f)), 0);
+            glow(ground(e.pos, 0.6f), strong ? 1.1f : (fast ? 0.5f : 0.8f), 0.09f, c * (strong ? 1.6f : (fast ? 0.6f : 1.1f)), 0);
             if (fast && !strong) break;
-            ring(w.p[e.a & 1].pos, strong ? 2.6f : 1.9f, 0.24f, c * (strong ? 1.8f : 1.1f), 0, 0.10f);
+            if (strong) ring(w.p[e.a & 1].pos, 2.4f, 0.22f, c * 0.9f, 0, 0.07f);
             strike_[e.a & 1] = strong ? 1.0f : 0.7f;
             Pluck& k = pluck_[pluckAt_ = (pluckAt_ + 1) % countOf(pluck_)];
             k = Pluck{};
@@ -170,35 +172,36 @@ void Eye::event(const sim::Event& e, const sim::World& w, DrawList& d, const Sid
         }
         case Ev::Brush:
             d.push.add({{e.pos.x, e.pos.y, 2.2f, 1.5f}, {e.dir.x, e.dir.y, kBlob, 0}, {e.dir.x * 3.2f, e.dir.y * 3.2f, 0, 0}});
-            if (e.w > 0.5f || w.p[e.a & 1].steps <= 4) ring(w.p[e.a & 1].pos, e.w > 0.5f ? 2.5f : 1.9f, 0.24f, toneColour(w, pal[1], e.b, 1), 1, 0.13f), strike_[e.a & 1] = e.w > 0.5f ? 1.0f : 0.7f;
-            sparks(d, ground(e.pos, 0.6f), 6, 7, rgb(pal[1].acc[0]), rgb(pal[1].acc[1]), 1, kDrop, 0.07f, 0.8f, 0.5f, {e.dir.x, 0.35f, e.dir.y});
+            if (e.w > 0.5f) ring(w.p[e.a & 1].pos, 2.4f, 0.22f, rgb(pal[1].acc[1]), 1, 0.08f);
+            strike_[e.a & 1] = e.w > 0.5f ? 1.0f : 0.7f;
+            sparks(d, ground(e.pos, 0.6f), 6, 7, ours(pal[1], 1), rgb(pal[1].acc[1]), 1, kDrop, 0.06f, 0.6f, 0.5f, {e.dir.x, 0.35f, e.dir.y});
             break;
         case Ev::Hit:
-            if (mine && Foe(e.a) != Foe::Crackle) sparks(d, ground(e.pos, 0.6f + e.w), e.v > 2 ? 9 : 4, 8, heartOf(P, kLook[e.a].heart), white, e.side, sd ? kDrop : kSpark, 0.035f, 0.35f, 0.7f, ground(norm(e.dir), 0.6f));
+            if (mine && Foe(e.a) != Foe::Crackle) sparks(d, ground(e.pos, 0.6f + e.w), e.v > 2 ? 9 : 4, 8, foeHeart(P, sd), white, e.side, sd ? kDrop : kSpark, 0.035f, 0.35f, 0.7f, ground(norm(e.dir), 0.6f));
             break;
         case Ev::Kill: {
-            if (Foe(e.a) == Foe::Crackle) {  // hundreds of these: each a small spark, a drop of its colour in the liquid
-                const V3 c = rgb(P.acc[(e.b >> 4) % 3]), at = ground(e.pos, 0.45f + e.w);
+            if (Foe(e.a) == Foe::Crackle) {  // hundreds of these: each a small spark, a drop of light in the liquid (never of its own colour: the next one has to stand out from it)
+                const V3 c = lerp(rgb(P.foe[0]), rgb(P.foe[1]), 0.4f * float((e.b >> 4) % 3)), at = ground(e.pos, 0.45f + e.w), pool = rgb(P.acc[(e.b >> 4) & 1]);
                 if (!mine) break;
                 sparks(d, at, 16, 9, c, white, e.side, sd ? kDrop : kSpark, sd ? 0.060f : 0.038f, 0.55f);
                 inked_ += 0.5f;  // (what they pour out is shared: however many fall, the floor stays readable)
-                if (inked_ < 3) ink(d, e.pos, 0.95f, c, 0.50f / (1 + 0.5f * inked_)), push(d, e.pos, 2.0f, 5);
-                if (popped_ < 9) glow(at, 1.25f, 0.13f, lerp(c, white, 0.45f) * (sd ? 1.0f : 2.4f), e.side);
+                if (inked_ < 3) ink(d, e.pos, 0.95f, pool, 0.60f / (1 + 0.5f * inked_)), push(d, e.pos, 2.0f, 5);
+                if (popped_ < 6) glow(at, 0.95f, 0.11f, lerp(c, white, 0.35f) * (sd ? 0.9f : 1.5f), e.side);
                 if ((popped_ & 3) == 0) thump(d, e.pos, 0.8f, -2.6f);
                 ++popped_;
                 break;
             }
             const FoeLook& L = kLook[e.a];
-            const V3 c = heartOf(P, L.heart), c2 = rgb(P.acc[(e.a + 1) % 3]);
+            const V3 c = foeBody(P, e.a), c2 = foeHeart(P, sd);
             const float r = maxv(e.v, 0.4f);
             const V3 at = ground(e.pos, L.y + 0.4f + e.w);
             sparks(d, at, int(60 + 130 * r), 9 + 7 * r, c, white, e.side, sd ? kDrop : kSpark, sd ? 0.075f : 0.042f, 0.75f);
             sparks(d, at, int(18 * r), 4, c2, c, e.side, kDust, 0.05f, 2.4f);
-            ink(d, e.pos, 1.1f + 1.5f * r, c, 0.75f + 0.35f * r);
+            ink(d, e.pos, 1.1f + 1.5f * r, rgb(P.acc[e.a & 1]), 0.80f + 0.35f * r);
             push(d, e.pos, 2.4f + 2.4f * r, 7 + 6 * r);
             thump(d, e.pos, 0.9f + 0.8f * r, -3.2f - 3.0f * r);
             ring(e.pos, 1.5f + 2.2f * r, 0.32f, c * (sd ? 1.0f : 1.8f), e.side);
-            glow(at, 1.3f + 1.8f * r, 0.16f, lerp(c, white, 0.5f) * (sd ? 1.0f : 2.6f), e.side);
+            glow(at, 1.1f + 1.5f * r, 0.14f, lerp(c, white, 0.45f) * (sd ? 0.9f : 1.8f), e.side);
             if (r > 1.4f) shake = maxv(shake, 0.5f), shock[0] = {e.pos.x, e.pos.y, 0.5f, 0.8f};
             break;
         }
@@ -207,19 +210,17 @@ void Eye::event(const sim::Event& e, const sim::World& w, DrawList& d, const Sid
                 if (mine && popped_++ < 40) sparks(d, ground(e.pos, 0.5f), 9, 5, rgb(P.acc[e.pos.x > 0 ? 0 : 1]), white, e.side, sd ? kDrop : kSpark, 0.045f, 0.7f);
                 break;
             }
-            sparks(d, ground(e.pos, 0.6f), 26, 6, heartOf(P, kLook[e.a].heart), white, e.side, sd ? kDrop : kSpark, 0.045f, 0.6f);
-            ink(d, e.pos, 1.4f, heartOf(P, kLook[e.a].heart), 0.5f);
+            sparks(d, ground(e.pos, 0.6f), 26, 6, foeBody(P, e.a), white, e.side, sd ? kDrop : kSpark, 0.045f, 0.6f);
+            ink(d, e.pos, 1.4f, rgb(P.acc[e.a & 1]), 0.5f);
             break;
         case Ev::Clear: sparks(d, ground(e.pos, 0.6f), 7, 4, danger, white, e.side, kDust, 0.045f, 0.7f); break;
         case Ev::Play: {  // the needle played it
-            const V3 c = heartOf(P, kLook[e.a].heart);
-            ring(e.pos, 1.3f + 1.6f * e.w, 0.42f, c * (sd ? 0.9f : 1.5f), e.side, 0.10f);
-            ink(d, e.pos, 1.0f, c, 0.28f);
+            ring(e.pos, 1.3f + 1.6f * e.w, 0.42f, foeHeart(P, sd) * (sd ? 0.9f : 1.2f), e.side, 0.08f);
             thump(d, e.pos, 0.8f, 1.6f);
             break;
         }
         case Ev::Spawn:
-            ring(e.pos, 1.2f + e.w, 0.55f, rgb(P.acc[1]) * (sd ? 0.7f : 0.9f), e.side, 0.08f);
+            ring(e.pos, 1.2f + e.w, 0.55f, rgb(P.foe[0]) * (sd ? 0.8f : 0.9f), e.side, 0.08f);
             break;
         case Ev::Flip: {
             if (e.a != me) {  // my partner's: they come, or they go
@@ -236,7 +237,7 @@ void Eye::event(const sim::Event& e, const sim::World& w, DrawList& d, const Sid
             sparks(d, ground(e.pos, 0.5f), 160, 12, rgb(pal[e.b].acc[0]), rgb(pal[e.b].acc[2]), 2, e.b ? kDrop : kEmber, 0.08f, 1.2f);
             push(d, e.pos, e.v * 1.4f, 34);
             thump(d, e.pos, 2.4f, -15);
-            ink(d, e.pos, 3.4f, rgb(pal[e.b].acc[3]), 0.8f);
+            ink(d, e.pos, 2.4f, rgb(pal[e.b].acc[e.b ? 1 : 3]), 0.6f);
             punch = maxv(punch, 0.7f), split = maxv(split, 0.012f), shake = maxv(shake, 0.45f);
             shock[1] = {e.pos.x, e.pos.y, 0.4f, 1.6f};
             if (e.w > 0.5f) ring(e.pos, e.v, 0.6f, white * 2.0f, 2, 0.05f), ring(e.pos, e.v * 1.25f, 0.8f, c * 1.5f, 2, 0.04f);
@@ -251,7 +252,7 @@ void Eye::event(const sim::Event& e, const sim::World& w, DrawList& d, const Sid
             ring(e.pos, 6.5f, 0.5f, danger * 1.8f, 2, 0.08f);
             shock[2] = {e.pos.x, e.pos.y, 0.4f, 1.8f};
             break;
-        case Ev::Loot: glow(ground(e.pos, 0.6f), 0.9f, 0.13f, own * (side.side ? 1.0f : 1.8f), 2); break;
+        case Ev::Loot: glow(ground(e.pos, 0.6f), 0.8f, 0.13f, gift(side.side) * (side.side ? 1.0f : 1.5f), 2); break;
         case Ev::Level:
             ring(e.pos, 3.4f, 0.45f, own * (side.side ? 1.0f : 1.7f), 2, 0.09f), ring(e.pos, 5.2f, 0.65f, rgb(P.acc[1]) * (side.side ? 0.9f : 1.5f), 2, 0.05f);
             sparks(d, ground(e.pos, 0.6f), 200, 9, own, white, 2, kEmber, 0.055f, 1.2f, 0.8f);
@@ -265,7 +266,7 @@ void Eye::event(const sim::Event& e, const sim::World& w, DrawList& d, const Sid
             ring(e.pos, 5.5f, 0.6f, c * (side.side ? 1.0f : 2.0f), 2, 0.08f), ring(e.pos, 8.0f, 0.8f, white * (side.side ? 0.8f : 1.4f), 2, 0.04f);
             sparks(d, ground(e.pos, 0.6f), 420, 15, c, white, 2, kSpark, 0.055f, 1.0f, 2);
             sparks(d, ground(e.pos, 0.6f), 120, 7, c, white, 2, kConfetti, 0.10f, 2.0f, 2);
-            ink(d, e.pos, 3.2f, c, 1.2f), push(d, e.pos, 7, 24), thump(d, e.pos, 2.4f, -13);
+            ink(d, e.pos, 2.2f, c, 0.7f), push(d, e.pos, 7, 14), thump(d, e.pos, 2.4f, -13);
             punch = maxv(punch, 0.45f), shock[2] = {e.pos.x, e.pos.y, 0.4f, 1.1f};
             if (e.b >= sim::kMashAt) {  // two records in one
                 flash = maxv(flash, 0.5f), shake = maxv(shake, 1.1f), punch = 1.0f, shock[1] = {e.pos.x, e.pos.y, -4, 1.8f};
@@ -306,15 +307,15 @@ void Eye::event(const sim::Event& e, const sim::World& w, DrawList& d, const Sid
             break;
         case Ev::SingleIn: {
             const V3 c = singleColour(e.b, side.side);
-            ring(e.pos, 4.5f, 0.7f, c * (side.side ? 1.0f : 1.8f), 2, 0.07f), sparks(d, ground(e.pos, 0.6f), 160, 8, c, white, 2, kEmber, 0.06f, 1.4f);
+            ring(e.pos, 4.5f, 0.7f, gift(side.side) * (side.side ? 1.0f : 1.6f), 2, 0.06f), sparks(d, ground(e.pos, 0.6f), 160, 8, c, white, 2, kEmber, 0.06f, 1.4f);
             thump(d, e.pos, 1.8f, -10);
             break;
         }
         case Ev::Single: {
             const V3 c = singleColour(e.b, side.side);
-            for (int i = 0; i < 3; ++i) ring(e.pos, 5.0f + 3.5f * float(i), 0.5f + 0.18f * float(i), c * (side.side ? 1.0f : 2.0f), 2, 0.07f);
+            for (int i = 0; i < 3; ++i) ring(e.pos, 5.0f + 3.5f * float(i), 0.5f + 0.18f * float(i), gift(side.side) * (side.side ? 1.0f : 1.6f), 2, 0.05f);  // (gold, as all that is given: some singles have an enemy's colour)
             sparks(d, ground(e.pos, 0.6f), 600, 20, c, white, 2, kSpark, 0.055f, 1.1f, 3), sparks(d, ground(e.pos, 0.6f), 160, 11, c, white, 2, kConfetti, 0.12f, 2.2f, 2);
-            ink(d, e.pos, 4.2f, c, 1.3f), push(d, e.pos, 10, 30), thump(d, e.pos, 3, -17);
+            ink(d, e.pos, 2.6f, c, 0.7f), push(d, e.pos, 10, 16), thump(d, e.pos, 3, -17);
             punch = maxv(punch, 0.6f), flash = maxv(flash, 0.22f), shock[2] = {e.pos.x, e.pos.y, 0.4f, 1.4f};
             break;
         }
@@ -368,7 +369,7 @@ void Eye::event(const sim::Event& e, const sim::World& w, DrawList& d, const Sid
         case Ev::Laser: {
             Fx& f = fx_[fxAt_ = (fxAt_ + 1) % countOf(fx_)];
             f = Fx{};
-            f.kind = 4, f.side = 0, f.pos = ground(e.pos, 0.55f), f.to = ground(e.dir, 0.55f), f.col = rgb(pal[0].acc[1]), f.dur = 0.22f, f.size = e.v;
+            f.kind = 4, f.side = 0, f.pos = ground(e.pos, 0.55f), f.to = ground(e.dir, 0.55f), f.col = rgb(pal[0].acc[3]), f.dur = 0.22f, f.size = e.v;
             const V2 dr = norm(e.dir - e.pos);
             for (int i = 1; i < 6; ++i) d.push.add({{e.pos.x + dr.x * 5 * float(i), e.pos.y + dr.y * 5 * float(i), 3.5f, 1.2f}, {dr.x, dr.y, kBlob, 0}, {dr.x * 12, dr.y * 12, 0, 0}});
             shake = maxv(shake, 0.22f);
@@ -377,7 +378,7 @@ void Eye::event(const sim::Event& e, const sim::World& w, DrawList& d, const Sid
         case Ev::Zap: {
             Fx& f = fx_[fxAt_ = (fxAt_ + 1) % countOf(fx_)];
             f = Fx{};
-            f.kind = 3, f.side = e.side, f.pos = ground(e.pos, 0.6f), f.to = ground(e.dir, 0.6f), f.col = e.v > 0.5f ? singleColour(int(sim::Single::Lightning), sd) * 1.4f : rgb(P.acc[1]), f.dur = e.v > 0.5f ? 0.30f : 0.16f, f.size = e.v > 0.5f ? 0.13f : 0.07f;
+            f.kind = 3, f.side = e.side, f.pos = ground(e.pos, 0.6f), f.to = ground(e.dir, 0.6f), f.col = e.v > 0.5f ? singleColour(int(sim::Single::Lightning), sd) * 1.4f : (sd ? rgb(P.acc[1]) : ours(P, 0)), f.dur = e.v > 0.5f ? 0.30f : 0.16f, f.size = e.v > 0.5f ? 0.13f : 0.07f;
             if (e.v > 0.5f) glow(ground(e.dir, 0.6f), 2.0f, 0.2f, singleColour(int(sim::Single::Lightning), sd) * 1.6f, e.side);
             break;
         }
@@ -391,11 +392,11 @@ void Eye::event(const sim::Event& e, const sim::World& w, DrawList& d, const Sid
         }
         case Ev::Dash: if (e.v > 0.5f) push(d, e.pos, 3, 14), thump(d, e.pos, 1.2f, -7); break;
         case Ev::Teleport:
-            sparks(d, ground(e.pos, 0.6f), 40, 5, rgb(P.acc[2]), white, e.side, kDust, 0.05f, 0.6f);
-            ring(e.pos, 1.5f, 0.25f, rgb(P.acc[2]) * 1.3f, e.side, 0.15f);
+            sparks(d, ground(e.pos, 0.6f), 40, 5, rgb(P.foe[0]), white, e.side, kDust, 0.05f, 0.6f);
+            ring(e.pos, 1.5f, 0.25f, rgb(P.foe[0]) * (sd ? 0.9f : 1.2f), e.side, 0.12f);
             break;
         case Ev::Toss: thump(d, e.pos, 3, -9); break;
-        case Ev::Land: thump(d, e.pos, 0.6f + 0.5f * e.v, -4.5f), ring(e.pos, 1.1f + e.v, 0.28f, rgb(P.acc[0]) * (sd ? 0.6f : 1.0f), e.side, 0.10f); break;
+        case Ev::Land: thump(d, e.pos, 0.6f + 0.5f * e.v, -4.5f), ring(e.pos, 1.1f + e.v, 0.28f, rgb(P.foe[0]) * (sd ? 0.7f : 0.9f), e.side, 0.09f); break;
         case Ev::BossIn: shake = 0.8f; break;
         case Ev::BossPhase:
             shake = 1.4f, punch = 0.9f, split = 0.03f, flash = 0.35f;
@@ -406,11 +407,11 @@ void Eye::event(const sim::Event& e, const sim::World& w, DrawList& d, const Sid
             break;
         case Ev::BossPart:
             shake = 1.0f, split = 0.02f;
-            sparks(d, ground(e.pos, 1.5f), 500, 18, rgb(P.acc[1]), white, 2, kSpark, 0.055f, 1.2f);
+            sparks(d, ground(e.pos, 1.5f), 500, 18, rgb(P.foe[0]), white, 2, kSpark, 0.055f, 1.2f);
             ink(d, e.pos, 4, rgb(P.acc[1]), 1.6f), push(d, e.pos, 9, 26);
             break;
         case Ev::BossHurt:
-            if (e.b) sparks(d, ground(e.pos, 0.8f + e.w * 0.5f), 7, 9, rgb(P.acc[1]), white, 2, kSpark, 0.04f, 0.4f);
+            if (e.b) sparks(d, ground(e.pos, 0.8f + e.w * 0.5f), 7, 9, rgb(P.foe[0]), white, 2, kSpark, 0.04f, 0.4f);
             else sparks(d, ground(e.pos, 0.8f), 2, 5, white * 0.6f, white, 2, kSpark, 0.03f, 0.25f);
             break;
         case Ev::BossDead:
@@ -477,6 +478,36 @@ void Eye::update(float dt) {
 
 // ---- What is there ------------------------------------------------------------------------------------------------------------------------
 
+#if defined(RV_DEV)
+namespace {
+// For tools/who_is_who.py: where in the picture everything stands (its place 0..1, its radius in picture heights).
+struct Roll {
+    const FrameU* f = nullptr;
+    float up = 0;
+    static bool wanted() {
+        static const bool on = std::getenv("RV_WHO") != nullptr;
+        return on;
+    }
+    void begin(const FrameU& fr) {
+        if (!wanted()) return;
+        f = &fr;
+        const float a = mul(fr.vp, V4{1, 0, 0, 0}).y, b = mul(fr.vp, V4{0, 1, 0, 0}).y, c = mul(fr.vp, V4{0, 0, 1, 0}).y;
+        up = std::sqrt(a * a + b * b + c * c) * 0.5f;
+        std::printf("WHO frame\n");
+    }
+    void say(char kind, int type, V3 p, float r) const {
+        if (!f) return;
+        const float dx = p.x - f->focus.x, dz = p.z - f->focus.z, d = maxv(std::sqrt(dx * dx + dz * dz) - 5, 0.0f);
+        const V4 c = mul(f->vp, V4{p.x, p.y - f->focus.w * d * d, p.z, 1});
+        if (c.w > 1) std::printf("WHO %c %d %.4f %.4f %.4f\n", kind, type, double(c.x / c.w * 0.5f + 0.5f), double(c.y / c.w * 0.5f + 0.5f), double(r * up / c.w));
+    }
+};
+}  // namespace
+#define RV_WHO(kind, type, at, r) roll.say(kind, type, at, r)
+#else
+#define RV_WHO(kind, type, at, r) (void)0
+#endif
+
 void Eye::draw(const sim::World& w, DrawList& d, FrameU& f, const SideState& s, const MusicState& m, float ahead, float time, int who) {
     me = who;
     const SidePal* pal = f.side;
@@ -484,6 +515,12 @@ void Eye::draw(const sim::World& w, DrawList& d, FrameU& f, const SideState& s, 
     const bool cutAll = s.wave || s.split;
     const float lead = ahead * sim::kDt;
     const sim::Player& P0 = w.p[who];
+    // Which world a point of the record shows: a drop has both, a flip rolls the new one out from the ship.
+    auto worldAt = [&](V2 p) { return s.split ? s.side ^ int(dot(p, s.normal) > s.offset) : (s.wave && len(p - s.centre) > s.radius ? s.side ^ 1 : s.side); };
+#if defined(RV_DEV)
+    Roll roll;
+    roll.begin(f);
+#endif
 
     auto mesh = [&](Mdl md, V3 p, V4 rot, float sc, int sd, V3 shell, V3 heart, float glow, float white, float squash, float presence, float ghost) {
         Inst I;
@@ -515,9 +552,9 @@ void Eye::draw(const sim::World& w, DrawList& d, FrameU& f, const SideState& s, 
         const sim::Flock* F = e.link >= 0 ? &w.flock[e.link] : nullptr;
         const SidePal& P = pal[sd];
         const V2 at = e.pos + e.vel * (lead * (here ? 1.0f : 0.25f) * (F ? 1.0f : w.surge));
-        const V3 c = lerp(rgb(P.acc[hue]), rgb(P.acc[(hue + 1) % 3]), 0.5f + 0.5f * std::sin(kTau * e.k * 2 + float(m.beats) * kPi * 0.25f));
+        const V3 c = lerp(rgb(P.foe[0]), rgb(P.foe[1]), 0.30f * float(hue) + 0.30f + 0.30f * std::sin(kTau * e.k * 2 + float(m.beats) * kPi * 0.25f));
         if (!seen) {  // on the other side: only a glimmer
-            d.sprites.add({v4(ground(at, 0.3f), 0.20f), v4(c * 0.35f, 0.25f), {kGlow, 0, 0, 2}});
+            d.sprites.add({v4(ground(at, 0.3f), 0.18f), v4(c * 0.22f, 0.18f), {kGlow, 0, 0, 2}});
             return;
         }
         const bool rim = F && F->shape == sim::Shape::Rim;
@@ -533,15 +570,16 @@ void Eye::draw(const sim::World& w, DrawList& d, FrameU& f, const SideState& s, 
         V4 rot = quatMul(quatYaw(angleOf(way)), quatAxis({1, 0, 0}, time * 3 + float(e.id)));
         if (e.y > 0.05f) rot = quatMul(rot, quatAxis({0.7f, 0, 0.7f}, e.spin));
         y -= (1 - easeOutCubic(up)) * 0.9f;
-        const V3 heart = dive > 0 ? lerp(c, rgb(P.danger), 0.80f * minv(dive * 1.2f, 1.0f)) : (rim ? lerp(rgb(P.acc[2]), rgb(P.acc[3]), 0.5f + 0.5f * std::sin(kTau * e.k * 3 + float(m.beats) * kPi * 0.5f)) : c), shell = sd ? lerp(rgb(P.acc[3]) * 0.6f, c, 0.62f) : rgb(P.body[0]) * 1.1f;  // (on the bright side in ink)
-        mesh(Mdl::Crackle, ground(at, y), rot, sc, sd, shell, heart, glow, white, 1, sat(up * 1.3f), 0);
-        d.sprites.add({v4(ground(at, y), (sd ? 0.46f : 0.60f) * sc), v4(heart * ((sd ? 0.55f : 0.42f) * glow * up), (sd ? 0.42f : 0.20f) * up), {kGlow, 0, 0.5f, cutAll ? float(sd) : 2.0f}});
-        light(at, 0.95f, heart * ((sd ? 0.05f : 0.20f) * glow * up), (0.75f - 0.4f * sat(e.y)) * up);
-        if (((e.id + u32(time * 30)) & 15) == 0) d.pourDye({{at.x, at.y, 0.55f, 0.55f}, {1, 0, kBlob, 0}, v4(c * 0.5f, 0)});
+        const V3 heart = dive > 0 ? lerp(c, rgb(P.danger), 0.80f * minv(dive * 1.2f, 1.0f)) : (sd ? c : lerp(c, V3{1, 1, 1}, 0.18f * run)), shell = dive > 0 ? lerp(c, heart, 0.5f) : c;
+        mesh(Mdl::Crackle, ground(at, y), rot, sc, sd, shell, heart, glow, white, -1, sat(up * 1.3f), 0);
+        if (up > 0.9f && worldAt(at) == sd) RV_WHO('F', int(Foe::Crackle), ground(at, y), 0.36f * sc);
+        if (dive > 0 || climb > 0) d.sprites.add({v4(ground(at, y), (sd ? 0.46f : 0.60f) * sc), v4(heart * ((sd ? 0.40f : 0.25f) * glow * up), (sd ? 0.30f : 0.15f) * up), {kGlow, 0, 0.3f, cutAll ? float(sd) : 2.0f}});  // (only then does it shine: a halo would blur its outline)
+        light(at, 1.35f, c * ((sd ? 0.02f : 0.05f) * up), (1.5f - 0.8f * sat(e.y)) * up);  // a calm, dark place on the floor under it
+        if (((e.id + u32(time * 30)) & 31) == 0) d.pourDye({{at.x, at.y, 0.55f, 0.55f}, {1, 0, kBlob, 0}, v4(rgb(P.acc[hue & 1]) * 0.35f, 0)});
     };
     for (const sim::Flock& q : w.flock) {  // a figure lights the floor it dances over, and stirs the liquid
         if (!q.on || !(q.side == s.side || cutAll)) continue;
-        const V3 c = rgb(pal[q.side].acc[q.hue % 3]);
+        const V3 c = rgb(pal[q.side].acc[q.hue & 1]) * 0.45f;
         const float k = float(q.left) / float(maxv(int(q.n), 1));
         if (q.shape == sim::Shape::Wave) {
             const V2 n = perp(q.dir);
@@ -570,9 +608,8 @@ void Eye::draw(const sim::World& w, DrawList& d, FrameU& f, const SideState& s, 
         const float up = 1 - sat(e.birth);                       // rising out of the groove
         const float leap = e.type == Foe::Tick || e.type == Foe::Kick || e.type == Foe::Clap || e.type == Foe::Note || e.type == Foe::Siren || e.type == Foe::Glitch ? 1.0f : w.surge;
         const V2 at = e.pos + e.vel * (lead * leap * (here ? 1.0f : 0.25f));
-        V3 heart = heartOf(P, (e.flags & sim::kRush) ? 1 + e.id % 3 : L.heart);  // the drop's crowd comes in every colour
-        V3 shell = rgb(P.body[0]) * L.pale;
-        if (sd == 1) shell = lerp(shell, heart, 0.12f);
+        V3 heart = foeHeart(P, sd == 1 ? 1 : (sd == 2 ? s.side : 0)), shell = foeBody(P, int(e.type)) * clampv(L.pale, 0.75f, 1.05f);
+        if (e.flags & sim::kRush) shell = lerp(rgb(P.foe[0]), rgb(P.foe[1]), 0.35f * float(e.id % 3));  // the drop's crowd
         float yaw = angleOf(e.dir), y = L.y + e.y, sq = kickSq, sc = L.scale, glow = 1, white = sat(e.flash) * 0.6f;
         V4 rot = quatYaw(yaw);
         const V2 toMe = P0.pos - at;
@@ -615,7 +652,7 @@ void Eye::draw(const sim::World& w, DrawList& d, FrameU& f, const SideState& s, 
             }
             case Foe::Echo:
                 rot = quatYaw(angleOf(e.vel));
-                for (int k = 0; k < 3; ++k) mesh(L.m, ground(e.trail[k], y), rot, sc * (0.92f - 0.10f * float(k)), sd, shell, heart, 1, 0, sq, up * (0.8f - 0.2f * float(k)), here ? 0.0f : 0.25f);
+                for (int k = 0; k < 3; ++k) mesh(L.m, ground(e.trail[k], y), rot, sc * (0.92f - 0.10f * float(k)), sd, shell, heart, 1, 0, -sq, up * (0.8f - 0.2f * float(k)), here ? 0.0f : 0.18f);
                 break;
             case Foe::Chord:
                 rot = quatMul(quatYaw(time * 1.2f + e.k), quatAxis({1, 0, 0}, 0.2f));
@@ -634,7 +671,7 @@ void Eye::draw(const sim::World& w, DrawList& d, FrameU& f, const SideState& s, 
                 float a = angleOf(toMe);
                 for (const sim::Beam& b : w.beam)
                     if (b.on && b.owner == i) a = b.ang;
-                mesh(Mdl::SirenHead, ground(at, 0.95f * sc * 0.8f + y), quatYaw(a), sc, sd, shell, heart, 1.2f + 2 * e.flash, white, 1, up, here ? 0.0f : 0.45f);
+                mesh(Mdl::SirenHead, ground(at, 0.95f * sc * 0.8f + y), quatYaw(a), sc, sd, shell, heart, 1.2f + 2 * e.flash, white, -1, up, here ? 0.0f : 0.30f);
                 rot = quatYaw(0);
                 break;
             }
@@ -655,7 +692,7 @@ void Eye::draw(const sim::World& w, DrawList& d, FrameU& f, const SideState& s, 
             case Foe::Mute:
                 rot = quatYaw(time * 0.5f);
                 d.floor.add({v4(ground(at, 0.05f), 4.6f), v4(sd ? rgb(P.acc[3]) * 0.5f : V3{0.10f, 0.10f, 0.14f}, 0.5f), {kFloorDisc, 0, 0, float(sd)}});
-                d.floor.add({v4(ground(at, 0.07f), 4.6f), v4(rgb(P.acc[2]) * 0.7f, 0.8f), {kFloorRing, 0, 0.03f, float(sd)}});
+                d.floor.add({v4(ground(at, 0.07f), 4.6f), v4(rgb(P.foe[0]) * 0.8f, 0.8f), {kFloorRing, 0, 0.03f, float(sd)}});
                 break;
             default: break;
         }
@@ -673,10 +710,11 @@ void Eye::draw(const sim::World& w, DrawList& d, FrameU& f, const SideState& s, 
         }
         if (e.y > 0.05f) rot = quatMul(rot, quatAxis({0.7f, 0, 0.7f}, e.spin));  // tumbling
         y -= (1 - easeOutCubic(up)) * 1.6f;
-        mesh(L.m, ground(at, y), rot, sc, sd, shell, heart, glow, white, sq, sat(up * 1.25f), here ? 0.0f : 0.55f);
+        mesh(L.m, ground(at, y), rot, sc, sd, shell, heart, glow, white, -sq, sat(up * 1.25f), here ? 0.0f : 0.35f);
+        if (up > 0.9f && (sd == 2 || worldAt(at) == sd)) RV_WHO('F', int(e.type), ground(at, y + 0.5f * D.r * sq), D.r * 0.8f);
         if (here || cutAll) {
-            const float r = D.r * 3.2f + 0.9f;
-            light(at, r, heart * ((sd == 1 ? 0.10f : 0.42f) * glow * up), (1.5f - 0.6f * sat(e.y * 0.4f + (e.type == Foe::Drone ? 0.6f : 0.0f))) * up);
+            // The floor goes dark and clear round it: there its outline is read. (Its own light on the floor would blur it.)
+            light(at, D.r * 3.0f + 1.2f, shell * ((sd == 1 ? 0.02f : 0.06f) * glow * up), (2.2f - 0.9f * sat(e.y * 0.4f + (e.type == Foe::Drone ? 0.6f : 0.0f))) * up);
         }
     }
 
@@ -690,16 +728,15 @@ void Eye::draw(const sim::World& w, DrawList& d, FrameU& f, const SideState& s, 
             if (!q.on) continue;
             const int sd = q.side >= 2 ? 2 : q.side;
             const SidePal& Q = pal[sd == 2 ? s.side : sd];
-            V3 shell = rgb(Q.body[0]) * 1.05f, heart = q.open ? rgb(Q.danger) * (s.side ? 1.0f : 0.8f) : rgb(Q.acc[0]) * 0.5f;
-            if (sd == 1 || (sd == 2 && s.side)) shell = lerp(shell, rgb(Q.acc[0]), 0.10f);
-            if (B.id == 7 || B.id == 8) heart = rgb(Q.acc[i % 3]) * (q.open ? 1.0f : 0.45f);  // an ensemble: each in a colour of its own
+            V3 shell = lerp(rgb(Q.body[0]) * 1.05f, rgb(Q.foe[0]), 0.70f), heart = q.open ? rgb(Q.danger) * (s.side ? 1.0f : 0.8f) : rgb(Q.foe[1]) * 0.5f;
+            if (B.id == 7 || B.id == 8) heart = lerp(rgb(Q.foe[0]), rgb(Q.foe[1]), 0.5f * float(i % 3)) * (q.open ? 1.0f : 0.45f);  // an ensemble
             const float jit = dying * 0.35f;
             const V3 j{jit * std::sin(time * 71 + float(i)), jit * std::sin(time * 83), jit * std::cos(time * 67 + float(i) * 3)};
             const float white = (s.side ? 0.16f : 0.09f) * sat(q.flash) + dying * 0.5f * (0.5f + 0.5f * std::sin(time * 30)), glow = (q.open ? 1.5f : 0.6f) + 1.2f * m.kick;
             const float gh = 0.6f;
             const V3 at = ground(q.pos, q.y) + j;
             const V4 yaw = quatYaw(q.ang);
-            auto put = [&](Mdl md, V3 p, V4 r, float sc, float g2 = 1, float sq2 = 1) { mesh(md, p, r, sc, sd, shell, heart, glow * g2, white, sq2, 1 - dying * 0.0f, gh); };
+            auto put = [&](Mdl md, V3 p, V4 r, float sc, float g2 = 1, float sq2 = 1) { mesh(md, p, r, sc, sd, shell, heart, glow * g2, white, -10 - sq2, 1 - dying * 0.0f, gh); };
             light(q.pos, q.r * 3.4f, heart * 0.8f, 1.6f / (1 + q.y * 0.25f));
             switch (B.id) {
                 case 0:
@@ -812,6 +849,7 @@ void Eye::draw(const sim::World& w, DrawList& d, FrameU& f, const SideState& s, 
             d.sprites.add({v4(ground(at, 0.62f), b.r * 1.75f * grow), v4(c * k, k), {kBullet, 0, float(i) * 0.13f, sideF}});
         }
         if (here && (i & 1) == 0) light(at, 1.5f, rgb(P.danger) * (b.side ? 0.08f : 0.40f), 0.35f);
+        if (b.t > 0.2f && (b.side == 2 || worldAt(at) == b.side)) RV_WHO('D', b.kind, ground(at, 0.62f), b.r * 1.2f);
     }
 
     // ---- Lines, discs and rings that hurt ----
@@ -880,17 +918,11 @@ void Eye::draw(const sim::World& w, DrawList& d, FrameU& f, const SideState& s, 
         const V2 a = w.p[k.owner].pos + w.p[k.owner].vel * lead, b = k.from + k.dir * k.len;
         const float left = 1 - k.gone / 0.22f;
         if (k.len > 1 && (k.side == 2 || s.side == 0 || cutAll))
-            d.beams.add({v4(ground(a, 0.5f), 0.09f), v4(ground(b, 0.5f), 0.13f), v4(k.col * (3.0f * left), left), {kString, float(k.side), k.waves, k.swing * std::exp(-2.2f * k.t) * std::cos(k.t * 60)}});
+            d.beams.add({v4(ground(a, 0.5f), 0.05f), v4(ground(b, 0.5f), 0.09f), v4(k.col * (0.85f * left), 0.6f * left), {kString, float(k.side), k.waves, k.swing * std::exp(-2.2f * k.t) * std::cos(k.t * 60)}});
     }
 
-    // ---- Our shots: every one a note of the tune, in the colour of its height, low to high; the strong ones are bigger ----
-    float toneAt[128];
-    for (float& t : toneAt) t = -1;
-    auto toned = [&](u8 tone, int sd) {
-        float& u = toneAt[tone & 127];
-        if (u < 0) u = w.pitch(tone);
-        return toned_(pal[sd], u, sd);
-    };
+    // ---- Our shots: every one a note of the tune, the strong ones bigger. White light in the dark, ink on the bright side, and nothing else is: whatever
+    // has a colour is not ours. ----
     int flying = 0;
     for (int i = 0; i < w.shots; ++i) flying += w.s[i].on && (w.s[i].kind == 0 || w.s[i].kind == 4);
     const float each = 1 / (1 + 0.05f * float(maxv(flying - 8, 0)));  // the more of them, the less light each
@@ -900,24 +932,34 @@ void Eye::draw(const sim::World& w, DrawList& d, FrameU& f, const SideState& s, 
         const V2 at = q.pos + q.vel * lead, n = norm(q.vel);
         const bool boltish = q.kind == 0 || q.kind == 4;
         if (boltish) {
-            const V3 c = (q.hue ? kWheel[q.hue % 7] * 3.0f : q.kind == 4 ? rgb(pal[0].acc[0]) * 1.4f : (q.tone ? toned(q.tone, 0) * (q.accent ? 3.4f : 2.7f) : rgb(pal[0].acc[3]) * 1.5f)) * (0.25f + 0.75f * each);
+            const int on = q.side == 2 ? worldAt(at) : 0;
+            const V3 c = on ? (q.hue ? kWheel[q.hue % 7] * 0.45f : ours(pal[1], 1)) : (q.hue ? lerp(kWheel[q.hue % 7], V3{1, 1, 1}, 0.30f) * 2.6f : ours(pal[0], 0) * (q.kind == 4 ? 0.9f : (q.accent ? 3.2f : 2.4f))) * (0.25f + 0.75f * each);
             const float big = q.accent ? 1.9f : 1.25f;
-            d.beams.add({v4(ground(at - n * (1.15f * (q.accent ? 1.5f : 1.1f) * (1 + 0.30f * float(w.p[q.owner].lv(sim::Cut::Sustain)))), 0.55f), 0.13f * big), v4(ground(at + n * 0.25f, 0.55f), 0.13f * big), v4(q.accent ? lerp(c, V3{3.2f, 3.2f, 3.2f} * each, 0.15f) : c, 1), {kBolt, q.side == 2 ? 2.0f : 0.0f, 0, 0}});
-            if ((i & 1) == 0) light(at, 1.7f, rgb(pal[0].acc[3]) * 0.5f, 0);
-            if ((i + int(time * 60)) % 3 == 0) ink(d, at, 0.55f, rgb(pal[0].acc[3]), 0.05f * d.rate);
+            d.beams.add({v4(ground(at - n * (1.15f * (q.accent ? 1.5f : 1.1f) * (1 + 0.30f * float(w.p[q.owner].lv(sim::Cut::Sustain)))), 0.55f), 0.13f * big), v4(ground(at + n * 0.25f, 0.55f), 0.13f * big), v4(c, 1), {kBolt, q.side == 2 ? 2.0f : 0.0f, 0, 0}});
+            if ((i & 3) == 0) light(at, 1.5f, rgb(pal[0].acc[3]) * 0.22f, 0);
+            if (q.side == 2 || worldAt(at) == 0) RV_WHO('S', q.kind, ground(at - n * 0.45f, 0.55f), 0.13f * big);
         } else if (q.kind == 1) {  // a stroke of the brush, drying behind itself
+            // One round sweep, thick in the middle. (Never an angle: some enemies are made of angles.)
             const V2 sd = perp(n);
-            const V3 c = q.hue ? kWheel[q.hue % 7] * 0.8f : q.tone ? toned(q.tone, 1) : rgb(pal[1].acc[0]);
+            const int on = q.side == 2 ? worldAt(at) : 1;
+            const V3 c = on ? (q.hue ? kWheel[q.hue % 7] * 0.45f : ours(pal[1], 1)) : (q.hue ? kWheel[q.hue % 7] * 1.6f : ours(pal[0], 0) * 1.6f);
             const float lf = sat(q.life / 0.2f);
-            d.beams.add({v4(ground(at - sd * q.r - n * 0.35f, 0.5f), 0.20f), v4(ground(at + n * 0.25f, 0.5f), 0.30f), v4(c, lf), {kBolt, q.side == 2 ? 2.0f : 1.0f, 0, 0}});
-            d.beams.add({v4(ground(at + sd * q.r - n * 0.35f, 0.5f), 0.20f), v4(ground(at + n * 0.25f, 0.5f), 0.30f), v4(c, lf), {kBolt, q.side == 2 ? 2.0f : 1.0f, 0, 0}});
-            d.pourDye({{at.x, at.y, 0.7f, q.r * 1.25f}, {n.x, n.y, kBlob, 0}, v4(c * (0.34f * lf * (1 + 0.45f * float(w.p[q.owner].lv(sim::Cut::HeavyInk)))), 0)});
+            if (lf > 0.8f && (q.side == 2 || worldAt(at) == 1)) RV_WHO('S', q.kind, ground(at + n * 0.26f, 0.5f), 0.20f);
+            const float R = 1.16f * q.r;
+            auto sweep = [&](float a) { return at + sd * (R * std::sin(1.05f * a)) + n * (0.28f + R * (std::cos(1.05f * a) - 1)); };
+            auto thick = [&](float a) { return 0.05f + 0.22f * (1 - minv(a * a, 1.0f)); };
+            constexpr int kPieces = 5;
+            for (int j = 0; j < kPieces; ++j) {
+                const float a0 = -1 + 2.0f * float(j) / kPieces - 0.10f, a1 = -1 + 2.0f * float(j + 1) / kPieces + 0.10f;
+                d.beams.add({v4(ground(sweep(a0), 0.5f), thick(a0)), v4(ground(sweep(a1), 0.5f), thick(a1)), v4(c, lf), {kBolt, q.side == 2 ? 2.0f : 1.0f, 0, 0}});
+            }
+            d.pourDye({{at.x, at.y, 0.7f, q.r * 1.25f}, {n.x, n.y, kBlob, 0}, v4(rgb(pal[1].acc[1]) * (0.13f * lf * (1 + 0.45f * float(w.p[q.owner].lv(sim::Cut::HeavyInk)))), 0)});
         } else if (q.kind == 2 && q.hue) {  // CONFETTI's
             const V3 c = kWheel[q.hue % 7];
             d.beams.add({v4(ground(at - n * 0.9f, 0.6f), 0.05f), v4(ground(at + n * 0.2f, 0.6f), 0.15f), v4(c * (s.side ? 0.9f : 2.8f), 1), {kBolt, 2, 0, 0}});
         } else if (q.kind == 2) {
             Inst I;
-            I.pos = v4(ground(at, 0.7f), 0.85f), I.rot = quatYaw(angleOf(n)), I.colA = v4(rgb(pal[1].acc[2]), 1), I.colB = v4(rgb(pal[1].acc[2]), 0), I.misc = {q.side == 2 ? 2.0f : 1.0f, 1, 1, 0};
+            I.pos = v4(ground(at, 0.7f), 0.85f), I.rot = quatYaw(angleOf(n)), I.colA = v4(worldAt(at) || q.side != 2 ? ours(pal[1], 1) : ours(pal[0], 0), 1), I.colB = v4(rgb(pal[1].acc[1]), 0), I.misc = {q.side == 2 ? 2.0f : 1.0f, 1, 1, 0};
             d.mesh.add({Mdl::Quill, u8(cutAll ? 1 : 0), I});
         } else if (q.kind == 3) {
             const float h = sat(q.life / (1.0f / (w.dBeat * float(sim::kTick))));
@@ -972,11 +1014,12 @@ void Eye::draw(const sim::World& w, DrawList& d, FrameU& f, const SideState& s, 
             const sim::Loot& q = w.loot[i];
             if (!q.on) continue;
             const float in = minv(q.t * 3, 1.0f), left = q.t > 19 ? 0.55f + 0.45f * std::sin(time * 13) : 1.0f;
-            const V3 c = rgb(pal[s.side].acc[i % 3]) * (s.side ? 0.95f : 1.5f);
+            const V3 c = gift(s.side) * (s.side ? 1.0f : 1.35f);
             const V2 at = q.pos + q.vel * lead;
             const float size = (q.v >= 3 ? 0.62f : 0.46f) * (0.35f + 0.65f * easeOutBack(in, 2.0f)) * (1 + 0.20f * pulse);
             d.sprites.add({v4(ground(at, 0.62f + 0.16f * std::sin(time * 3 + float(i) * 1.7f) + 0.8f * (1 - in)), size), v4(c * left, left), {kQuaver, 0.20f * std::sin(time * 2.1f + float(i)), q.v >= 3 ? 1.0f : 0.0f, 2}});
-            if ((i & 3) == 0 && lamps++ < 20) light(at, 1.6f, c * 0.22f, 0.3f);
+            if ((i & 3) == 0 && lamps++ < 20) light(at, 1.6f, c * 0.10f, 0.3f);
+            RV_WHO('N', 0, ground(at, 0.42f), 0.14f);
         }
     }
 
@@ -992,12 +1035,12 @@ void Eye::draw(const sim::World& w, DrawList& d, FrameU& f, const SideState& s, 
             const float held = sat(T.hold[k] / sim::kOrbHold), r = sim::kOrbR * in * (1 + 0.05f * pulse), f2 = mine ? 1.0f : 0.35f;
             const V3 col = cutColour(c) * (s.side ? 0.95f : 1.5f);
             const V2 at = T.at[k];
-            d.floor.add({v4(ground(at, 0.06f), r), v4(col * ((0.22f + 0.45f * held) * f2), (0.35f + 0.35f * held) * f2), {kFloorDisc, 0, 0, 2}});
+            d.floor.add({v4(ground(at, 0.06f), r), v4(col * ((0.10f + 0.40f * held) * f2), (0.20f + 0.40f * held) * f2), {kFloorDisc, 0, 0, 2}});
             d.floor.add({v4(ground(at, 0.08f), r), v4(col * (1.3f * f2 * ready), f2), {kFloorRing, 0, 0.09f, 2}});
             if (mine) d.floor.add({v4(ground(at, 0.07f), r * (1 + 1.2f * left)), v4(col * 0.6f, 0.5f), {kFloorRing, 0, 0.025f, 2}});
             if (held > 0.01f) d.floor.add({v4(ground(at, 0.10f), r * 1.12f), v4(V3{1, 1, 1} * (s.side ? 0.1f : 2.6f), 1), {kArc, -kPi / 2, minv(held, 0.999f), 2}});
-            d.beams.add({v4(ground(at, 0.1f), r * 0.80f), v4(ground(at, 5.5f), 0.5f), v4(col * ((0.16f + 0.30f * held) * f2), 0.20f * f2), {kCone, 2, 0.5f, 0.6f}});
-            light(at, 4.2f, col * (0.55f * f2), 0.3f);
+            d.beams.add({v4(ground(at, 0.1f), r * 0.80f), v4(ground(at, 5.5f), 0.5f), v4(col * ((0.09f + 0.30f * held) * f2), 0.14f * f2), {kCone, 2, 0.5f, 0.6f}});
+            light(at, 4.2f, col * (0.28f * f2), 0.3f);
         }
     }
 
@@ -1010,7 +1053,9 @@ void Eye::draw(const sim::World& w, DrawList& d, FrameU& f, const SideState& s, 
             const V3 c = singleColour(q.kind - sim::kSingleAt, s.side);
             const float up = 1.25f + 0.22f * std::sin(time * 2.6f), k = blink * sat(q.t * 2);
             Inst I;
-            I.pos = v4(ground(q.pos, up), 1.75f * easeOutBack(sat(q.t * 1.5f), 1.6f)), I.rot = quatMul(quatYaw(time * 2.2f), quatAxis({1, 0, 0}, 0.95f)), I.colA = v4(rgb(P.body[0]) * 0.7f, 2.4f * k), I.colB = v4(c * 1.3f, 0.10f * pulse), I.misc = {2, 1, 1, 0};
+            I.pos = v4(ground(q.pos, up), 0.80f * easeOutBack(sat(q.t * 1.5f), 1.6f)), I.rot = quatMul(quatYaw(time * 2.2f), quatAxis({1, 0, 0}, 0.95f)), I.colA = v4(gift(s.side) * (s.side ? 1.25f : 0.95f), 1.0f), I.colB = v4(gift(s.side) * 1.3f, 0.10f * pulse), I.misc = {2, 1, -0.16f, 0};  // pressed flat: a golden record,
+            d.mesh.add({Mdl::Hat, 0, I});
+            I.pos.w *= 0.40f, I.colA = v4(c * (s.side ? 1.0f : 0.8f), 1.0f), I.colB = v4(c, 0), I.misc.z = -0.30f;  // with a label in the single's own colour
             d.mesh.add({Mdl::Hat, 0, I});
             d.beams.add({v4(ground(q.pos, 0.05f), 1.15f), v4(ground(q.pos, 15), 0.55f), v4(c * ((s.side ? 0.45f : 0.60f) * k), 0.40f * k), {kCone, 2, 0.4f, 0.8f}});
             d.sprites.add({v4(ground(q.pos, up), 2.3f + 0.4f * pulse), v4(c * ((s.side ? 0.6f : 0.75f) * k), 0.35f * k), {kGlow, 0, 0.4f, 2}});
@@ -1019,8 +1064,8 @@ void Eye::draw(const sim::World& w, DrawList& d, FrameU& f, const SideState& s, 
             continue;
         }
         Inst I;
-        I.pos = v4(ground(q.pos, 0.95f + 0.18f * std::sin(time * 3)), 1.35f), I.rot = quatMul(quatYaw(time * 1.6f), quatAxis({0, 0, 1}, 0.4f)), I.colA = v4(rgb(P.body[0]), 2.2f * blink),
-        I.colB = v4(rgb(P.acc[3]), 0), I.misc = {2, 1, 1, 0};
+        I.pos = v4(ground(q.pos, 0.95f + 0.18f * std::sin(time * 3)), 1.35f), I.rot = quatMul(quatYaw(time * 1.6f), quatAxis({0, 0, 1}, 0.4f)), I.colA = v4(gift(s.side) * (1.1f * blink), 1.0f),
+        I.colB = v4(ours(P, 0), 0), I.misc = {2, 1, -1, 0};
         d.mesh.add({Mdl::Cell, 0, I});
         d.floor.add({v4(ground(q.pos, 0.07f), 1.6f + 0.25f * std::sin(time * 4)), v4(rgb(P.acc[3]) * 1.2f, 0.9f), {kFloorRing, 0, 0.09f, 2}});
         light(q.pos, 4, rgb(P.acc[3]) * 0.8f, 0.6f);
@@ -1114,7 +1159,7 @@ void Eye::draw(const sim::World& w, DrawList& d, FrameU& f, const SideState& s, 
         if (giant > 0) d.sprites.add({v4(ground(at, 1.2f), 4.6f * big * 0.6f), v4(singleColour(int(sim::Single::Giant), on) * (0.45f * giant), 0.25f), {kGlow, 0, 0.3f, 2}});
         const V2 back = at - ddir(q.ang) * 1.05f;
         // Its wake: the liquid carries it off.
-        d.pourDye({{back.x, back.y, 0.62f, 0.62f}, {1, 0, kBlob, 0}, v4(own * (0.055f + 0.012f * speed), 0)});
+        d.pourDye({{back.x, back.y, 0.62f, 0.62f}, {1, 0, kBlob, 0}, v4(own * ((on ? 0.40f : 0.55f) * (0.055f + 0.012f * speed)), 0)});
         d.pourPush({{at.x, at.y, 1.9f, 1.9f}, {1, 0, kBlob, 0}, {q.vel.x * 0.24f, q.vel.y * 0.24f, 0, 0}});
         d.pourRipple({{at.x, at.y, 1.0f, 1.0f}, {1, 0, kBlob, 0}, {0, -0.05f * speed, 0, 0}});
         if (const int sl = q.lv(sim::Cut::Slipmat); sl && speed > 5.5f) {  // it cuts behind itself
@@ -1132,7 +1177,7 @@ void Eye::draw(const sim::World& w, DrawList& d, FrameU& f, const SideState& s, 
             const float cut = riffAt(RiffHats, hh, i64(std::floor(m.beats * 4))) ? std::exp(-float(fract(m.beats * 4)) * 3.0f) : 0.0f;  // on the note they cut
             for (int k = 0; k < (q.has(sim::Mash::Planetarium) ? c + 6 : c); ++k) {
                 const V2 p2 = k < c ? at + ddir(q.hatAng + kTau * float(k) / float(c)) * q.hats() : at + ddir(-0.6f * q.hatAng + kTau * float(k - c) / 6) * 5.2f;
-                mesh(Mdl::Hat, ground(p2, 0.7f), quatMul(quatYaw(time * 14), quatAxis({1, 0, 0}, 0.2f)), 0.85f + 0.22f * cut, sd, rgb(P.body[0]), rgb(P.acc[2]), 1.0f + 2.6f * cut, 0.25f * cut, 1, 1, 0);
+                mesh(Mdl::Hat, ground(p2, 0.7f), quatMul(quatYaw(time * 14), quatAxis({1, 0, 0}, 0.2f)), 0.85f + 0.22f * cut, sd, on ? ours(P, 1) : ours(P, 0) * 0.9f, own, 1.0f + 2.6f * cut, 0.25f * cut, 1, 1, 0);
             }
         }
         if (q.aimed && mine) {  // where the thumb points

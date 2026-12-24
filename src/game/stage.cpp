@@ -21,10 +21,10 @@ void Stage::update(float dt, const MusicState& m, float hype, float drop, float 
     energy_ = damp(energy_, sat(m.level * 0.7f + hype * 0.35f + drop * 0.6f) * (1 - 0.75f * calm), 3.0f, dt);
     for (Laser& l : laser_) l.on = damp(l.on, 0, 4.5f, dt);
     for (float& h : head_) h = damp(h, 0.30f, 3.2f, dt);
-    // Every note of the lead is a laser, every chord turns lamps on.
+    // Every strong note of the tune is a laser (a laser on every shot would be a flicker), every chord turns lamps on.
     for (int i = 0; i < m.cueCount; ++i) {
         const LightCue& c = m.cues[i];
-        if (c.voice == 0 || c.voice == 3) {
+        if (c.voice == 0 ? c.vel > 0.9f : c.voice == 3) {
             Laser& l = laser_[nextLaser_++ & 31];
             l.on = c.voice == 0 ? 1.0f : 0.55f;
             l.hue = float(c.pitch % 12) / 12;
@@ -55,14 +55,16 @@ void Stage::draw(FrameU& f, DrawList& d, const MusicState& m, const View& v, con
     f.pulse = {m.kick, m.snare, m.hat, m.bass};
     f.pulse2 = {m.lead, m.chord, m.level, hype_};
     f.disc = {kDiscR, kLabelR, turn_, 1.0f / kDomain};
-    f.label = {float(L.label), 0, 0, 0};
+    f.label = {float(L.label), 0, 0, float(L.needle[1])};
     for (int i = 0; i < 64; ++i) (&f.spec[i / 4].x)[i % 4] = m.spec[i];
     for (int i = 0; i < 256; ++i) (&f.wave[i / 4].x)[i % 4] = m.wave[i];
     f.flip = {s.centre.x, s.centre.y, s.wave ? s.radius : -10.0f, s.soft};
     const float now = float(s.side), was = s.wave ? 1 - now : now;
     f.sides = {now, was, s.split ? 1.0f : 0.0f, s.wave ? s.glow : 0.0f};
     f.split = {s.normal.x, s.normal.y, s.offset, s.height};
-    f.needle = {needle, needleDir, needleGlow, 2.6f};
+    // The needle glides; the beat is in its light: it swells, and sinks back until the next.
+    const float lit = needleGlow * (0.72f + 0.28f * std::exp(-4.0f * beat));
+    f.needle = {needle, needleDir, lit, 2.6f};
 
     // Lamps: heads on a ring above the crowd, their pools sweeping the record in patterns that change every eight bars.
     const int prog = int(m.beats / 32) % 4;
@@ -84,7 +86,7 @@ void Stage::draw(FrameU& f, DrawList& d, const MusicState& m, const View& v, con
         const V3 col[3] = {{f.side[s.side].acc[0].x, f.side[s.side].acc[0].y, f.side[s.side].acc[0].z},
                            {f.side[s.side].acc[1].x, f.side[s.side].acc[1].y, f.side[s.side].acc[1].z},
                            {f.side[s.side].acc[2].x, f.side[s.side].acc[2].y, f.side[s.side].acc[2].z}};
-        V3 c = col[i % 3];
+        V3 c = col[i & 1];  // (the third accent stays off the floor: two colours are enough to stand on)
         if (s.side == 1) c = lerp(c, {1, 0.97f, 0.92f}, 0.55f);
         f.lamp[2 * i] = v4(from, 1.0f / 34);
         f.lamp[2 * i + 1] = v4(c * (on * 3.4f), 1);
@@ -105,7 +107,7 @@ void Stage::draw(FrameU& f, DrawList& d, const MusicState& m, const View& v, con
         const float fan = a + kPi + l.aim * 0.8f + 0.22f * std::sin(float(m.beats) * 0.5f + float(i));
         const V2 to = g + polar(95, fan);
         const V3 end{to.x, 9.5f + 9.0f * std::sin(l.aim * 3 + float(i)), to.y};
-        const V3 c = l.hue < 0.5f ? V3{f.side[0].acc[1].x, f.side[0].acc[1].y, f.side[0].acc[1].z} : V3{f.side[0].acc[2].x, f.side[0].acc[2].y, f.side[0].acc[2].z};
+        const V3 c = l.hue < 0.5f ? V3{f.side[0].acc[1].x, f.side[0].acc[1].y, f.side[0].acc[1].z} : V3{f.side[0].acc[0].x, f.side[0].acc[0].y, f.side[0].acc[0].z};
         d.beams.add({v4(from, 0.05f), v4(end, 0.09f), v4(c * (2.6f * on), 0.35f * on), {kLaser, 2, 0.8f, 0.45f}});
         d.sprites.add({v4(from, 1.6f), v4(c * (1.6f * on), 0.3f * on), {kFlare, 0, 0, 2}});
     }
@@ -148,21 +150,18 @@ void Stage::draw(FrameU& f, DrawList& d, const MusicState& m, const View& v, con
     }
     for (int k = 0; k < 2; ++k)
         if (s.wave || s.split || k == s.side) arm(f, d, m, v, s, k, k == s.side ? needle : needleOther, k == s.side ? needleDir : -needleDir, time);
-    // The needle's blade of light, standing on the record.
+    // The needle's light is under the record (shaders/disc.frag); what is above it gets a little of it from below, and the liquid shivers as it passes.
     if (needleGlow > 0.01f) {
         const V2 e = polar(kDiscR, needle);
         const SidePal& P = f.side[s.side];
-        const V3 c = s.side ? V3{P.acc[2].x, P.acc[2].y, P.acc[2].z} : V3{P.acc[1].x, P.acc[1].y, P.acc[1].z};
-        const float k = needleGlow;
-        const float sf = s.wave || s.split ? float(s.side) : 2.0f;
-        d.beams.add({{0, 0.8f, 0, 0.55f}, {e.x, 0.6f, e.y, 0.65f}, v4(c * (0.20f * k), 0.24f * k), {kCone, sf, 0.4f, 0}});
-        d.beams.add({{0, 0.16f, 0, 0.045f}, {e.x, 0.16f, e.y, 0.06f}, v4(lerp(c, {1, 1, 1}, 0.35f) * (3.2f * k), 0.9f * k), {kLaser, sf, 0.3f, 0}});
-        d.light.add({{e.x * 0.5f, e.y * 0.5f, kDiscR * 0.5f, 3.0f}, {std::cos(needle), std::sin(needle), kLine, 0}, v4(c * (0.9f * k), 0)});
-        for (int i = 0; i < 3; ++i) {  // it stirs the liquid as it passes, and leaves a little of its own
+        const V4& own = P.acc[L.needle[s.side]];
+        const V3 c{own.x, own.y, own.z};
+        const float k = lit;
+        d.light.add({{e.x * 0.5f, e.y * 0.5f, kDiscR * 0.5f, 3.0f}, {std::cos(needle), std::sin(needle), kLine, 0}, v4(c * (0.28f * k), 0)});
+        for (int i = 0; i < 3; ++i) {
             const float r = 7.5f + 7.5f * float(i);
             const V2 p = polar(r, needle), td = V2{-std::sin(needle), std::cos(needle)} * needleDir;
-            d.pourPush({{p.x, p.y, 3.2f, 1.6f}, {std::cos(needle), std::sin(needle), kBlob, 0}, {td.x * 1.1f * k, td.y * 1.1f * k, 0, 0}});
-            d.pourDye({{p.x, p.y, 4.0f, 0.5f}, {std::cos(needle), std::sin(needle), kBlob, 0}, v4(c * (0.022f * k), 0)});
+            d.pourPush({{p.x, p.y, 3.2f, 1.6f}, {std::cos(needle), std::sin(needle), kBlob, 0}, {td.x * 0.8f * k, td.y * 0.8f * k, 0, 0}});
         }
     }
 }

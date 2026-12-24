@@ -52,7 +52,6 @@ private:
     void thump(DrawList& d, V2 at, float r, float speed);
     void cannons(DrawList& d, const SidePal* pal, int each);  // confetti from all round the rim
     void firework(DrawList& d, const SidePal* pal);
-    V3 toneColour(const sim::World& w, const SidePal& P, int tone, int side) const;  // a note's: by its height in the tune
     Fx fx_[160];
     Pluck pluck_[16];
     int pluckAt_ = 0;

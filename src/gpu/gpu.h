@@ -8,6 +8,7 @@
 #include <volk.h>
 
 #include <initializer_list>
+#include <vector>
 
 #include "core/base.h"
 
@@ -154,6 +155,11 @@ void mark(const char* name);  // a timestamp: the GPU time since the last mark b
 void endFrame(bool vsync = true);
 void pictureOf(double when);  // the picture about to be made shows the game as it was at this time (nowSeconds)
 float displayDelay();         // seconds from there to the glass, measured where the driver tells (VK_GOOGLE_display_timing), else 0
+#if defined(RV_DEV)
+void tag(double v);           // a number that belongs to the picture just made
+struct OnGlass { double v, at; };
+const std::vector<OnGlass>& onGlass();  // the numbers of the pictures shown, and when each was (seconds)
+#endif
 
 // The picture just presented (headless, or `wantCapture` before the frame): RGBA8, top row first.
 void wantCapture();

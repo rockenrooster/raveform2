@@ -625,7 +625,7 @@ bool Renderer::render(FrameU& f, DrawList& d, const Post& post, const Ground& g)
         for (int i = 0; i < d.mesh.n; ++i) {
             const MeshRec& r = d.mesh.v[i];
             How& h = how[i];
-            const float scale = r.i.pos.w * maxv(1.0f, maxv(r.i.misc.z, 1.0f / std::sqrt(maxv(r.i.misc.z, 0.05f))));
+            const float squash = std::fabs(r.i.misc.z) - (r.i.misc.z < -5 ? 10.0f : 0.0f), scale = r.i.pos.w * maxv(1.0f, maxv(squash, 1.0f / std::sqrt(maxv(squash, 0.05f))));
             h.world = u8(worldOf(f, {r.i.pos.x, r.i.pos.z}, info_[int(r.m)].radius * scale, 0.1f));
             h.solid = r.pass == 0 ? 0 : (r.pass == 2 ? 255 : 1), h.ghost = r.pass >= 2;
             if (h.world < 2 && r.pass) {  // one world all over: it is here or it is not

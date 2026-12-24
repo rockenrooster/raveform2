@@ -61,13 +61,22 @@ RecordLook g_looks[kRecords];
 bool g_ready = false;
 
 void build() {
+    // Who is who (docs/DESIGN.md 10): the colour that only the enemies of a side wear, and its partner. Every one of them keeps 0.16 or more away in OKLab
+    // from the floor and its lights, from danger, from gold (what the game gives) and from white and ink (what is ours).
+    static constexpr u32 kFoe[kRecords][2][2] = {
+        {{0xff3fd2, 0xb07aff}, {0xc42be0, 0x7a48f0}}, {{0x12b2ff, 0x4fe6c8}, {0x4a62ff, 0x9a45e8}}, {{0xcb58ff, 0x8f7aff}, {0x9a3df0, 0xd63cc4}}, {{0x12b6ff, 0x6a90ff}, {0xd42cc4, 0x8a45ee}},
+        {{0x0ee09a, 0x35c4ff}, {0x009a9e, 0x3a74f0}}, {{0xff55cf, 0xbe78ff}, {0x8048ff, 0xcc3ad6}}, {{0x3cf048, 0x18e0b4}, {0x12a566, 0x1498ba}}, {{0xff55d8, 0xbe78ff}, {0xd436bc, 0x8a55f4}},
+        {{0x14dcc0, 0x55aaff}, {0x5262f6, 0x9c4ae6}}, {{0xff40d4, 0xb07aff}, {0x5a62ff, 0xb04aee}}};
     auto set = [](int i, const char* t, const A& a, const B& b, Mdl pa, int na, float ra, float sa, Mdl pb, int nb, float rb, float sb, int label) {
         RecordLook& r = g_looks[i];
         r.title = t;
         r.side[0] = dark(a), r.side[1] = bright(b);
+        for (int s = 0; s < 2; ++s)
+            for (int k = 0; k < 2; ++k) r.side[s].foe[k] = c4(kFoe[i][s][k], 1.0f, 1);
         r.prop[0] = pa, r.props[0] = na, r.propR[0] = ra, r.propScale[0] = sa;
         r.prop[1] = pb, r.props[1] = nb, r.propR[1] = rb, r.propScale[1] = sb;
-        r.label = label;
+        static constexpr int kUnderPearl[kRecords] = {0, 0, 0, 0, 2, 0, 1, 0, 0, 2};  // (it stands out from the pearl, and it is not the enemies' colour)
+        r.label = label, r.needle[0] = 1, r.needle[1] = kUnderPearl[i];
     };
     // (Nothing but danger wears the danger colour: keep every accent 0.13 or more away from it in OKLab, as docs/DESIGN.md 10 says.)
     //            top       mid       low       haze      sun       groove    a0        a1        a2        own       shell     heart     danger    amb

@@ -49,7 +49,7 @@ void main() {
     } else if (k == 5) {          // a note to gather; z: 1 for two under a bar
         float d = quaver(vQ * 1.12, step(0.5, z));
         a = smoothstep(0.03, -0.03, d) + exp(-max(d, 0.0) * 7.0) * 0.30 * sat(1.0 - r);
-        hot = smoothstep(-0.01, -0.09, d) * 0.7;
+        hot = smoothstep(-0.01, -0.09, d) * mix(0.7, 0.25, b);
         dark = smoothstep(0.13, 0.05, d) * (1.0 - smoothstep(0.03, -0.03, d)) * 0.8;
     } else if (k == 10) {         // on the floor: a ring that spreads, z its thickness
         a = smoothstep(z, 0.0, abs(r - (1.0 - z))) + smoothstep(1.0 - z, 0.2, r) * 0.0;

@@ -29,6 +29,8 @@ music, sounds, icon. The engines are this project's own: LACQUER (Vulkan 1.1 ren
 | Do the songs still please, as in play (the shots are the tune, the kick is quiet)? Against the first game's ten approved tracks; are the scores right | `scripts\ears.ps1 [-Songs 2,4] [-Level 2] [-Shots 4] [-Band 2]`; `raveform2_headless.exe check` |
 | **Do the bullets sing?** In a bot's real play, for every bullet: how far its note stands in front of everything else at its moment, on a phone's speaker too, how even they are; the first game's figures are in the tool | `scripts\who-sings.ps1 [-Records 1,4,8] [-Phase part2\|drop\|boss] [-Side B]` |
 | Is every shot of every gear the right note of the tune, and no note without a shot | `raveform2_headless.exe played [n]` |
+| **Can you tell who is who?** In a bot's real play on all twenty sides: how far every enemy stands out from what is round it, from our bullets, the notes, what hurts (a minute; after any change to colours, light, effects, the floor) | `scripts\who-is-who.ps1 [-Records 1,5] [-Name now] [-Pictures]` |
+| Does what glides glide on a phone's glass? A development APK with `--seconds 16`: its `RVBENCH {"glide":...}` line has the pictures in which the needle stands still or leaps | `scripts\phone-bench.ps1` as below |
 | What each cut and mashup is worth (no trap among them) | `scripts\worth.ps1 [-Records 3,6] [-Seeds 6]` |
 | **The spirit in numbers:** how full the screen is, kills a minute, the first drop, who hits whom (DESIGN.md section 0 has the first game's) | `raveform2_headless.exe sim --record 3 --seeds 8 --skill 0 --why`; bar by bar: `--seeds 1 --trace` |
 | Which effects make the noise in a scene | `scripts\loud.ps1 -Record 5 [-Phase boss]` |
@@ -54,7 +56,7 @@ part1|pick1|part2|pick2|bossin|boss|drop|runout`, `--at beats`, `--screen title|
 harmony:3,hi-hats:2,hype_man:1,laser_show,rainbow|random:8|hype` (singles too: they are given after `--at`), `--bot steady|child|new`, `--seed n`, `--tier 0..3`, `--seconds n` (measure, log `RVBENCH`),
 `--taught` (no hints), `--side A|B`, `--shot x.png --frames n`, `--strip n --strip-step n`, `--res WxH`, `--fixed`, `--fresh`, `--no-hud`, `--no-audio`,
 `--silent`, `--offscreen`, `--validate`, `--flow`, `--net host|join:a.b.c.d`, `--net-lag ms`, `--net-wrong steps` (a guest that goes
-wrong on purpose), `--net-freeze ms` (one that stands still once). For measuring: `--without disc,sky,crowd,bars,mesh,parts,beams,sprites,liquid,bloom`, `--breath 0.5..1`, `--msaa n`,
+wrong on purpose), `--net-freeze ms` (one that stands still once). For measuring: `--without disc,sky,crowd,bars,mesh,parts,beams,sprites,liquid,bloom,needle`, `--breath 0.5..1`, `--msaa n`,
 `--smooth 0..2`, `--mirror f`, `--full`, `--lite`.
 
 ## Owner's rules
@@ -74,6 +76,11 @@ wrong on purpose), `--net-freeze ms` (one that stands still once). For measuring
   player mows down, the song's own build and drop, pick-ups, big numbers, easy.
 - **Every bullet is a full note of the main tune, and nobody else plays one** (asked for three times, 2026-12-23: DESIGN.md section 8). Average loudness proves
   nothing here: run `who-sings.ps1`. The big kick drum comes from a cut (SIDECHAIN), all other kicks and thumps stay quiet.
+- **Who is who** (the owner, 2026-12-23: "hard to tell apart what are enemies and what are my bullets"; DESIGN.md section 10): the enemies of a side wear a colour
+  that nothing else on it has (`SidePal::foe`), solid, with a dark line, mirroring nothing; ours is white light on A and ink on B; what the game gives is gold; the
+  floor and its liquid stay calm. No effect may take an accent for an enemy or a bullet: use `foeBody`, `foeHeart`, `ours`, `gift` in `view.cpp`, then run
+  `who-is-who.ps1`.
+- **Nothing big may move in steps.** The needle glides, under the vinyl; the beat is in its light ("why is the record laser thing so jumpy", 2026-12-23).
 - Music: melodic and pleasant like the first game's, never harsh. The ship: nothing that looks like an airplane.
 - You cannot hear or see motion: report measurements, not that something sounds good.
 

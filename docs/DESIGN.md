@@ -35,7 +35,7 @@ the first game: its own `--sim crowd`, 2026-12-23). Whoever changes the rules me
 | **The Record** | The arena: a giant vinyl disc, 26 m in radius, floating in front of a crowd. Its grooves catch the stage lights, its surface ripples with the kick, and liquid light flows over it. |
 | **Side A / Side B** | The same record, twice. Side A is dark: light on black vinyl, chrome, lasers. Side B is bright: ink on pearl vinyl, porcelain, a glowing sky. Same tune, same bar, two arrangements. |
 | **FLIP** | One button. A shockwave rolls out from the ship and turns the world over: the sky, the floor, the music, the enemies. It is the dodge, the attack and the best thing on screen. |
-| **The Needle** | A blade of light from the spindle to the rim that sweeps round the record once every two bars. What it touches answers together, on the beat: a dry tick, and shooters fire. |
+| **The Needle** | A blade of light from the spindle to the rim that glides round the record once every two bars, as evenly as a record turns. What it touches answers together, on the beat: a dry tick, and shooters fire. |
 | **The swarm** | CRACKLES, small lights by the hundred. They come in figures that dance: the first game's shapes, waves, galaxies, streams along the groove. You mow them down. |
 | **The chain** | Every note gathered makes everything worth one times more, without an end. A hit takes half of it. |
 | **Singles** | Small records that lie on the big one for a while. Fly over one, and for a few bars something outrageous is true. |
@@ -141,7 +141,9 @@ disc: the needle reaches each as the ship's shot plays it.
 
 **On the beat.** A group rises for two beats and lands together. What the needle touches swells, and fires on the next beat (from the
 fourth record on also between two). Bullets leap on the beat and glide until the next. What is shown is what will be heard when the picture
-reaches the glass: the game measures the way to the ear and the way to the eye.
+reaches the glass: the game measures the way to the ear and the way to the eye. **The needle itself never steps** (the owner: "why is the record
+laser thing so jumpy"): the biggest and brightest thing on the record glides, and has the beat in its light, a flare that sinks until the next.
+Only SCRATCH's hands may push it about.
 
 ## 8. Weapons, cuts and the band
 
@@ -157,8 +159,8 @@ the first game's R2: *each shot plays the next note of the lead, so holding fire
 - **The silence is the point:** in the last beat before a drop the ship holds its fire, and with it the tune.
 - **Nobody else plays a main note.** No lead, no arpeggio, no voice in the songs besides; the needle ticks; what falls is soft; while the ship plays the
   chords stand back 3 dB. In a calm three soft notes a bar remember the tune. The menus and LISTEN play it by themselves.
-- **You see it strike:** the nose flashes in the note's colour (low to high through the side's three accents), a ring leaves the ship, and on side A the shot
-  plucks a string between ship and bolt that swings in as many waves as the note is high.
+- **You see it strike:** the nose flashes, a strong note leaves a ring, and on side A the shot plucks a thin string between ship and bolt that swings in as
+  many waves as the note is high. (The bolts had their note's colour once, through the side's three accents: then nobody could tell them from the enemies.)
 - **How it is checked:** `raveform2_headless played` (every shot of every gear is the right note, no note without a shot) and `scripts\who-sings.ps1`, which
   asks for every bullet of a bot's play how far its note stands in front of everything else at its own moment, also as a phone's speaker plays it, with
   the first game's figures beside it. (Up to build 52 only the average loudness was checked. It was right, and the bullets did not sing.)
@@ -196,8 +198,27 @@ fly, flip and drop; the visualiser), B2B (two players, one Wi-Fi, each on their 
 
 ## 10. Look
 
+**Who is who** (the owner on build 54: "its hard to tell apart what are enemies and what are my bullets. enemies should contrast well with the floor and
+bullets and vfx"; of the first game: "Track 6's enemies are the same colour as the pickups"). One look has to be enough, so:
+
+| What | Side A (dark) | Side B (bright) |
+|---|---|---|
+| **Enemies:** a colour that nothing else on that side wears (`SidePal::foe`: the enemies' colour and its partner) | solid and vivid, a dark line round them | solid and deep, an ink line round them |
+| **Ours:** the ship's bolts, strokes, strings, quills, cymbals | white light, thin and straight | black ink, round sweeps, never an angle |
+| **What the game gives:** notes, singles, cells | gold | gold |
+| **What hurts** | danger's red with a white heart | crimson with a white heart |
+| **The floor** | two of the accents, dim | two of the accents, pale |
+
+- An enemy mirrors nothing and takes no coloured light (`surfaceFoe`): chrome among coloured lights is camouflage. It throws no light of its own on the
+  floor; instead the floor goes dark and clear round it, liquid and all.
+- The liquid is the ground of a fight: half as strong as it was, never in the enemies' colour.
+- Flashes are short and small: an effect may never hide what stands beside it.
+- The enemies' colour keeps 0.16 or more away in OKLab from the floor's lights, danger, gold, white and ink. `scripts\who-is-who.ps1` measures it in a
+  bot's real play on all twenty sides: how far every enemy stands out from what is round it and from our shots.
+
 - **Side A:** black vinyl with wedge highlights from every moving light, chrome that mirrors the light show, light that bleeds
-  into liquid trails, lasers through haze, an ink-black crowd with glow sticks. Colour lives in light.
+  into liquid trails, lasers through haze (one on each strong note of the tune: two to four a second, never one a shot), an ink-black
+  crowd with glow sticks. Colour lives in light.
 - **Side B:** pearl vinyl with the rainbow of a compact disc, porcelain and coloured glass, pigment that spreads like ink in
   water, a bright sky with a soft sun, a pale crowd. Colour lives in matter. Never pure white (under 0.3 % of a picture): the brightest
   world gives 70 to 75 % of the light, so a flip in a dark room does not hurt. LIGHT SHOW: CALM softens the turn; the title says so before

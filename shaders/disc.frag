@@ -1,6 +1,6 @@
 #version 450
 // The record. Black vinyl and its bow-tie highlights on side A, pearl and a compact disc's rainbow on side B; the light (or
-// ink) that flows over it, the sound cut into its grooves, the needle's blade, the label, the mirror of everything above.
+// ink) that flows over it, the sound cut into its grooves, the needle's light under them, the label, the mirror of everything above.
 #extension GL_GOOGLE_include_directive : require
 #include "common.glsl"
 layout(location = 0) in vec3 vFlat;
@@ -129,14 +129,15 @@ void main() {
     float ringLine = smoothstep(0.5, 0.0, abs(lf - 0.5) / max(0.55, fw * 1.6)) * grooves;
     float play = sq(level) * (0.45 + 1.1 * smoothstep(0.35, 0.75, cut));
 
-    // The needle: a blade from the middle to the edge, and the light it leaves behind.
+    // The needle: a line of light under the record, from the middle to the edge, and what still glows behind it. It comes up through the grooves, as
+    // much as is cut into them lets through, and what lies on the record covers it.
     bool own = abs(step(0.5, b) - uSides.x) < 0.5;       // the side the ship is on; the other has a needle of its own
     float nA = own ? uNeedle.x : uLabel.z, nDir = own ? uNeedle.y : -uNeedle.y;
-    vec2 nd = vec2(cos(nA), sin(nA));
-    float side = dot(p, vec2(-nd.y, nd.x)), ahead = dot(p, nd);
-    float da = mod((nA - th) * nDir, TAU);
-    float trail = exp(-da * uNeedle.w) * smoothstep(uDisc.y * 0.2, uDisc.y, r) * step(r, uDisc.x);
-    float blade = ahead > 0.0 ? (exp(-abs(side) * 16.0) * 1.6 + exp(-abs(side) * 3.0) * 0.35) * step(r, uDisc.x) : 0.0;
+    vec3 low = under(p, r);
+    float da = mod((nA - th - (p.x * low.y - p.y * low.x) / max(r * r, 4.0)) * nDir, TAU);
+    float through = (0.40 + 0.78 * mix(0.55, cut, vis)) * (0.72 + 0.65 * ringLine * vis) * grooves / (1.0 + 2.0 * q) * step(r, uDisc.x) * uNeedle.z;
+    float trail = exp(-da * uNeedle.w) * through;
+    float blade = needleGlow(p + low.xy, vec2(cos(nA), sin(nA)), low.z) * through;
 
     vec3 colA = vec3(0.0), colB = vec3(0.0);
     bool lab = r < uDisc.y;
@@ -163,10 +164,10 @@ void main() {
         vec3 g = dye.rgb * (0.30 + 1.25 * q);
         g += dye.rgb / max(q, 1e-3) * line * (0.25 + q) * 0.9;
         g += envAt(reflect(-V, Nl), 1.5) * thick * (0.05 + 0.5 * pow(1.0 - sat(dot(Nl, V)), 3.0));
-        c += g;
+        c += g * (0.60 / (1.0 + 1.6 * rad.a + 0.35 * max3(g)));  // it is the ground of a fight: calm, and clear round whatever stands on it
         vec3 sc = mix(S.acc[0].rgb, S.acc[1].rgb, bandX);
         c += sc * play * (0.12 + ringLine * vis * 1.3) * 0.42 * grooves * exp(-rad.a * 1.2);
-        c += (mix(S.acc[1].rgb, vec3(1.0), 0.55) * blade * 2.6 + S.acc[1].rgb * trail * (0.10 + 0.55 * cut * grooves) * (0.8 + ringLine * vis)) * uNeedle.z;
+        c += S.acc[1].rgb * (blade * 1.05 + trail * 0.20);
         c += mix(S.acc[0].rgb, S.acc[1].rgb, 0.5 + 0.5 * sin(th * 2.0 + uBeat.z * 0.4)) * rimLed * smoothstep(0.42, 0.30, abs(fract(seg) - 0.5)) * (0.5 + 4.0 * bar + 1.5 * uPulse.x);
         colA = c;
     }
@@ -181,17 +182,18 @@ void main() {
         vec3 c = base * light;
         c *= 1.0 - grooves * vis * 0.30 * smoothstep(0.55, 0.0, abs(lf - 0.5)) * (0.35 + cut) - (cut - 0.4) * cutAmp * 0.12;
         // Pigment in water: it takes away the colours that are not its own.
-        vec3 take = (vec3(q) - dye.rgb) * 4.6 + q * 0.42;
+        float calm = 0.58 / (1.0 + 2.2 * rad.a);
+        vec3 take = ((vec3(q) - dye.rgb) * 4.6 + q * 0.42) * calm;
+        take /= 1.0 + 1.8 * max3(take);  // (pale, however much is poured)
         c *= exp(-take * (0.7 + thick));
-        c = mix(c, c * (dye.rgb / max(q, 1e-3) * 0.55), line * 0.75);
+        c = mix(c, c * (dye.rgb / max(q, 1e-3) * 0.55), line * calm);
         c += envAt(reflect(-V, Nl), 1.0) * thick * 0.16;
         c = mix(c, refl, F);
         c += rain * S.groove.w * grooves * (0.35 + 0.8 * cut) * shade;
         c += wedge * S.groove.rgb * 0.12 * grooves * shade;
         vec3 ink = mix(S.acc[0].rgb, S.acc[1].rgb, bandX);
         c = mix(c, ink, sat(play * ringLine * mix(0.5, 1.0, vis) * 0.85));
-        c = mix(c, S.acc[2].rgb, sat(trail * (0.12 + 0.5 * cut * grooves)) * uNeedle.z);
-        c = mix(c, S.acc[2].rgb * 0.8, sat(blade) * uNeedle.z);
+        c = mix(c, needleInk(), sat(blade * 1.00 + trail * 0.20));
         c = mix(c, S.acc[0].rgb, rimLed * smoothstep(0.42, 0.30, abs(fract(seg) - 0.5)) * sat(0.25 + 1.6 * bar));
         colB = c;
     }

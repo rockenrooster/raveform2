@@ -70,13 +70,14 @@ void main() {
         rim *= rim * rim;
     }
 
-    // The needle.
+    // The needle's light, under the record.
     bool own = abs(step(0.5, b) - uSides.x) < 0.5;
     float nA = own ? uNeedle.x : uLabel.z, nDir = own ? uNeedle.y : -uNeedle.y;
-    vec2 nd = own ? vNeedles.xy : vNeedles.zw;
-    float off = abs(dot(vP, vec2(-nd.y, nd.x))), da = mod((nA - th) * nDir, TAU);
-    mediump float trail = exp(-da * uNeedle.w) * smoothstep(uDisc.y * 0.2, uDisc.y, r) * uNeedle.z;
-    mediump float blade = dot(vP, nd) > 0.0 ? (1.6 / (1.0 + sq(off * 14.0) * off * 9.0) + 0.35 / (1.0 + sq(off * 3.0))) * uNeedle.z : 0.0;
+    vec3 low = under(vP, r);
+    float da = mod((nA - th - (vP.x * low.y - vP.y * low.x) / max(r * r, 4.0)) * nDir, TAU);
+    mediump float through = (0.40 + 0.78 * mix(0.55, cut, vis)) * (0.72 + 0.65 * ringLine * vis) * grooves / (1.0 + 2.0 * q) * uNeedle.z;
+    mediump float trail = exp(-da * uNeedle.w) * through;
+    mediump float blade = needleGlow(vP + low.xy, own ? vNeedles.xy : vNeedles.zw, low.z) * through;
 
     // The edge's lights.
     mediump float led = 0.0;
@@ -101,10 +102,11 @@ void main() {
         a += vWedge.rgb * S.groove.rgb * ((grooves * (0.12 + 0.80 * cut) + (1.0 - grooves) * 0.20) * shade);
         a += vRain.rgb * (S.groove.w * grooves * (0.4 + 0.8 * cut));
         a += rad.rgb * (0.05 + 0.10 * cut * grooves);
-        a += dye.rgb * (0.30 + 1.25 * q + line * (0.25 + q) * 0.9 / max(q, 0.01));
+        mediump vec3 g = dye.rgb * (0.30 + 1.25 * q + line * (0.25 + q) * 0.9 / max(q, 0.01));
+        a += g * (0.60 / (1.0 + 1.6 * rad.a + 0.35 * max3(g)));
         if (kGloss == 1) a += gloss * (0.05 + 0.5 * rim);
         a += mix(S.acc[0].rgb, S.acc[1].rgb, bandX) * (play * (0.12 + ringLine * vis * 1.3) * 0.42 * grooves * shade);
-        a += mix(S.acc[1].rgb, vec3(1.0), 0.55) * (blade * 2.4) + S.acc[1].rgb * (trail * (0.10 + 0.55 * cut * grooves) * (0.8 + ringLine * vis));
+        a += S.acc[1].rgb * (blade * 1.05 + trail * 0.20);
         a += mix(S.acc[0].rgb, S.acc[1].rgb, 0.5 + 0.5 * sin(th * 2.0 + uBeat.z * 0.4)) * (led * (0.5 + 4.0 * vAux.x + 1.5 * uPulse.x));
         #undef S
     }
@@ -115,13 +117,15 @@ void main() {
         c = base * (S.amb.rgb * (0.80 + 0.31 * shade) + S.sunCol.rgb * (0.50 * shade) + rad.rgb * 0.5);
         c *= 1.0 - grooves * vis * 0.30 * smoothstep(0.55, 0.0, abs(lf - 0.5)) * (0.35 + cut) - (cut - 0.4) * grooves * 0.10;
         mediump vec3 own2 = dye.rgb / max(q, 0.01);
-        c *= exp(-((vec3(q) - dye.rgb) * 4.6 + q * 0.42) * (0.7 + thick));
-        c = mix(c, c * own2 * 0.55, line * 0.75);
+        mediump float calm = 0.58 / (1.0 + 2.2 * rad.a);
+        mediump vec3 take = ((vec3(q) - dye.rgb) * 4.6 + q * 0.42) * calm;
+        c *= exp(-take * ((0.7 + thick) / (1.0 + 1.8 * max3(take))));
+        c = mix(c, c * own2 * 0.55, line * calm);
         c += kGloss == 1 ? gloss * 0.16 : refl * (thick * 0.10);
         c = mix(c, refl, mix(S.vinyl.w, 0.85, vAux.y));
         c += vRain.rgb * (S.groove.w * grooves * (0.35 + 0.8 * cut) * shade) + vWedge.rgb * S.groove.rgb * (0.12 * grooves * shade);
         c = mix(c, mix(S.acc[0].rgb, S.acc[1].rgb, bandX), sat(play * ringLine * mix(0.5, 1.0, vis) * 0.85));
-        c = mix(c, S.acc[2].rgb * 0.9, sat(trail * (0.12 + 0.5 * cut * grooves) + blade));
+        c = mix(c, needleInk(), sat(blade * 1.00 + trail * 0.20));
         c = mix(c, S.acc[0].rgb, led * sat(0.25 + 1.6 * vAux.x));
         #undef S
     }

@@ -47,12 +47,17 @@ void main() {
         return;
     }
     vec3 c;
-    if (b < 0.5) c = surfaceA(vPos, N, V, vColA.rgb, vColB.rgb, vMat, vColA.a);
+    bool foe = vMisc.z < 0.0, head = vMisc.z < -5.0;
+    vec3 solid = vec3(0.0);
+    if (foe) solid = surfaceFoe(N, V, vColA.rgb, vColB.rgb, vMat, vColA.a, step(0.5, b));
+    if (foe && !head) c = solid;
+    else if (b < 0.5) c = surfaceA(vPos, N, V, vColA.rgb, vColB.rgb, vMat, vColA.a);
     else c = surfaceB(vPos, N, V, vColA.rgb, vColB.rgb, vMat, vColA.a);
-    c = mix(c, mix(vec3(3.2), vColB.rgb * 1.35 + 0.22, b), sat(vColB.a) * mix(1.0, 1.25, b));  // a hit: white light in the dark, its own colour on white
+    if (head) c = mix(c, solid, 0.55);  // a headliner is big enough to mirror the show, and keeps its colour
+    c = mix(c, mix(foe ? vColB.rgb * 1.8 + 0.5 : vec3(3.2), vColB.rgb * 1.35 + 0.22, b), sat(vColB.a) * mix(1.0, 1.25, b));  // a hit: light in the dark (an enemy's own: white is ours), its own colour on white
     c += edge * mix(vColB.rgb * 4.0 + 0.4, vColB.rgb * 0.8, b);
     float dist = length(uEye.xyz - vWorld);
-    float fog = 1.0 - exp(-max(dist - 18.0, 0.0) * mix(uSide[0].haze.w, uSide[1].haze.w, b));
+    float fog = 1.0 - exp(-max(dist - 18.0, 0.0) * mix(uSide[0].haze.w, uSide[1].haze.w, b) * (foe ? 0.5 : 1.0));  // (an enemy stays clear of it)
     c = mix(c, mix(uSide[0].haze.rgb, uSide[1].haze.rgb, b), fog);
     oCol = vec4(c, 1.0);
 }
