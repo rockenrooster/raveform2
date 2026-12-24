@@ -50,7 +50,7 @@ def run(rec, side):
 def look(pic, who):
     """What each thing looks like, and how far it stands out from what is round it."""
     yy, xx = np.mgrid[0:H, 0:W]
-    got = {'F': [], 'S': [], 'N': [], 'D': []}
+    got = {'F': [], 'S': [], 'N': [], 'D': [], 'P': []}
     foes = [w for w in who if w[0] == 'F']
     taken = np.zeros((H, W), bool)
     for _, _, x, y, r in foes:
@@ -84,7 +84,7 @@ print('               ENEMIES against what is round them        ... against YOUR
 print('record side    seen  typical   the faintest tenth       typical   as close as 0.12            typical  typical')
 total = []
 for (rec, side), shots in zip(jobs, all_):
-    g = {k: [] for k in 'FSND'}
+    g = {k: [] for k in 'FSNDP'}
     for pic, who in shots:
         for k, v in look(pic, who).items():
             g[k] += v

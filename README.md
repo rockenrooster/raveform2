@@ -40,7 +40,9 @@ It is the sequel to [RAVEFORM](https://github.com/rockenrooster/raveform).
 - The song climbs, the swarm gathers round the rim, and then **the beat drops** as they pour in: the border tears across the record, both sides play at
   once, and for eight bars everything is yours. Fill the crowd's hype and press **DROP** to have it whenever you like.
 - **Singles** lie on the record now and then. Fly over one: RAINBOW, GIANT, BLACK HOLE, FIREWORKS and six more, for a few bars.
-- The ring round your ship is its life: each hit takes a segment.
+- **Who is who:** the enemies of a side wear one colour that nothing else there has. Your shots are white light on Side A and ink on Side B.
+  Gold is for you. Red hurts.
+- The halo round your ship is its life: each hit takes an arc.
 - The fallen leave **notes**. Each makes everything worth more: a chain without an end, until a hit halves it. Gather enough and three **cuts** open around you, in the middle of the fight: fly into one, stay two beats,
   and it is yours.
 - **Your cuts are your band.** Half of them are an instrument that joins the song, and their weapon goes off on the notes they play: the big
@@ -54,7 +56,7 @@ It is the sequel to [RAVEFORM](https://github.com/rockenrooster/raveform).
 
 <p align="center"><img src="docs/pictures/cuts.jpg" width="860" alt="Three cuts open around the ship while the song climbs to its drop"></p>
 
-<p align="center"><img src="docs/pictures/ship.jpg" width="860" alt="The ship on three records: a crystal needle in a ring of cells, open in front"></p>
+<p align="center"><img src="docs/pictures/ship.jpg" width="860" alt="The ship on three records: a starfighter with burning edges, a split nose, a diamond for a cockpit"></p>
 
 | ![](docs/pictures/mash.jpg) | ![](docs/pictures/b.jpg) |
 |---|---|

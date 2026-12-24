@@ -15,7 +15,7 @@ enum class Mdl : u8 {
     HandPalm, HandFinger, Mask, Cone, WhaleHead, WhaleBody, WhaleTail, PendArm, PendBob, MirrorBall, SpeakerFace, SpeakerLeg, Machine, Reel, HarpFrame,
     ChoirHead, Void,
     Stylus, ToneArm,
-    ShipWire, ShipCell5, ShipCell6, ShipCell7, ShipCell8,
+    ShipCore, ShipBladeR, ShipBladeL, ShipClawR, ShipClawL,
     Dancer,
     Crackle,
     Count
@@ -35,6 +35,6 @@ struct ModelPack {
 };
 bool readModels(const u8* data, size_t n, ModelPack& out);
 bool writeModels(const char* path, const ModelPack& p);
-void sculptAll(ModelPack& out, const char* only);  // the tool's; not linked into the game
+void sculptAll(ModelPack& out, const char* only, const ModelPack* old = nullptr);  // the tool's; not linked into the game (`old`: only the named ones are made again)
 
 }  // namespace rv

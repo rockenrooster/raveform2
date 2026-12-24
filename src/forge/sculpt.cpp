@@ -20,41 +20,72 @@ const Mat Enamel{0.1f, 0.18f, 0.0f, 1.0f};
 
 inline Hit H(float d, const Mat& m) { return {d, m}; }
 
-// The ship is no vehicle: a needle of light, held by nothing, in a ring that is open in front. The ring is its cells, one piece each.
+// ---- The ship: the first game's dart (swept, notched behind, a diamond for a heart, its edges burning), built as a starfighter. The nose is split
+// like a tuning fork, for every shot is a note; two claws in front, two blades behind that float beside the hull and move with the music, three
+// engines. Nothing on it is a wing with a tail: the owner wants no airplane.
+struct Face {
+    V3 n;
+    float d;
+};
+Face face(V3 a, V3 b, V3 c, V3 inside) {
+    V3 n = norm(cross(b - a, c - a));
+    float d = dot(n, a);
+    if (dot(n, inside) > d) n = n * -1.0f, d = -d;
+    return {n, d};
+}
+// A cut stone: its faces, and its edges, which are flat and burn (`w`: half as wide as they are). Two faces that hardly turn share no edge.
+Hit stone(V3 p, const Face* f, int n, float w) {
+    int i = 0, j = 0;
+    float a = -1e9f, b = -1e9f;
+    for (int k = 0; k < n; ++k) {
+        const float d = dot(p, f[k].n) - f[k].d;
+        if (d > a) b = a, j = i, a = d, i = k;
+        else if (d > b) b = d, j = k;
+    }
+    const float c = clampv(dot(f[i].n, f[j].n), -0.98f, 1.0f), turn = std::sqrt((1 - c) * 0.5f), flat = std::sqrt((1 + c) * 0.5f);
+    const float edge = turn > 0.24f ? (a + b) / (2 * flat) + w * turn : -9.0f;
+    return edge > a ? H(edge, Heart) : H(a, Mat{0.95f, 0.10f, 0.0f, 0.0f});
+}
+// A flat stone with three corners and a ridge: out, in, back, and how high and deep the ridge stands at its middle.
+struct Blade {
+    Face f[6];
+    Blade(V3 a, V3 b, V3 c, V3 m, float up, float down) {
+        const V3 u{m.x, m.y + up, m.z}, l{m.x, m.y - down, m.z}, in{m.x, m.y + (up - down) * 0.3f, m.z};
+        f[0] = face(a, b, u, in), f[1] = face(b, c, u, in), f[2] = face(c, a, u, in), f[3] = face(a, b, l, in), f[4] = face(b, c, l, in), f[5] = face(c, a, l, in);
+    }
+};
+Hit bell(V3 q, float r, float l) {  // an engine along x: a bell that opens backwards, fire in it
+    const float rr = len(V2{q.y, q.z}), out = r * (1 + 0.22f * clampv(-q.x / l, -1.0f, 1.0f));
+    Hit h = H(maxv(rr - out, std::fabs(q.x) - l), Chrome);
+    h = carve(h, maxv(maxv(std::fabs(q.x - 0.25f * l) - 0.05f * l, 0.88f * out - rr), -1.0f), Rubber);  // a dark ring round it
+    return carve(h, maxv(rr - out * 0.72f, q.x + l * 0.35f), Heart);
+}
+
 Hit ship(V3 p) {
-    // Cut like the diamond of a record needle: six long faces to the point, a short crown behind, a flat table at its back. Its edges
-    // are flat too, and burn; at the tip nothing but edges is left.
-    const float y = std::fabs(p.y), z = std::fabs(p.z);
-    const float a = y * 0.8660254f + z * 0.5f, b = z, c = y * 0.8660254f - z * 0.5f;
-    const float side = maxv(a, b), next = maxv(minv(a, b), c), edge = (side + next) * 0.5f + 0.016f;
-    auto cone = [&](float r) { return maxv(0.1821f * p.x + 0.9833f * r - 0.2731f, -0.5547f * p.x + 0.8321f * r - 0.3162f); };
-    const float face = cone(side), rim = cone(edge), table = -p.x - 0.42f;
-    Hit h = rim > face ? H(rim, Heart) : H(face, Mat{0.95f, 0.02f, 0.05f, 0.35f});
-    if (table > h.d) h = H(table, Heart);
-    // The collar that holds the light together.
-    const float ring = maxv(std::fabs(p.x + 0.12f) - 0.060f, maxv(side - 0.355f, edge - 0.352f));
-    return join(h, H(ring, Chrome));
+    const V3 q{p.x, p.y, std::fabs(p.z)};
+    static const V3 N{1.36f, 0.02f, 0.055f}, S{-0.10f, 0.31f, 0}, C{-0.22f, 0.03f, 0.39f}, T{-0.80f, 0.20f, 0}, U{-0.80f, 0.04f, 0.27f}, K{-0.05f, -0.18f, 0}, B{-0.80f, -0.12f, 0}, in{-0.2f, 0.02f, 0};
+    static const Face f[8] = {face(N, C, S, in), face(S, C, U, in), face(S, U, T, in), face(N, K, C, in), face(K, U, C, in), face(K, B, U, in), {{-1, 0, 0}, 0.80f}, {{1, 0, 0}, 1.36f}};
+    Hit h = stone(q, f, 8, 0.028f);
+    h = carve(h, maxv(q.z - 0.042f, 0.40f - q.x), Heart);                                                // the fork, light between its prongs
+    h = carve(h, maxv(std::fabs(std::fmod(q.x + 3.0f, 0.13f) - 0.065f) - 0.018f, maxv(maxv(0.16f - q.y, std::fabs(q.x + 0.50f) - 0.20f), q.z - 0.15f)), Heart);  // vents on its back
+    h = join(h, bell({q.x + 0.72f, q.y - 0.02f, q.z - 0.30f}, 0.145f, 0.23f));
+    return join(h, bell({q.x + 0.82f, q.y - 0.08f, q.z}, 0.105f, 0.16f));
 }
-
-constexpr float kRing = 1.04f, kGap = 1.30f;  // the ring round the ship: its radius; how far it is open, radians
-
-Hit shipWire(V3 p) {  // what is left of the ring where cells are lost
-    const V2 q{-p.x, std::fabs(p.z)};
-    const float r = len(q), over = std::atan2(q.y, q.x) - (kPi - kGap * 0.5f);
-    const V2 end{-kRing * std::cos(kGap * 0.5f), kRing * std::sin(kGap * 0.5f)};
-    const float d = over > 0 ? len(q - end) : std::fabs(r - kRing);
-    Hit h = H(len(V2{d, p.y}) - 0.026f, Chrome);
-    return join(h, H(len(V3{q.x - end.x, p.y, q.y - end.y}) - 0.085f, Heart));
+Hit shipCore(V3 p) {  // the diamond: cockpit and heart
+    return H((std::fabs(p.x) / 0.38f + std::fabs(p.y) / 0.17f + std::fabs(p.z) / 0.15f - 1) * 0.105f, Heart);
 }
-
-template <int N>
-Hit shipCell(V3 p) {  // one cell of N: a bent bar of chrome, a strip of light in its back
-    constexpr float kHalf = (kTau - kGap - 0.16f) / float(N) * 0.5f - 0.040f;
-    const float r = len(V2{p.x, p.z}), over = (std::fabs(std::atan2(p.z, p.x)) - kHalf) * kRing;
-    const V2 q{std::fabs(r - kRing) - 0.085f, std::fabs(p.y) - 0.040f};
-    const float bar = minv(maxv(q.x, q.y), 0.0f) + len(V2{maxv(q.x, 0.0f), maxv(q.y, 0.0f)}) - 0.030f;
-    Hit h = H(smax(bar, over, 0.04f), Chrome);
-    return carve(h, maxv(maxv(std::fabs(r - kRing) - 0.052f, 0.045f - p.y), over + 0.045f), Heart);
+// The blades and the claws turn round the place where they would be fixed: that is their own middle (game/view.cpp knows where it is).
+template <int Side>
+Hit shipBlade(V3 p) {
+    static const V3 o{-0.45f, 0.05f, 0.46f};
+    static const Blade b(V3{0.12f, 0.03f, 0.43f} - o, V3{-1.38f, 0.34f, 1.08f} - o, V3{-0.80f, 0.05f, 0.47f} - o, V3{-0.50f, 0.09f, 0.59f} - o, 0.11f, 0.11f);
+    return stone({p.x, p.y, p.z * float(Side)}, b.f, 6, 0.028f);
+}
+template <int Side>
+Hit shipClaw(V3 p) {
+    static const V3 o{0.00f, -0.10f, 0.52f};
+    static const Blade b(V3{1.14f, -0.05f, 0.35f} - o, V3{0.04f, -0.10f, 0.80f} - o, V3{-0.30f, -0.10f, 0.51f} - o, V3{0.25f, -0.08f, 0.54f} - o, 0.085f, 0.075f);
+    return stone({p.x, p.y, p.z * float(Side)}, b.f, 6, 0.028f);
 }
 
 Hit tick(V3 p) {  // a chrome limpet with a slit of light: the smallest sound there is
@@ -697,12 +728,12 @@ struct Job {
     int res, tris;
 };
 const Job kJobs[] = {
-    {Mdl::Ship, "ship", ship, {-0.56f, -0.45f, -0.45f}, {1.62f, 0.45f, 0.45f}, 120, 420},
-    {Mdl::ShipWire, "shipwire", shipWire, {-1.15f, -0.13f, -1.15f}, {1.15f, 0.13f, 1.15f}, 120, 620},
-    {Mdl::ShipCell5, "shipcell5", shipCell<5>, {0.70f, -0.12f, -0.66f}, {1.22f, 0.12f, 0.66f}, 100, 320},
-    {Mdl::ShipCell6, "shipcell6", shipCell<6>, {0.76f, -0.12f, -0.56f}, {1.22f, 0.12f, 0.56f}, 92, 300},
-    {Mdl::ShipCell7, "shipcell7", shipCell<7>, {0.80f, -0.12f, -0.48f}, {1.22f, 0.12f, 0.48f}, 86, 280},
-    {Mdl::ShipCell8, "shipcell8", shipCell<8>, {0.84f, -0.12f, -0.43f}, {1.22f, 0.12f, 0.43f}, 80, 260},
+    {Mdl::Ship, "ship", ship, {-1.04f, -0.26f, -0.52f}, {1.42f, 0.38f, 0.52f}, 170, 1500},
+    {Mdl::ShipCore, "shipcore", shipCore, {-0.42f, -0.20f, -0.18f}, {0.42f, 0.20f, 0.18f}, 60, 60},
+    {Mdl::ShipBladeR, "shipblader", shipBlade<1>, {-1.02f, -0.18f, -0.14f}, {0.66f, 0.38f, 0.70f}, 120, 200},
+    {Mdl::ShipBladeL, "shipbladel", shipBlade<-1>, {-1.02f, -0.18f, -0.70f}, {0.66f, 0.38f, 0.14f}, 120, 200},
+    {Mdl::ShipClawR, "shipclawr", shipClaw<1>, {-0.38f, -0.14f, -0.26f}, {1.22f, 0.16f, 0.36f}, 120, 200},
+    {Mdl::ShipClawL, "shipclawl", shipClaw<-1>, {-0.38f, -0.14f, -0.36f}, {1.22f, 0.16f, 0.26f}, 120, 200},
     {Mdl::Tick, "tick", tick, {-0.7f, -0.25f, -0.7f}, {0.7f, 0.45f, 0.7f}, 44, 420},
     {Mdl::Note, "note", note, {-0.7f, -0.2f, -0.5f}, {0.95f, 1.45f, 0.5f}, 56, 640},
     {Mdl::Kick, "kick", kick, {-0.8f, -0.1f, -0.9f}, {1.0f, 1.5f, 0.9f}, 60, 1100},
@@ -830,7 +861,7 @@ void crackle(Mesh& m) {
 
 }  // namespace
 
-void sculptAll(ModelPack& out, const char* only) {
+void sculptAll(ModelPack& out, const char* only, const ModelPack* old) {
     out = ModelPack{};
     auto put = [&](Mdl id, const Mesh& m) {
         ModelInfo& f = out.info[int(id)];
@@ -844,6 +875,14 @@ void sculptAll(ModelPack& out, const char* only) {
     };
     for (const Job& j : kJobs) {
         const bool rough = only && *only && !std::strstr(only, j.name);
+        if (rough && old) {
+            const ModelInfo& f = old->info[int(j.id)];
+            Mesh same;
+            same.v.assign(old->verts.begin() + f.baseVertex, old->verts.begin() + f.baseVertex + f.vertices), same.i.assign(old->idx.begin() + f.firstIndex, old->idx.begin() + f.firstIndex + f.indices);
+            same.radius = f.radius;
+            put(j.id, same);
+            continue;
+        }
         const Mesh m = sculpt(j.f, j.lo, j.hi, rough ? minv(j.res, 24) : j.res, j.tris);
         put(j.id, m);
         std::printf("%-12s %5zu vertices %5zu triangles\n", j.name, m.v.size(), m.i.size() / 3);

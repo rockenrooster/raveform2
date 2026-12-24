@@ -67,8 +67,8 @@ void main() {
         float f = floor(z) / 64.0, t = fract(z);
         float an = fract(atan(vQ.y, vQ.x) / TAU);
         float in_ = step(f, an) * step(an, t);
-        a = smoothstep(0.10, 0.04, abs(r - 0.86)) * in_;
-        hot = a * 0.6;
+        a = smoothstep(0.052, 0.022, abs(r - 0.86)) * in_;
+        hot = a * 0.35;
     }
     a *= here;
     dark *= here;

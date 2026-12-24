@@ -1,4 +1,6 @@
-// The forge: sculpts the models and draws the typefaces.   raveform2_forge <assets folder> [models|font|all] [names]
+// The forge: sculpts the models and draws the typefaces.   raveform2_forge <assets folder> [models|font|all] [names [keep]]
+// `names` (shipcore,shipblader,...): only these finely, the others roughly, for drafts; with `keep` the others stay as they are in models.bin.
+#include <cstdio>
 #include <cstring>
 #include <string>
 
@@ -16,8 +18,16 @@ int main(int argc, char** argv) {
         ok = rv::writeFont((dir + "/font.bin").c_str(), f) && ok;
     }
     if (!std::strcmp(what, "all") || !std::strcmp(what, "models")) {
-        rv::ModelPack p;
-        rv::sculptAll(p, argc > 3 ? argv[3] : nullptr);
+        rv::ModelPack p, old;
+        std::vector<rv::u8> was;
+        if (argc > 4)
+            if (FILE* f = std::fopen((dir + "/models.bin").c_str(), "rb")) {
+                std::fseek(f, 0, SEEK_END), was.resize(size_t(std::ftell(f))), std::fseek(f, 0, SEEK_SET);
+                if (std::fread(was.data(), 1, was.size(), f) != was.size()) was.clear();
+                std::fclose(f);
+            }
+        const bool keep = !was.empty() && rv::readModels(was.data(), was.size(), old);
+        rv::sculptAll(p, argc > 3 ? argv[3] : nullptr, keep ? &old : nullptr);
         ok = rv::writeModels((dir + "/models.bin").c_str(), p) && ok;
     }
     return ok ? 0 : 1;

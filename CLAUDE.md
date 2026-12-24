@@ -36,7 +36,7 @@ music, sounds, icon. The engines are this project's own: LACQUER (Vulkan 1.1 ren
 | Which effects make the noise in a scene | `scripts\loud.ps1 -Record 5 [-Phase boss]` |
 | Every effect by itself: loud, bright, rough | `raveform2_headless.exe shots each build/ears/shots; python -I -B tools\shots.py build/ears/shots src/audio/shots.h` |
 | Play against the song (guns, hits, needle notes) | `scripts\mix.ps1 -Records 1,5 [-Phase drop]`: effects belong 5 dB or more under the song |
-| Models and typefaces after a change in `src\forge` | `build\dev\raveform2_forge.exe assets models\|font` (a third argument names the only models sculpted finely: for drafts) |
+| Models and typefaces after a change in `src\forge` | `build\dev\raveform2_forge.exe assets models\|font` (a third argument names the only models sculpted finely, for drafts; a fourth, `keep`, leaves all others as they are: `assets models ship,shipcore,shipblader,shipbladel,shipclawr,shipclawl keep`) |
 | The app icon | `python -I -B tools\make_icon.py --install` |
 | The compiled shaders the APKs embed, after a change to one | `scripts\shaders.ps1` (commit `shaders\spv` too) |
 | APK (never edit `src`, `shaders`, `assets` while it runs) | `scripts\build-android.ps1 [-Config dev\|release] [-Emulator]` -> `build\apk\` |
@@ -81,7 +81,8 @@ wrong on purpose), `--net-freeze ms` (one that stands still once). For measuring
   floor and its liquid stay calm. No effect may take an accent for an enemy or a bullet: use `foeBody`, `foeHeart`, `ours`, `gift` in `view.cpp`, then run
   `who-is-who.ps1`.
 - **Nothing big may move in steps.** The needle glides, under the vinyl; the beat is in its light ("why is the record laser thing so jumpy", 2026-12-23).
-- Music: melodic and pleasant like the first game's, never harsh. The ship: nothing that looks like an airplane.
+- Music: melodic and pleasant like the first game's, never harsh. The ship: a starfighter in the first
+  game's style (its dart, with burning edges), nothing that looks like an airplane.
 - You cannot hear or see motion: report measurements, not that something sounds good.
 
 ## The renderer on a phone (what it took on an Adreno 619)

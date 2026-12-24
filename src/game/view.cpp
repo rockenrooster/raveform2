@@ -933,7 +933,7 @@ void Eye::draw(const sim::World& w, DrawList& d, FrameU& f, const SideState& s, 
         const bool boltish = q.kind == 0 || q.kind == 4;
         if (boltish) {
             const int on = q.side == 2 ? worldAt(at) : 0;
-            const V3 c = on ? (q.hue ? kWheel[q.hue % 7] * 0.45f : ours(pal[1], 1)) : (q.hue ? lerp(kWheel[q.hue % 7], V3{1, 1, 1}, 0.30f) * 2.6f : ours(pal[0], 0) * (q.kind == 4 ? 0.9f : (q.accent ? 3.2f : 2.4f))) * (0.25f + 0.75f * each);
+            const V3 c = on ? (q.hue ? kWheel[q.hue % 7] * 0.45f : ours(pal[1], 1)) : (q.hue ? lerp(kWheel[q.hue % 7], V3{1, 1, 1}, 0.30f) * 2.6f : ours(pal[0], 0) * (q.kind == 4 ? 0.9f : (q.accent ? 3.2f : 2.4f))) * ((0.25f + 0.75f * each) * (0.15f + 0.85f * smooth(1.4f, 4.2f, len(at - w.p[q.owner].pos))));  // (they light up as they leave: a salvo must not hide the ship)
             const float big = q.accent ? 1.9f : 1.25f;
             d.beams.add({v4(ground(at - n * (1.15f * (q.accent ? 1.5f : 1.1f) * (1 + 0.30f * float(w.p[q.owner].lv(sim::Cut::Sustain)))), 0.55f), 0.13f * big), v4(ground(at + n * 0.25f, 0.55f), 0.13f * big), v4(c, 1), {kBolt, q.side == 2 ? 2.0f : 0.0f, 0, 0}});
             if ((i & 3) == 0) light(at, 1.5f, rgb(pal[0].acc[3]) * 0.22f, 0);
@@ -1091,6 +1091,26 @@ void Eye::draw(const sim::World& w, DrawList& d, FrameU& f, const SideState& s, 
     }
 
     // ---- The ships ----
+    // One, put together: the hull, its heart, two blades and two claws that turn where they hang (forge/sculpt.cpp), fire behind the engines.
+    struct Pose {
+        float open, pinch, back, thrust;  // radians the blades stand out, the claws close; how far the claws are thrown back; 0..1
+    };
+    auto putShip = [&](V3 at3, V4 rot, float size, int sd, V3 shell, V3 heart, float glow, float white, float ghost, const Pose& k, V3 fire) {
+        auto part = [&](Mdl md, V3 hinge, V4 turn, float sc = 1) { mesh(md, at3 + quatRot(rot, hinge * size), quatMul(rot, turn), size * sc, sd, shell, heart, glow, white, 1, 1, ghost); };
+        part(Mdl::Ship, {0, 0, 0}, quatYaw(0));
+        part(Mdl::ShipCore, {0.15f, 0.25f, 0}, quatAxis({1, 0, 0}, time * 1.7f), 1 + 0.18f * pulse);
+        for (float z : {1.0f, -1.0f}) {
+            part(z > 0 ? Mdl::ShipBladeR : Mdl::ShipBladeL, {-0.45f, 0.05f, 0.46f * z}, quatMul(quatYaw(-k.open * z), quatAxis({1, 0, 0}, -0.7f * k.open * z)));
+            part(z > 0 ? Mdl::ShipClawR : Mdl::ShipClawL, {-k.back, -0.10f, 0.52f * z}, quatYaw(-k.pinch * z));
+        }
+        const V3 behind = quatRot(rot, {-1, 0, 0});
+        for (int j = -1; j <= 1; ++j) {
+            const float r = (j ? 0.150f : 0.105f) * size, l = (j ? 0.55f : 0.40f) * (0.55f + 1.15f * k.thrust + 0.30f * pulse) * size * (0.94f + 0.06f * std::sin(time * 57 + float(j)));
+            const V3 from = at3 + quatRot(rot, V3{j ? -0.93f : -0.96f, j ? 0.02f : 0.08f, 0.30f * float(j)} * size);
+            d.beams.add({v4(from, r), v4(from + behind * l, 0.03f * size), v4(fire, 0.85f), {kCone, 2, 0, 1}});
+            d.beams.add({v4(from, r * 0.42f), v4(from + behind * (l * 0.55f), 0.02f * size), v4(lerp(fire, V3{1, 1, 1} * maxv(fire.x, maxv(fire.y, fire.z)), 0.6f), 1), {kCone, 2, 0, 1}});
+        }
+    };
     for (int i = 0; i < w.players; ++i) {
         const sim::Player& q = w.p[i];
         if (q.here && q.down && w.players > 1) {  // fallen: a pillar of light where they lie, a ring that fills while somebody stands by
@@ -1113,42 +1133,42 @@ void Eye::draw(const sim::World& w, DrawList& d, FrameU& f, const SideState& s, 
         const float y = 0.72f + 0.07f * std::sin(time * 3.1f) + 0.05f * m.kick;
         const V4 rot = quatMul(quatYaw(q.ang), quatMul(quatAxis({1, 0, 0}, bank), quatAxis({0, 0, 1}, -0.012f * speed * dot(ddir(q.ang), norm(q.vel)))));
         const bool blink = q.safe > 0 && !w.dropping && !w.building && w.phase != sim::Phase::RunOut && q.safe > 0.12f && q.hits > 0 && q.fresh <= 0 && std::sin(time * 32) > 0.2f;  // (in a ring it is safe without blinking)
-        const V3 shell = on ? V3{0.035f, 0.05f, 0.14f} : V3{0.80f, 0.84f, 0.95f}, heart = own * (on ? 1.0f : 1.1f);
-        const float giant = q.on(sim::Single::Giant) ? sat(minv(sim::kSingle[int(sim::Single::Giant)].beats - q.single[int(sim::Single::Giant)], q.single[int(sim::Single::Giant)]) * 1.5f) : 0.0f, big = 1 + 1.5f * giant * (1 + 0.06f * pulse) + 0.13f * strike_[i];
-        const float glow = 0.60f + 0.25f * m.kick + 0.55f * strike_[i] + (q.charge > 0 || q.on(sim::Single::DoubleTime) ? 0.9f : 0.0f) + 0.8f * giant, white = w.building ? 0.25f + 0.25f * std::sin(time * 40) : 0.0f;
-        if (!blink) mesh(Mdl::Ship, ground(at, y * big + 0.10f), rot, 1.22f * big, sd, shell, heart, glow, white, 1, 1, 0.5f);
-        // Its cells are the ring round it, open in front. It leans into the way it goes; on every beat light runs round it from the back.
+        const V3 shell = on ? V3{0.035f, 0.05f, 0.14f} : V3{0.66f, 0.70f, 0.86f}, heart = own * (on ? 1.0f : 1.1f);
+        const float giant = q.on(sim::Single::Giant) ? sat(minv(sim::kSingle[int(sim::Single::Giant)].beats - q.single[int(sim::Single::Giant)], q.single[int(sim::Single::Giant)]) * 1.5f) : 0.0f, big = 1 + 1.5f * giant * (1 + 0.06f * pulse) + 0.05f * strike_[i];
+        const float glow = 0.60f + 0.25f * m.kick + 0.55f * strike_[i] + (q.charge > 0 || q.on(sim::Single::DoubleTime) ? 0.5f : 0.0f) - 0.10f * giant, white = w.building ? 0.25f + 0.25f * std::sin(time * 40) : 0.0f;
+        // It moves with the music: every note throws the claws back and the blades out, speed folds them, a drop spreads them.
+        const float fast = sat(speed / 13);
+        const Pose pose{0.06f + 0.17f * strike_[i] - 0.20f * fast + (w.dropping ? 0.16f + 0.05f * std::sin(float(m.beats) * kTau) : 0.0f) + 0.03f * std::sin(time * 2.3f) + (w.building ? 0.05f * std::sin(time * 47) : 0.0f),
+                        0.05f + 0.10f * strike_[i], 0.07f * strike_[i], clampv(dot(q.vel, ddir(q.ang)) / 12, -0.25f, 1.0f) + (w.dropping ? 0.4f : 0.0f)};
+        if (!blink) putShip(ground(at, y * big + 0.06f), rot, 1.16f * big, sd, shell, heart, glow, white, 0.5f, pose, own * (on ? 0.95f : 1.7f));
+        // Its cells are a halo on the floor (the first game's), an arc each, open in front. On every beat light runs round it from the back.
         {
-            const V2 to = speed > 0.01f ? q.vel * (1 / speed) : V2{1, 0};
-            const V4 lean = quatAxis({to.y, 0, -to.x}, minv(speed * 0.022f, 0.30f));
             const int n = clampv(q.cellsMax, 5, 8);
-            const float open = 1.30f, step = (kTau - open - 0.16f) / float(n), size = 1.22f * big * (1 + 0.05f * m.kick), beat = float(fract(m.beats));
-            const V3 mid = ground(at, y * big - 0.10f);
-            mesh(Mdl::ShipWire, mid, quatMul(lean, quatYaw(q.ang)), size, sd, shell, heart, glow * 0.8f, white, 1, 1, 0.3f);
-            for (int k = 0; k < n && k < q.cells; ++k) {
+            const float open = 1.30f, step = (kTau - open - 0.16f) / float(n), half = step * 0.5f - 0.045f, beat = float(fract(m.beats));
+            for (int k = 0; k < n; ++k) {
                 // Counted from the back: the first to go are the ones in front, the last is the one behind.
                 const float off = (n & 1) ? float((k + 1) / 2) * ((k & 1) ? 1.0f : -1.0f) : (float(k / 2) + 0.5f) * ((k & 1) ? -1.0f : 1.0f);
-                const float run = beat - 0.10f * std::fabs(off);
-                const float lit = 0.34f + 0.75f * (run >= 0 ? std::exp(-run * 5) : 0.0f);
-                const bool last = q.cells <= 1;
-                mesh(Mdl(int(Mdl::ShipCell5) + n - 5), mid, quatMul(lean, quatYaw(q.ang + kPi + off * step)), size, sd, shell, last ? rgb(P.danger) : heart,
-                     last ? 1.0f + 0.8f * std::sin(time * 12) : lit, white, 1, 1, 0.3f);
+                const float run = beat - 0.10f * std::fabs(off), lit = 0.55f + 0.65f * (run >= 0 ? std::exp(-run * 5) : 0.0f);
+                const bool have = k < q.cells, last = q.cells <= 1;
+                const V3 c = !have ? own * (on ? 0.6f : 0.16f) : (last ? rgb(P.danger) * (1.0f + 0.6f * std::sin(time * 12)) : own * (on ? 0.9f : 1.25f * lit));
+                d.floor.add({v4(ground(at, 0.07f), 2.20f * big), v4(c, have ? (on ? 0.45f + 0.55f * lit : 1.0f) : 0.18f), {kArc, q.ang + kPi + off * step - half, 2 * half / kTau, mine ? 2.0f : float(sd)}});
             }
         }
-        light(at, 6.5f * big, own * (on ? 0.10f : 0.75f), 1.3f);
+        light(at, 6.5f * big, own * (on ? 0.10f : 0.55f), 1.3f);
+        RV_WHO('P', i, ground(at, y), 1.4f * big);
         // What the singles do round it: each has its ring, which runs down as it plays out.
         int nth = 0;
         for (int k = 0; k < sim::kSingles; ++k) {
             if (q.single[k] <= 0) continue;
             const V3 c = singleColour(k, on);
             const float left = q.single[k] / sim::kSingle[k].beats, end = q.single[k] < 4 ? 0.55f + 0.45f * std::sin(time * 20) : 1;
-            d.floor.add({v4(ground(at, 0.08f), (2.35f + 0.42f * float(nth++)) * (0.6f + 0.4f * big)), v4(c * ((on ? 1.0f : 2.0f) * end), 1), {kArc, -kPi / 2, minv(left, 0.999f), 2}});
+            d.floor.add({v4(ground(at, 0.08f), (2.75f + 0.42f * float(nth++)) * (0.6f + 0.4f * big)), v4(c * ((on ? 1.0f : 2.0f) * end), 1), {kArc, -kPi / 2, minv(left, 0.999f), 2}});
         }
         if (q.on(sim::Single::Chorus))
             for (float o : {-1.0f, 1.0f}) {
                 const V2 g = at + perp(q.aimAt) * (2.5f * o) - q.aimAt * (1.3f + 0.15f * std::sin(time * 4 + o));
                 const V3 c = singleColour(int(sim::Single::Chorus), on);
-                mesh(Mdl::Ship, ground(g, y), quatYaw(q.ang), 0.92f, sd, lerp(shell, c, 0.5f), c, glow * 1.3f, 0.12f * pulse, 1, 1, 0.3f);
+                putShip(ground(g, y), quatYaw(q.ang), 0.86f, sd, lerp(shell, c, 0.5f), c, glow * 1.3f, 0.12f * pulse, 0.3f, pose, c * (on ? 0.9f : 1.3f));
                 d.sprites.add({v4(ground(g, y), 1.1f), v4(c * (on ? 0.5f : 0.6f), 0.25f), {kGlow, 0, 0.3f, 2}});
             }
         if (q.on(sim::Single::Magnet)) {
@@ -1169,7 +1189,7 @@ void Eye::draw(const sim::World& w, DrawList& d, FrameU& f, const SideState& s, 
         }
         if (q.fresh > 0) d.floor.add({v4(ground(at, 0.07f), 2.5f + 0.2f * std::sin(time * 20)), v4(rgb(P.acc[1]) * (0.5f * sat(q.fresh)), 0.6f), {kFloorRing, 0, 0.05f, 2}});
         if (w.building || w.dropping) {
-            d.sprites.add({v4(ground(at, 0.7f), w.dropping ? 2.6f + 0.5f * m.kick : 1.4f + 2.0f * float(sat(1 - (w.dropFrom - w.beat) / 6))), v4(own * 0.75f, 0.22f), {kGlow, 0, 0.6f, 2}});
+            d.sprites.add({v4(ground(at, 0.7f), w.dropping ? 2.6f + 0.5f * m.kick : 1.4f + 2.0f * float(sat(1 - (w.dropFrom - w.beat) / 6))), v4(own * 0.28f, 0.10f), {kGlow, 0, 0.2f, 2}});
             if (w.dropping) sparks(d, ground(at, 0.5f), 14, 9, rgb(pal[0].acc[rng_.i(3)]), {1, 1, 1}, 2, kEmber, 0.06f, 0.8f);
         }
         if (const int hh = q.lv(sim::Cut::HiHats)) {

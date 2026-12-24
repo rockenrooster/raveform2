@@ -75,7 +75,7 @@ the first game: its own `--sim crowd`, 2026-12-23). Whoever changes the rules me
 - **The Needle** turns clockwise on Side A and back on Side B. Fire happens where it passes, so danger sweeps round the
   record and the player dances with it. Attacks not fired by the needle are told at least one beat ahead: a wave too gathers for a beat
   where it will start, with a mark where its gap will be.
-- **Hits.** The ship has cells (5, up to 8): the segments of the ring round it. A hit costs one, clears the bullets close by, gives 2.6 s of safety and halves the
+- **Hits.** The ship has cells (5, up to 8): the arcs of the halo round it. A hit costs one, clears the bullets close by, gives 2.6 s of safety and halves the
   hype. No cells: a Rewind if one is held, else the needle lifts and the run is over.
 - **The chain** is the multiplier: 1 and every note gathered in the whole set. A hit halves it, nothing else does. A record is certified by its own part
   (`Player::mark`), as if the chain had begun with it.
@@ -224,9 +224,13 @@ bullets and vfx"; of the first game: "Track 6's enemies are the same colour as t
   world gives 70 to 75 % of the light, so a flip in a dark room does not hurt. LIGHT SHOW: CALM softens the turn; the title says so before
   the first record.
 - The boundary between them is liquid chrome.
-- **The ship** is no vehicle (the owner: it must not look like an airplane): a crystal cut like the diamond of a record needle, floating
-  in a ring that is open in front. The ring is its cells, one segment each; the front ones go first. It leans into the way it goes and
-  light runs round it on the beat. Neon edges and chrome on A, coloured glass in an ink frame on B.
+- **The ship** (the owner: "something more spaceship-like but raveform style", and before that: not like an airplane) is the first game's dart, swept, notched
+  behind, a diamond for a heart, its edges burning, built as a starfighter (`ship`, `shipCore`, `shipBlade`, `shipClaw` in `forge/sculpt.cpp`): faceted like a cut
+  stone, the nose split like a tuning fork with light between the prongs, two claws in front, two raised blades behind that float beside the hull, three
+  engines with fire in them. No tail, no wing across it. **It plays along:** every note throws the claws back and the blades out, speed folds them, a drop
+  spreads them, the heart turns and swells on the beat, the fire follows the thrust. Pale chrome with neon edges on A, ink with glowing edges on B.
+- **Its cells** are the first game's halo: thin arcs of light on the floor, one a cell, open in front; the front ones go first, a lost one leaves its shadow, the
+  last burns in danger's colour. On every beat light runs round them from behind. A salvo lights up only as it leaves: nothing of ours may hide the ship.
 - Danger has one colour in each world and nothing else uses it: hot coral-red with a white heart on A, crimson with a dark
   rim on B (LOCKED GROOVE's red side: amber). Every accent stays 0.13 or more away from it in OKLab (`palette.cpp`).
 - Type: heavy extended capitals cut by thin horizontal slits, like grooves.

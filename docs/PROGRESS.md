@@ -26,13 +26,19 @@ enemies themselves were chrome that mirrored the light show. In a bot's play on 
 | | build 54 | now |
 |---|---|---|
 | Enemies as good as in a bullet's colour (closer than 0.12) | 36 % | 2 % |
-| From an enemy to the bullets, typically | 0.145 | 0.273 |
-| How far an enemy stands out from what is round it, typically | 0.202 | 0.266 |
-| The faintest tenth of them | 0.098 | 0.175 |
+| From an enemy to the bullets, typically | 0.145 | 0.271 |
+| How far an enemy stands out from what is round it, typically | 0.202 | 0.275 |
+| The faintest tenth of them | 0.098 | 0.185 |
 
 What changed (DESIGN.md section 10, "Who is who"): a colour of their own for the enemies of every side, solid, with a dark line round them (`surfaceFoe`); our
 shots white light on side A, ink on side B, as round sweeps instead of angles; notes, singles and cells gold (the first game's rule); the liquid half as strong
 and never in the enemies' colour, clear round whatever stands on the floor; flashes shorter and smaller, strings thinner; two lamp colours on the floor, not three.
+
+**"Redo the ship model to resemble something more spaceship-like but raveform style"** (the owner, the same evening). The needle in its ring is gone. The ship is the
+first game's dart as a starfighter: DESIGN.md section 10. Six models of 60 to 1,500 triangles (2,360 in all, one ship on the screen), put together and moved in
+`putShip` (`view.cpp`); the ring of cells became the first game's halo of thin arcs. The sculptor can now make single models again and keep the rest
+(`raveform2_forge assets models names keep`). By the way: the swarm's little lights had been a quarter thinner in `models.bin` than their code says; now they are
+as written, and easier to see.
 
 **The stage's lasers** fired on every shot since build 54 (up to 21 a second). Only the strong notes do now: two to four a second, as before.
 
