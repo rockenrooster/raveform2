@@ -5,7 +5,7 @@ is a signed release `build-<commits>` (first: build-25). The release key is in `
 owner should keep one more elsewhere. The title's UPDATE button downloads a newer release, checks its sum and signer and hands it to
 Android's installer.
 
-## "Why is the record laser thing so jumpy", "less bright, or below the surface", "hard to tell apart what are enemies and what are my bullets" (the owner on build 54; answered with build 55)
+## "Why is the record laser thing so jumpy", "less bright, or below the surface", "hard to tell apart what are enemies and what are my bullets" (the owner on build 54; answered with build 56)
 
 **The needle** went round in steps of a sixteenth on purpose (since build 37, "everything keeps the beat"). To the eye the biggest and brightest thing on the
 record stuttered. Measured on the Moto's glass, picture by picture (`RVBENCH glide`, development builds: where the needle stood in every picture shown, and when):
@@ -41,6 +41,10 @@ first game's dart as a starfighter: DESIGN.md section 10. Six models of 60 to 1,
 as written, and easier to see.
 
 **The stage's lasers** fired on every shot since build 54 (up to 21 a second). Only the strong notes do now: two to four a second, as before.
+
+**On the Moto, GitHub's APK of build 56 by touch:** title, both worlds, a flip and a drop: clean, 59.9 frames a second, one late in the first twenty seconds, then
+none, no dropouts, sound 8 to 14 % of its time, 37 ms to the ear, 51 to 52 to the glass. (Another session needed the phone after a minute: later records and the
+headliners were seen in the bots' runs on the PC only, ten of ten records through every screen.) Build 55 was never published.
 
 ## "The bullets still don't play the main tone notes" (the owner on build 52; answered with build 54)
 
