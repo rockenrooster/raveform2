@@ -758,7 +758,7 @@ void Engine::master() {
     dc_.hz(30);
     glue_.run(b, -17, 2.0f, 14, 150, 0);
     exLow_.set(115, 0.2f), exBand_.set(260, 0.12f);
-    air_.set(2800, 6.5f), shine_.set(9000, -4.0f), top_.set(16500, 0.30f);  // clear, but no hiss: nothing much lives above 16 kHz
+    air_.set(2800, 6.5f), shine_.set(8000, -6.0f), top_.set(16500, 0.30f);  // clear, but no hiss: nothing much lives above 16 kHz
     for (int i = 0; i < kBlock; ++i) {
         f4 x = dc_.high(f4{b.l[i], b.r[i], 0, 0});
         // What a small speaker cannot play it can suggest: the bass's own overtones, added back above it.

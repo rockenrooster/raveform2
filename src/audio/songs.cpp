@@ -122,8 +122,8 @@ Song firstPress() {
     // B: piano house, sunrise.
     w.drum("b kick", Role::Kick, B, 1, 3, KickHouse, kFour).drop = false;
     w.drum("b clap", Role::Snare, B, 1, 3, Clap, kTwoFour, -1, {0.08f, 0.25f});
-    w.drum("b open", Role::Hat, B, 2, 3, HatO, kOff, 0, {0, 0.05f, 0, 0.1f, 0, 0.1f}).drop = false;
-    w.drum("b shaker", Role::Hat, B, 1, 3, Shaker, "xoXoxoXoxoXoxoXo", 0, {0, 0, 0, 0, 0, -0.35f});
+    w.drum("b open", Role::Hat, B, 2, 3, HatO, kOff, -2.5f, {0, 0.05f, 0, 0.1f, 0, 0.1f}).drop = false;
+    w.drum("b shaker", Role::Hat, B, 1, 3, Shaker, "xoXoxoXoxoXoxoXo", -4, {0, 0, 0, 0, 0, -0.35f});
     w.drum("b conga", Role::Perc, B, 2, 3, Conga, "..x..x....x..xo.|..x..x..o.x..x.x", 0, {0, 0.25f, 0, 0, 0, 0.3f});
     w.play("b bass", Role::Bass, B, 1, 3, Read::Root, organBass(), 0, "1..1..1.8..1..5.|1..1..1.8..5.78.", 2.5f, {0, 0, 0, 0.3f}).drop = false;
     w.play("b piano", Role::Chord, B, 1, 3, Read::Stab, piano(0.46f), 0, "x-.x-.x-..x-.x-.|x-.x-.x-.x-.x-x.", 2, {0.16f, 0.22f, 0, 0.15f}).notes = 5;
@@ -154,7 +154,7 @@ Song warped() {
     w.play("b bass", Role::Bass, B, 1, 3, Read::Root, organBass(), 0, "1..1....1..1.8..|1..1....5..7.8..", 0, {0, 0, 0, 0.3f}).drop = false;
     w.play("b guitar", Role::Chord, B, 2, 3, Read::Stab, harp(0.9f, 0.42f), 0, "..x..x....x..x..|..x..x..x...x.x.", 0, {0.08f, 0.25f, 0.05f, 0.1f, 0.2f, -0.2f}).notes = 4;
     w.play("b strings", Role::Pad, B, 0, 3, Read::Stab, strings(1600), 0, kHold, 1, {0.35f, 0, 0, 0.3f, 0.3f});
-    w.ship(strike(700, 2.9f, 0.60f, 2, 0.10f), harp(1.7f, 0.46f));
+    w.ship(strike(700, 2.9f, 0.60f, 2, 0.10f), harp(1.7f, 0.35f));
     w.drop("x..x..x...x..x..|x..x..x...x.x.x.", 1900, 0);
     return w.s;
 }
@@ -206,7 +206,7 @@ Song lockedGroove() {
     w.play("b bass", Role::Bass, B, 1, 3, Read::Root, subBass(480), 0, "1.....1..1....1.|1.....1..1..5.7.", 0, {0, 0, 0, 0.4f}).drop = false;
     w.play("b keys", Role::Chord, B, 1, 3, Read::Stab, rhodes(), 0, "x--x--x---x-x---", 1, {0.15f, 0.2f, 0.08f, 0.15f, 0.4f});
     w.play("b air", Role::Pad, B, 0, 3, Read::Stab, glassPad(), 0, kHold, 1, {0.4f, 0, 0, 0.3f, 0.4f});
-    w.ship(hollow(950, 2.6f), bell(3, 1.3f, 1.15f));
+    w.ship(hollow(950, 2.6f), bell(3, 1.3f, 0.95f));
     w.drop("x..x..x..x..x.x.", 2100, 0);
     return w.s;
 }
@@ -232,7 +232,7 @@ Song whiteLabel() {
     w.play("b bass", Role::Bass, B, 1, 3, Read::Root, roundBass(520), 0, "1..1.8.1..1.78..|1..1.8.1..5.7.8.", 0, {0, 0.04f, 0, 0.25f}).drop = false;
     w.play("b loop", Role::Chord, B, 1, 3, Read::Stab, [] { Patch p = silk(1000); p.lfoBeats = 16, p.lfoCut = 1.0f; return p; }(), 0, "x--.x--.x-.x--..|x--.x--.x-.x-.x.", 0, {0.12f, 0.1f, 0, 0.50f, 0.5f}).notes = 5;
     w.play("b keys", Role::Pad, B, 0, 3, Read::Stab, rhodes(), 0, "x-------x-------", 3, {0.25f, 0, 0, 0.3f, 0.5f});
-    w.ship(strike(860, 2.5f, 0.50f, 2, 0.08f), harp(1.3f, 0.36f));
+    w.ship(strike(860, 2.5f, 0.50f, 2, 0.08f), harp(1.3f, 0.29f));
     w.drop("x..x..x..x..x.x.|x..x..x..x..xxx.", 2100, 0);
     return w.s;
 }
@@ -257,7 +257,7 @@ Song dubplate() {
     w.play("b bass", Role::Bass, B, 1, 3, Read::Root, subBass(480), 0, "1---..1-..8-..5-|1---..1-..7-..5-", 0, {0, 0, 0, 0.35f}).drop = false;
     w.play("b rhodes", Role::Chord, B, 0, 3, Read::Stab, rhodes(), 0, "x-----x---x-----", 2, {0.24f, 0, 0.1f, 0.2f, 0.5f});
     w.play("b strings", Role::Pad, B, 0, 3, Read::Stab, strings(1500), 0, kHold, 0, {0.45f, 0, 0, 0.2f, 0.5f});
-    w.ship(mellow(1050, 2.4f), harp(1.8f, 0.52f));
+    w.ship(mellow(1050, 2.4f), harp(1.8f, 0.43f));
     w.drop("x.....x...x.x...|x.....x...x.x.x.", 1900, 0);
     return w.s;
 }
@@ -304,7 +304,7 @@ Song acetate() {
     w.play("b bass", Role::Bass, B, 1, 3, Read::Root, subBass(440), 0, "1-----1-..5-----|1-----1-..7-5---", 0, {0, 0, 0, 0.3f}).drop = false;
     w.play("b piano", Role::Chord, B, 1, 3, Read::Stab, piano(0.42f), 0, "x-----x---x-----|x-----x---x---x-", 1, {0.28f, 0.1f, 0.1f, 0.1f});
     w.play("b strings", Role::Pad, B, 0, 3, Read::Stab, strings(1800), 0, "x---------------|----------------", 1, {0.4f, 0, 0, 0.2f, 0.4f});
-    w.ship(strike(760, 2.4f, 0.55f, 4, 0.16f), harp(2.2f, 0.55f));
+    w.ship(strike(760, 2.4f, 0.55f, 4, 0.16f), harp(2.2f, 0.45f));
     w.drop("x-----x---x-----|x-----x---x-x-x-", 2100, 0);
     return w.s;
 }
@@ -324,7 +324,7 @@ Song goldenRecord() {
     w.drum("b kick", Role::Kick, B, 1, 3, KickHouse, kFour).drop = false;
     w.drum("b snare", Role::Snare, B, 1, 3, SnareFat, kTwoFour, -2, {0.2f, 0.2f});
     w.drum("b timpani", Role::Perc, B, 1, 3, TomL, "x.....x...x.....|x.....x...x.x.x.", 2, {0.3f, 0.2f});
-    w.drum("b tamb", Role::Hat, B, 2, 3, Tamb, "..x...x...x...x.", -1, {0, 0.1f, 0, 0, 0, 0.35f});
+    w.drum("b tamb", Role::Hat, B, 2, 3, Tamb, "..x...x...x...x.", -5, {0, 0.1f, 0, 0, 0, 0.35f});
     w.play("b bass", Role::Bass, B, 1, 3, Read::Root, subBass(560), 0, "1---1---1---1---|1---1---5---7---", 0, {0, 0, 0, 0.35f}).drop = false;
     w.play("b choir", Role::Pad, B, 0, 3, Read::Stab, choir(0, 5), 0, kHold, 3, {0.45f, 0, 0, 0.2f, 0.4f});
     w.play("b brass", Role::Chord, B, 2, 3, Read::Stab, brass(1200), 0, "x-----x---x-----|x-----x---x-x-x-", 0, {0.28f, 0.1f, 0, 0.2f});

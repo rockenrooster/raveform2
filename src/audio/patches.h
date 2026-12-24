@@ -256,7 +256,7 @@ inline Patch musicBox() {  // small steel teeth over a warm tone
     Patch p;
     p.kind = Kind::Fm;
     p.ratio[1] = 4, p.ratio[2] = 1, p.ratio[3] = 9;
-    p.level[1] = 0.34f, p.level[2] = 0.10f, p.level[3] = 0.07f;
+    p.level[1] = 0.24f, p.level[2] = 0.10f, p.level[3] = 0.045f;
     p.dec[1] = 0.16f, p.dec[2] = 0.5f, p.dec[3] = 0.04f;
     p.a = 0.001f, p.d = 0.70f, p.s = 0, p.r = 0.30f;
     return p;

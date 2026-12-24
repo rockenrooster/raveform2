@@ -164,7 +164,7 @@ void Eye::event(const sim::Event& e, const sim::World& w, DrawList& d, const Sid
             Pluck& k = pluck_[pluckAt_ = (pluckAt_ + 1) % countOf(pluck_)];
             k = Pluck{};
             k.from = e.pos, k.dir = e.dir, k.t = k.gone = 0, k.col = c;
-            k.waves = 1 + std::floor(4.5f * w.pitch(u8(e.b)) + 0.5f), k.swing = strong ? 0.85f : 0.60f;
+            k.waves = 1 + std::floor(2.4f * w.pitch(u8(e.b)) + 0.5f), k.swing = strong ? 0.85f : 0.60f;
             k.owner = e.a & 1, k.side = side.split ? 2 : 0;
             break;
         }

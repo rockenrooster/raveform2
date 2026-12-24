@@ -5,7 +5,7 @@ is a signed release `build-<commits>` (first: build-25). The release key is in `
 owner should keep one more elsewhere. The title's UPDATE button downloads a newer release, checks its sum and signer and hands it to
 Android's installer.
 
-## "The bullets still don't play the main tone notes" (the owner on build 52, 2026-12-23)
+## "The bullets still don't play the main tone notes" (the owner on build 52; answered with build 54)
 
 They were right, and my check had asked the wrong question. It proved that every note of the tune fell on some shot and that the tune was loud enough *on
 average*. Measured the other way round, bullet by bullet, against the first game's own renderer (`tools/who_sings.py --first`):
@@ -30,6 +30,10 @@ the needle, the pick-ups and the swarm played clear notes of their own. What cha
 - A hidden fault: a struck body hit harder than its filter allows could run wild (measured: +60 dB). Loudness no longer changes the touch, the
   hammer is limited, and a voice that runs wild is silenced before it is heard (`Voice::run`).
 - Balance with the new brush: everything won by both bots, the clumsy one hit 1 to 7 times a record, the steady one 0 to 1.
+- **Checked in play,** every shot that is seen against every note that is heard, 16 scenes (both sides, drops, headliners): 100 % of the shots have their own
+  note at their moment, 100 % of the notes have a shot. Roughness 0.018 to 0.034; hats, shakers and the harps' top a little down, back to the approved
+  tracks' range. A whole set through every screen, B2B in step (no repair), every run repeatable.
+- **On the Moto, GitHub's APK by touch:** 59.9 frames a second, none late, no dropouts, sound 6 to 13 % of its time.
 
 ## "Audit again keeping in mind the spirit of raveform" (the owner, 2026-12-23): the swarm is back (build 52)
 
