@@ -47,9 +47,9 @@ char World::bandAt(int riff, int level, int side, i64 n16) const {
     return (setup.kick[side & 1] >> (n16 & 31)) & 1 ? (level >= 3 ? 'X' : 'x') : (c == 'o' ? c : char(0));
 }
 float World::pitch(u8 tone) const {
-    int lo = 127, hi = 0;
-    for (u8 t : setup.tune)
-        if (t) lo = minv(lo, int(t)), hi = maxv(hi, int(t));
+    int lo = 127, hi = 0;  // (of its strong notes: those beneath them are at the bottom)
+    for (int k = 0; k < kTune; ++k)
+        if (setup.strong[k]) lo = minv(lo, int(setup.tune[k])), hi = maxv(hi, int(setup.tune[k]));
     return tone && hi > lo ? sat(float(int(tone) - lo) / float(hi - lo)) : 0.5f;
 }
 V2 World::inside(V2 q, float r) const {
@@ -814,7 +814,7 @@ void World::weapons(int i, bool on16, i64 n16) {
     if (setup.mode == Mode::Listen) q.firing = q.aimed;
     if (phase == Phase::Pick1 || phase == Phase::Pick2 || phase == Phase::RunOut || phase == Phase::LeadIn) q.firing = q.firing && q.aimed;
     if (q.muted > 0 && !dropping) q.firing = false;
-    if (building) q.firing = false;
+    if (building || (rising && dropFrom - beat < 0.99)) q.firing = false;  // (and before the song's own drop everything holds its breath for a beat)
 
     const float boost = (q.fresh > 0 ? 1.5f : 1.0f) * (dropping ? 1.6f : 1.0f);
     const bool useA = side == 0 || dropping, useB = side == 1 || dropping;
@@ -828,10 +828,10 @@ void World::weapons(int i, bool on16, i64 n16) {
     const double from = beat - double(dBeat);
     const i64 nA = i64(std::floor(beat * q.steps + 1e-9)), wasA = i64(std::floor(from * q.steps + 1e-9));
     if (q.firing && useA && nA != wasA) {
-        // The shot that plays a note of the tune is the heavy one: harder, wider, and through one more. The others carry it.
-        const int note = tuneStep(double(nA) / q.steps, 1.0 / q.steps, kTune, [&](int k) { return setup.tune[k] != 0; });
-        const bool accent = note >= 0;
-        const u8 tone = accent ? setup.tune[note] : u8(0);
+        // Every shot is the tune's next note. The strong ones are heavy: harder, wider, and through one more.
+        const TuneAt note = tuneAt(nA, q.steps);
+        const bool accent = setup.strong[note.step] && !note.again;
+        const u8 tone = u8(note.again ? tuneAgain(setup.tune[note.step]) : int(setup.tune[note.step]));
         const int h = q.lv(Cut::Harmony);
         const int lanes = h == 0 ? 1 : (h == 1 ? 2 : (h == 2 ? 3 : 5));
         const int pierce = (q.lv(Cut::Sustain) == 0 ? 0 : (q.lv(Cut::Sustain) == 1 ? 1 : (q.lv(Cut::Sustain) == 2 ? 3 : 99))) + (accent ? 1 : 0);
@@ -855,19 +855,19 @@ void World::weapons(int i, bool on16, i64 n16) {
                 if (Shot* x = shoot(i, 4, q.past[at] + q.pastAim[at] * 0.8f, q.pastAim[at] * 32.0f, 0.9f * boost, 0.30f, 0.6f, pierce)) x->side = dropping ? u8(2) : u8(0);
             }
     }
-    // The brush: every eighth under a thumb, every beat by itself.
-    const int stepsB = (q.aimed ? 2 : 1) * (twice ? 2 : 1);
+    // The brush plays the same tune at the same pace: every stroke a note.
+    const int stepsB = (q.aimed ? 4 : 2) * (twice ? 2 : 1);
     const i64 n8 = i64(std::floor(beat * stepsB + 1e-9)), was8 = i64(std::floor(from * stepsB + 1e-9));
     if (q.firing && useB && n8 != was8) {
         const bool accent = n8 % stepsB == 0;
-        const float wide = 0.80f * (1 + 0.60f * float(q.lv(Cut::WideBrush))) * (accent ? 1.15f : 1.0f);
-        const float dmg = 2.5f * (1 + 0.80f * float(q.lv(Cut::HeavyInk))) * boost * (accent ? 1.4f : 1.0f);
-        const int note = tuneStep(double(n8) / stepsB, stepsB < 2 ? 0.25 : 1.0 / stepsB, kTune, [&](int k) { return setup.tune[k] != 0; });
-        const u8 tone = note >= 0 ? setup.tune[note] : u8(0);
+        const float wide = 0.80f * (1 + 0.60f * float(q.lv(Cut::WideBrush))) * (accent ? 1.15f : 0.90f);
+        const float dmg = 1.4f * (1 + 0.80f * float(q.lv(Cut::HeavyInk))) * boost * (accent ? 1.5f : 1.0f);
+        const TuneAt note = tuneAt(n8, stepsB);
+        const u8 tone = u8(note.again ? tuneAgain(setup.tune[note.step]) : int(setup.tune[note.step]));
         for (int w = -crew; w <= crew; ++w)
             for (int r = -(fan2 ? 1 : 0); r <= (fan2 ? 1 : 0); ++r) {
                 const V2 way = r ? rot(dirv, float(r) * 0.55f) : dirv;
-                if (Shot* x = shoot(i, 1, q.pos + way * 1.2f + perp(dirv) * (2.5f * float(w)), way * 25.0f, dmg * (r || w ? 0.7f : 1.0f), wide, 0.62f, 3))
+                if (Shot* x = shoot(i, 1, q.pos + way * 1.2f + perp(dirv) * (2.5f * float(w)), way * 25.0f, dmg * (r || w ? 0.7f : 1.0f), wide, 0.62f, accent ? 3 : 2))
                     x->side = dropping ? u8(2) : u8(1), x->accent = accent, x->tone = tone, x->hue = fan2 ? u8(2 * r + 3) : u8(0);
             }
         emit(Ev::Brush, q.pos + dirv * 1.2f, dirv, wide, accent ? 1.0f : 0.0f, i, int(tone), 1);

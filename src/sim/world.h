@@ -45,7 +45,7 @@ struct Shot {                // ours
     u8 owner = 0;
     V2 pos, vel;
     float r = 0.3f, dmg = 1, life = 1;
-    bool accent = false;     // the heavy one: side A's that plays a note of the tune, side B's on the beat
+    bool accent = false;     // the heavy one: side A's on a strong note of the tune, side B's on the beat
     u8 tone = 0;             // which note (MIDI), 0 for those between
     u8 hue = 0;              // RAINBOW's and CONFETTI's: 1..6 round the colours
     bool spent = false;      // FIREWORKS: it has burst
@@ -231,7 +231,8 @@ struct Setup {
     int players = 1;
     HookNote hook[80];
     int hooks = 0;
-    u8 tune[kTune] = {};           // the note of the tune that begins on each sixteenth of its eight bars (0: none): what the shots play
+    u8 tune[kTune] = {};           // the tune's note on each sixteenth of its eight bars: every shot is the one on its own (core/band.h)
+    bool strong[kTune] = {};       // those that carry the melody
     u32 kick[2] = {};              // the sixteenths of two bars each side's kick drum falls on: SIDECHAIN's
     int stage = 0;                 // afterhours: how many before this one
 };

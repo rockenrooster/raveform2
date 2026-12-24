@@ -94,7 +94,7 @@ static sim::Setup setupFor(int record, u64 seed, int level) {
     st.hooks = hookNotes(s, h, 80);
     for (int i = 0; i < st.hooks; ++i) st.hook[i] = {h[i].beat, h[i].midi, h[i].len};
     const Score sc = scoreOf(s);
-    std::memcpy(st.tune, sc.tune, sizeof st.tune), std::memcpy(st.kick, sc.kick, sizeof st.kick);
+    std::memcpy(st.tune, sc.tune, sizeof st.tune), std::memcpy(st.strong, sc.strong, sizeof st.strong), std::memcpy(st.kick, sc.kick, sizeof st.kick);
     return st;
 }
 
@@ -315,51 +315,61 @@ int main(int argc, char** argv) {
                     std::atof(argv[5]) / (nowSeconds() - t1), double(e.worstMs()) * 100);
         return wav(argv[6], x) ? 0 : 1;
     }
-    if (!std::strcmp(op, "played")) {  // in play the shots play the tune: is every note of its eight bars there, at every gear, and none without shots?
+    if (!std::strcmp(op, "played")) {  // in play the shots are the tune: does every shot of every gear play the note that stands there, and does nobody play one without shots?
         int bad = 0;
-        std::printf("%-15s%s\n", "notes heard of", "    A: none   2     4     6     8    12    16    B: none   1     2     4    drop: none   4     8    16   late at most");
+        std::printf("%-19s%s\n", "notes (8 or 2 bars)", "A: none  2     4     6     8    12    16      B: none   2     4     8    drop: none   4     8    16");
         for (int n = 1; n <= 10; ++n) {
             if (argc >= 3 && std::atoi(argv[2]) != n) continue;  // (one song: scripts run four at a time)
             const Song& sg = song(n);
-            const Score sc = scoreOf(sg);
-            int all = 0;
-            for (u8 t : sc.tune) all += t != 0;
             std::printf("%-15s", sg.title);
-            float late = 0;
             struct Gear { int side, lv, shots; };
-            static const Gear kGears[] = {{0, 2, 0}, {0, 2, 2}, {0, 2, 4}, {0, 2, 6}, {0, 2, 8}, {0, 2, 12}, {0, 2, 16}, {1, 2, 0}, {1, 2, 1}, {1, 2, 2}, {1, 2, 4}, {0, 4, 0}, {0, 4, 4}, {0, 4, 8}, {0, 4, 16}};
+            static const Gear kGears[] = {{0, 2, 0}, {0, 2, 2}, {0, 2, 4}, {0, 2, 6}, {0, 2, 8}, {0, 2, 12}, {0, 2, 16}, {1, 2, 0}, {1, 2, 2}, {1, 2, 4}, {1, 2, 8}, {0, 4, 0}, {0, 4, 4}, {0, 4, 8}, {0, 4, 16}};
             for (const Gear& g : kGears) {
                 auto one = std::make_unique<Engine>();
                 one->init(true);
                 one->byShots(true), one->gun(g.shots > 0), one->gunSteps(maxv(g.shots, 1));
                 one->play(n, 0, g.lv, g.side);
-                bool got[kTune] = {};
-                int extra = 0;
+                const int heard = g.shots > 8 ? g.shots / 2 : g.shots, beats = g.shots == 2 || g.shots == 4 ? 32 : 8;  // (the two gears everybody plays: the whole tune; the others: two bars)
+                std::vector<int> got(size_t(beats * heard + 1), 0);
+                int wrong = 0, have = 0;
                 float x[512];
-                const double end = 33.0;
-                for (double b = 0; b < end; b += 256.0 / 48000 * double(sg.bpm) / 60) {
+                for (double b = 0; b < beats + 1; b += 256.0 / 48000 * double(sg.bpm) / 60) {
                     one->mix(x, 256);
                     Cue c;
                     while (one->cue(1e9, c)) {
-                        if (c.role != Role::Lead || c.beat > 32.3 || (c.beat > 31.99 && sc.tune[kTune - 1] != c.pitch)) continue;  // (the next round's)
-                        bool known = false;
-                        for (int k = 0; k < kTune && !known; ++k) {  // the note it is: the same pitch, begun at most a little over a sixteenth before
-                            const double d = c.beat - double(k) / 4;
-                            if (sc.tune[k] == c.pitch && d > -0.03 && d < 0.34) known = true, got[k] = true, late = maxv(late, float(d));
-                        }
-                        extra += !known;
+                        if (c.role != Role::Lead || c.beat > beats - 0.03) continue;  // (the next round's)
+                        const int k = heard ? int(std::floor(c.beat * heard + 0.02)) : 0;  // the shot it belongs to (a swung one comes a little late)
+                        const TuneAt t = heard ? tuneAt(k, heard) : TuneAt{};
+                        if (heard && k < beats * heard && !got[size_t(k)] && int(c.pitch) == (t.again ? tuneAgain(sg.line[t.step]) : int(sg.line[t.step]))) got[size_t(k)] = 1, ++have;
+                        else ++wrong;
                     }
                 }
-                int have = 0;
-                for (int k = 0; k < kTune; ++k) have += got[k];
-                const bool fine = g.shots ? have >= all - 1 && !extra : have == 0;  // (one may fall past the end)
+                const bool fine = have == beats * heard && !wrong;
                 bad += !fine;
                 std::printf("%s%5d%s", &g == &kGears[0] ? "    " : (g.shots == 0 ? "       " : ""), have, fine ? " " : "!");
             }
-            std::printf("  of %d, %.2f beats\n", all, double(late));
+            std::printf("\n");
         }
-        std::printf(bad ? "%d gears lose notes or add some\n" : "every note of every tune is a shot\n", bad);
+        std::printf(bad ? "%d gears lose notes or add some\n" : "every shot is a note of the tune, and every note a shot\n", bad);
         return bad ? 1 : 0;
+    }
+    if (!std::strcmp(op, "lines")) {  // the tunes, bar by bar: what the ship plays by itself (' the strong ones), and what a thumb adds
+        static const char* kN[12] = {"C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"};
+        for (int n = 1; n <= 10; ++n) {
+            if (argc >= 3 && std::atoi(argv[2]) != n) continue;
+            const Song& sg = song(n);
+            std::printf("%s\n", sg.title);
+            for (int bar = 0; bar < 8; ++bar) {
+                std::printf("  %d  ", bar + 1);
+                for (int k = bar * 16; k < bar * 16 + 16; ++k) {
+                    char t[8];
+                    std::snprintf(t, sizeof t, "%s%d%s", kN[sg.line[k] % 12], sg.line[k] / 12 - 1, sg.strong[k] ? "'" : "");
+                    std::printf(k & 1 ? "(%s) " : "%s ", t);
+                }
+                std::printf("\n");
+            }
+        }
+        return 0;
     }
     if (!std::strcmp(op, "cost") && argc >= 5) {  // cost n A|B|drop level [band l]: what every part takes, alone, and the dearest 20 ms of all together
         const int n = std::atoi(argv[2]), lv = std::strcmp(argv[3], "drop") ? std::atoi(argv[4]) : 4;
@@ -440,7 +450,7 @@ int main(int argc, char** argv) {
         const int n = std::atoi(argv[2]);
         // Where each role should sit when it plays alone (LUFS of its louder moments): the tune and the chords in front, as in the first
         // game's approved tracks (tools/pleasant.py).
-        static const float kWant[int(Role::Count)] = {-17.5f, -21.5f, -30.5f, -30.0f, -21.0f, -20.0f, -21.5f, -18.5f, -17.0f, -21.5f, -23.0f, -20.0f};
+        static const float kWant[int(Role::Count)] = {-17.5f, -21.5f, -30.5f, -30.0f, -21.0f, -20.0f, -21.5f, -18.5f, -17.0f, -17.0f, -23.0f, -20.0f};
         static const char* kNames[int(Role::Count)] = {"kick", "snare", "hat", "perc", "bass", "chord", "pad", "arp", "lead", "gun", "needle", "fx"};
         e.raw = true;
         const Song& s = song(n);
@@ -450,13 +460,50 @@ int main(int argc, char** argv) {
             e.solo = i;
             e.play(n, 0, p.side == 2 ? 4 : maxv(p.lo, 0), p.side == 1 ? 1 : 0);
             e.gun(p.role == Role::Gun);
-            const float now = loudness(render(e, float((p.role == Role::Lead ? 32 : 16) * 60 / s.bpm)));
+            const float now = loudness(render(e, float((p.role == Role::Gun ? 32 : 16) * 60 / s.bpm)));
             const float off = now - p.db - kWant[int(p.role)];
             if (!row) std::printf("  %-14s %-6s side %c levels %d-%d%s  %6.1f LUFS, %+5.1f from its role\n", p.name, kNames[int(p.role)], "AB*"[p.side], p.lo, p.hi, p.drop ? " drop" : "     ", double(now), double(off));
             // (what is in the table now is part of the measurement)
             else std::printf("%s%.1ff", i ? ", " : "", double(clampv(-off + snd::Engine::trimNow(n, i), -30.0f, 30.0f)));
         }
         if (row) std::printf("},\n");
+        return 0;
+    }
+    if (!std::strcmp(op, "even") && argc >= 3) {  // one song: how loud every pitch of the ship's instruments strikes (the first 120 ms, as the ear weighs it), as the row of even.inc
+        const Song& s = song(std::atoi(argv[2]));
+        static Line line;
+        line.init(2048);
+        std::printf("        {");
+        for (int side = 0; side < 3; ++side) {
+            const Part* g = nullptr;
+            for (const Part& p : s.parts)
+                if (p.role == Role::Gun && p.side == side) g = &p;
+            float e[52];
+            for (int m = 48; m < 100; ++m) {
+                double sum = 0;
+                for (u32 seed = 1; seed < 7; ++seed) {
+                    static Voice v;
+                    v = Voice{};
+                    v.seed = seed * 7919u;
+                    v.start(g->patch, float(m), 0.85f, 0, 0.5f, -1, &line);
+                    K l, r;
+                    for (int i = 0; i < int(0.12f * kSr); i += kBlock) {
+                        St b;
+                        b.clear();
+                        v.run(b.l, b.r, 0, 1, 0);
+                        for (int j = 0; j < kBlock; ++j) sum += sq(l.run(double(b.l[j]))) + sq(r.run(double(b.r[j])));
+                    }
+                }
+                e[m - 48] = float(10 * std::log10(sum + 1e-12));
+            }
+            std::vector<float> used;  // the tune's own notes keep their loudness on the whole
+            for (u8 n : s.line) used.push_back(e[clampv(int(n), 48, 99) - 48]);
+            std::sort(used.begin(), used.end());
+            std::printf("%s{", side ? ", " : "");
+            for (int m = 0; m < 52; ++m) std::printf("%s%d", m ? ", " : "", int(std::lround(double(clampv(used[used.size() / 2] - e[m], -9.0f, 9.0f)) * 10)));
+            std::printf("}");
+        }
+        std::printf("},\n");
         return 0;
     }
     if (!std::strcmp(op, "stems") && argc >= 5) {  // stems n A|B|drop dir: every part that plays at the peak, alone
@@ -479,17 +526,21 @@ int main(int argc, char** argv) {
             const Song& s = song(n);
             for (const Part& p : s.parts)
                 if (const int l = patternSteps(p.pat); l % 16 || l == 0) std::printf("%s: '%s' is %d sixteenths long\n", s.title, p.name, l), ++wrong;
-            std::vector<Step> h;
-            readPattern(s.hook, false, h);
-            if (patternSteps(s.hook) != 128) std::printf("%s: the tune is %d sixteenths long\n", s.title, patternSteps(s.hook)), ++wrong;
+            std::vector<Step> h;  // the eighths: what everybody hears
+            for (int k = 0; k < kTune; k += 2) {
+                Step x;
+                x.at = k, x.vel = s.strong[k] ? 2.0f : 1.0f;
+                h.push_back(x);
+                if (!s.line[k] || !s.line[k + 1]) std::printf("%s: no note on sixteenth %d\n", s.title, k), ++wrong;
+            }
             // Weight of a note: its length, more on the beat. In the chord; a sweet colour (9th, 6th, 7th); or rubbing against a chord tone.
             float in = 0, sweet = 0, rub = 0, all = 0, leap = 0;
             int low = 127, high = 0, was = -1;
             std::string rubs;
             for (const Step& x : h) {
                 const ChordDef& c = s.chords[size_t(x.at / 16) % s.chords.size()];
-                const int m = scaleNote(s, x.note, x.alter, x.oct + 1), pc = m % 12;
-                const float w = float(x.len) * (x.at % 8 == 0 ? 2.0f : (x.at % 4 == 0 ? 1.4f : 1.0f));
+                const int m = s.line[x.at], pc = m % 12;
+                const float w = x.vel * (x.at % 8 == 0 ? 2.0f : (x.at % 4 == 0 ? 1.4f : 1.0f));
                 bool chord = false, clash = false;
                 for (int i = 0; i < c.n; ++i) {
                     const int d = ((pc - c.root - c.iv[i]) % 12 + 12) % 12;

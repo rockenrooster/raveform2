@@ -5,6 +5,32 @@ is a signed release `build-<commits>` (first: build-25). The release key is in `
 owner should keep one more elsewhere. The title's UPDATE button downloads a newer release, checks its sum and signer and hands it to
 Android's installer.
 
+## "The bullets still don't play the main tone notes" (the owner on build 52, 2026-12-23)
+
+They were right, and my check had asked the wrong question. It proved that every note of the tune fell on some shot and that the tune was loud enough *on
+average*. Measured the other way round, bullet by bullet, against the first game's own renderer (`tools/who_sings.py --first`):
+
+| | RAVEFORM | build 52 | now |
+|---|---|---|---|
+| Shots that are a full note of the tune | all | 58 % by itself, 29 % under a thumb | all |
+| A weak shot's note under a strong one's | 3.6 to 4.3 dB | 12 to 17 dB | 3.6 to 5.1 dB |
+| Shots whose note is the loudest thing at their moment | 53 to 63 % | 67 to 89 % | 79 to 100 % |
+| The same as a phone's speaker plays it (decibels in front) | -3.6 to 2.3 | not measured | 0.3 to 8.7 |
+
+The songs' tunes were vocal hooks of three to five notes a bar, sung by soft held voices; the shots between played filler in another, quieter voice; and
+the needle, the pick-ups and the swarm played clear notes of their own. What changed:
+
+- **Ten new running tunes** (`Song::tune`): a note on every sixteenth, the old hooks on the strong notes, eighths by hand, the sixteenths from the chords.
+- **One struck instrument a side and song, every shot at full voice**, as bright as the first game's leads (its centroids: 980 to 1,610 Hz; three of ours
+  had been under 600, hardly there on a phone). Every pitch strikes equally loud (`even.inc`: struck bodies were up to 9 dB louder below).
+- **No other main notes:** lead, hum and arpeggio parts are gone from all songs, the engine can no longer play the needle's or a pick-up's pluck (the needle
+  ticks), pops are 3 dB softer, all effects 2 dB, the chords step back 3 dB while the ship plays.
+- **Side B's brush at side A's pace** (2 strokes a beat by itself, 4 under a thumb, each a little over half as strong): before, half of its notes had no stroke.
+- **Seen:** nose, ring and a swinging string of light in the note's colour (`kString` in `beam.vert`), every bolt in the colour of its note.
+- A hidden fault: a struck body hit harder than its filter allows could run wild (measured: +60 dB). Loudness no longer changes the touch, the
+  hammer is limited, and a voice that runs wild is silenced before it is heard (`Voice::run`).
+- Balance with the new brush: everything won by both bots, the clumsy one hit 1 to 7 times a record, the steady one 0 to 1.
+
 ## "Audit again keeping in mind the spirit of raveform" (the owner, 2026-12-23): the swarm is back (build 52)
 
 The first audit held the game against its own plan; this one against the first game. Both were measured the same way (DESIGN.md, section 0): a bot

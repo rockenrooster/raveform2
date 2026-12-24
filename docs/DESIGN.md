@@ -22,7 +22,10 @@ the first game: its own `--sim crowd`, 2026-12-23). Whoever changes the rules me
 | "What gives is the danger": enemy bullets in the air | 0 to 21 | 1 to 27 | 1 to 14 |
 | **"Briefly overpowered":** pick-ups that change everything for a few bars | 16 boosts | none | 10 singles |
 | "Big numbers are part of the show": the chain | without an end, a run in the billions | x10 | without an end, a set about a billion |
-| Every shot plays the tune, every upgrade adds to the band | yes | since build 49 | yes |
+| **"Each shot plays the next note of the lead."** Shots that are a full note of the tune | all | a third to a half | all |
+| How much weaker a weak shot's note is than a strong one's | 4 dB | 12 to 17 dB | 4 to 6 dB |
+| Shots whose note is the loudest thing at their moment | 53 to 63 % | 67 to 89 % | 84 to 96 % |
+| Every upgrade adds to the band | yes | since build 49 | yes |
 | Easy: "beatable most of the time (playable by 5-6 year olds)", with the auto-aim alone | yes | yes | yes, also for the clumsy bot |
 
 ## 1. The idea
@@ -32,7 +35,7 @@ the first game: its own `--sim crowd`, 2026-12-23). Whoever changes the rules me
 | **The Record** | The arena: a giant vinyl disc, 26 m in radius, floating in front of a crowd. Its grooves catch the stage lights, its surface ripples with the kick, and liquid light flows over it. |
 | **Side A / Side B** | The same record, twice. Side A is dark: light on black vinyl, chrome, lasers. Side B is bright: ink on pearl vinyl, porcelain, a glowing sky. Same tune, same bar, two arrangements. |
 | **FLIP** | One button. A shockwave rolls out from the ship and turns the world over: the sky, the floor, the music, the enemies. It is the dodge, the attack and the best thing on screen. |
-| **The Needle** | A blade of light from the spindle to the rim that sweeps round the record once every two bars. What it touches plays: every enemy sounds its note, and shooters fire. The swarm is the score. |
+| **The Needle** | A blade of light from the spindle to the rim that sweeps round the record once every two bars. What it touches answers together, on the beat: a dry tick, and shooters fire. |
 | **The swarm** | CRACKLES, small lights by the hundred. They come in figures that dance: the first game's shapes, waves, galaxies, streams along the groove. You mow them down. |
 | **The chain** | Every note gathered makes everything worth one times more, without an end. A hit takes half of it. |
 | **Singles** | Small records that lie on the big one for a while. Fly over one, and for a few bars something outrageous is true. |
@@ -47,7 +50,7 @@ the first game: its own `--sim crowd`, 2026-12-23). Whoever changes the rules me
 1. **Two worlds, one beat.** Light on black against ink on white. A screenshot is recognisable from across a room.
 2. **Nothing is still.** The floor is a fluid, the light is simulated, the crowd dances, up to 131,000 particles drift in the wake
    of whatever moves (8,000 on the smallest phones).
-3. **You play the song.** Your shots are the tune: fire and it plays, stop and it is gone. Every cut is an instrument, every enemy a
+3. **You play the song.** Your shots are the tune, every single one a full note of it: fire and it plays, stop and it is gone. Every cut is an instrument, every enemy a
    sound, and by the end of a record the song is half your own.
 4. **The beat drops.** Groove, build, drop, break: the song breathes, and so does the swarm. You can press the button early, or on top of it.
 5. **Easy to be brilliant at.** Auto-aim when the right thumb rests; one thumb can finish the game (the owner's rule from the
@@ -91,7 +94,8 @@ the first game: its own `--sim crowd`, 2026-12-23). Whoever changes the rules me
   back at once. Each calm between two parts gives one more, and only one: what a drop has earned beyond it opens in the next fight. About nine cuts in the first record, four in the last. They last the run.
 - **Mashups.** Two dots on both halves put the gold ring into the next choice. Every sign names what its cut goes together with.
 - **Two hands are better than one.** A thumb on the stick fires twice as often as the ship by itself (4, 6, 8, 12 shots a beat by the
-  SEQUENCER's level, against 2, 4, 6, 8). A shot that is a note of the tune is heavier and goes through one more; those between are lighter.
+  SEQUENCER's level, against 2, 4, 6, 8). Side B's brush keeps the same pace. Every shot is a note of the tune; those on its strong notes are heavier
+  and go through one more.
 - **A headliner** that is hit answers every time: a bright tick in the song's key where it is soft, a dull knock on its armour. Its last blow is in
   slow motion, the record slowing with it (not in B2B: two keep one clock). In a drop it loses two and a half to seven times as much a beat.
 - **Score.** Each record is certified by its score: SILVER, GOLD, PLATINUM, DIAMOND.
@@ -132,8 +136,8 @@ that shakes the floor), GLITCH (teleports off the beat), ARP (a snake), PEAK (bu
 (hexagon, arrowhead, square, two stars, triangle) and what an oscilloscope draws (a waveform bent into a ring, 1:2, 2:3, 3:4); on every bar line
 one turns into the next, and on every beat a flash runs round it. Those that fall together are one note, up and down the song's scale.
 
-**Melody waves.** The record is a circular piano roll: angle is time, radius is pitch. NOTE formations are the song's hook
-written on the disc, and the needle plays them.
+**Melody waves.** The record is a circular piano roll: angle is time, radius is pitch. NOTE formations are the strong notes of the tune written on the
+disc: the needle reaches each as the ship's shot plays it.
 
 **On the beat.** A group rises for two beats and lands together. What the needle touches swells, and fires on the next beat (from the
 fourth record on also between two). Bullets leap on the beat and glide until the next. What is shown is what will be heard when the picture
@@ -141,11 +145,23 @@ reaches the glass: the game measures the way to the ear and the way to the eye.
 
 ## 8. Weapons, cuts and the band
 
-**The bullets are the tune** (the owner: "the main notes should be the bullet notes", as in the first game). In play the band leaves the song's
-tune out; the ship's shots play it. Side A fires light: fast, precise, the tune in its lead voice, with the held note, a running line and low
-roots on the shots between. Side B throws ink: heavy, wide, and draws the tune's notes with each stroke. Whatever the gear, every note of the
-tune is a shot, at most a sixteenth late (`tuneStep` in `src/core/band.h`, `raveform2_headless played`), and the shots that carry it are the
-heavy ones and take their colour from the note's height. They stand about 5 dB under the whole, 6 in a drop (`scripts\shots-mix.ps1`).
+**The bullets are the tune** (the owner, twice: "the main notes should be the bullet notes", "the bullets still don't play the main tone notes"). The rule is
+the first game's R2: *each shot plays the next note of the lead, so holding fire plays the melody and releasing it mutes the lead.* So:
+
+- **The tune never rests.** It has a note on every sixteenth of its eight bars (`Song::tune`, `writeLine`). What the ship plays by itself are the eighths,
+  written by hand, the melody on the strong ones; a thumb adds the sixteenths between, which follow from the chords. A shot is the note on its own
+  sixteenth (`tuneAt` in `src/core/band.h`, one rule for the simulation, the sound and the picture); in the faster gears two share one, the second in the
+  next octave.
+- **Every shot is one full strike of the ship's instrument,** never a filler: a plucked string of light on side A (the first game's lead, a little
+  different in every song), something struck on side B (marimba, oud, steel pan, glass, harp, music box, piano). Every pitch strikes equally loud.
+- **The silence is the point:** in the last beat before a drop the ship holds its fire, and with it the tune.
+- **Nobody else plays a main note.** No lead, no arpeggio, no voice in the songs besides; the needle ticks; what falls is soft; while the ship plays the
+  chords stand back 3 dB. In a calm three soft notes a bar remember the tune. The menus and LISTEN play it by themselves.
+- **You see it strike:** the nose flashes in the note's colour (low to high through the side's three accents), a ring leaves the ship, and on side A the shot
+  plucks a string between ship and bolt that swings in as many waves as the note is high.
+- **How it is checked:** `raveform2_headless played` (every shot of every gear is the right note, no note without a shot) and `scripts\who-sings.ps1`, which
+  asks for every bullet of a bot's play how far its note stands in front of everything else at its own moment, also as a phone's speaker plays it, with
+  the first game's figures beside it. (Up to build 52 only the average loudness was checked. It was right, and the bullets did not sing.)
 
 **The big kick is a cut's** (the owner: "drum kicks should only come from powerups, otherwise quiet"). The song's own kick is a hint, 12 dB down in
 play and 6 in a drop; SIDECHAIN brings the big one. Thumps of enemies and headliners are quiet as well, and several at once are one.
@@ -197,11 +213,11 @@ fly, flip and drop; the visualiser), B2B (two players, one Wi-Fi, each on their 
 ## 11. Sound
 
 **The tune comes first.** The owner approved the first game's ten tracks by ear and found this one's first songs harsh and short on
-melody. So every song states its tune from the first bars (a bell hums it, a voice takes it over in the groove), runs a line of chord
-notes under it, holds chords and pads, and keeps bass and drums behind. No acid lines, growls, hoovers or rubbing seconds. A change to a
-song is measured against those ten tracks (`scripts\ears.ps1`): balance, loudness, roughness.
+melody. So a song is one tune that always runs, the ship's alone (section 8), over held chords and pads, with bass and drums behind. No acid
+lines, growls, hoovers or rubbing seconds. A change to a song or an instrument is measured into place (`scripts\tune-up.ps1`) and against those ten
+tracks (`scripts\ears.ps1`): balance, loudness, roughness.
 
 Everything is synthesised live by the game's own engine: unison oscillators, FM, struck-metal and string models, a formant
 voice, drums built in layers, a crowd made of hundreds of voices, a hall reverb, a DJ mixer with a crossfader and a bass swap,
 and a mastering chain. The song's speed is the record's speed: pausing brakes the record, a headliner's last blow slows it, a Rewind spins
-it backwards. Notes are placed round the listener's head where their enemies stand.
+it backwards. Sounds are placed round the listener's head where their enemies stand.

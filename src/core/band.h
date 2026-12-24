@@ -25,18 +25,17 @@ inline char riffAt(int riff, int level, i64 sixteenth) {
     return c == '.' || c == '-' ? char(0) : c;
 }
 
-// The tune is the ship's (the first game's rule R2: holding fire plays the melody, releasing it mutes the lead). A shot on `beat`, `every` beats
-// after the one before, plays the note of the tune that has begun since: the sixteenth it is written on, or -1 when none has. (By itself the
-// ship fires on the eighths: a note written between two of them comes a sixteenth late, but it comes.)
+// The tune is the ship's (the first game's rule R2: every shot plays the next note of the lead, so holding fire plays the melody and letting go mutes it).
+// The tune has a note on every one of its sixteenths, and a shot is the note that stands on its own: the ship by itself plays the eighths, a thumb the
+// sixteenths as well. In the faster gears two or three shots share a sixteenth: `again` counts those after the first, which play it in the next octave.
 constexpr int kTune = 128;  // sixteenths: eight bars
-template <class Begins>
-inline int tuneStep(double beat, double every, int len, Begins begins) {
-    const double at = beat * 4, back = every * 4 > 2 ? 2.0 : every * 4;
-    for (i64 x = i64(std::floor(at + 1e-6)); double(x) > at - back + 1e-6; --x) {
-        const int k = int(((x % len) + len) % len);
-        if (begins(k)) return k;
-    }
-    return -1;
+struct TuneAt { int step, again; };
+inline int tuneAgain(int note) { return note > 81 ? note - 12 : note + 12; }  // (or down, where up would be shrill)
+inline TuneAt tuneAt(i64 shot, int aBeat) {
+    const i64 x = i64(std::floor(double(shot) * 4 / aBeat + 1e-6));
+    int again = 0;
+    while (again < 4 && i64(std::floor(double(shot - 1 - again) * 4 / aBeat + 1e-6)) == x) ++again;
+    return {int(((x % kTune) + kTune) % kTune), again};
 }
 
 }  // namespace rv

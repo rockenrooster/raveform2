@@ -59,8 +59,8 @@ public:
     void dropEnds(double atBeat, int lv);
     void gun(bool on) { gun_.store(on, std::memory_order_relaxed); }
     void band(int riff, int level) { riff_[riff].store(level, std::memory_order_relaxed); }  // the player's own instruments
-    // In play the tune is the ship's: its shots play it, and the kick drum is only hinted at until a cut brings it. Without (menus, LISTEN) the band
-    // plays everything by itself.
+    // In play the tune is the ship's alone: every shot is its next note, letting go mutes it, and the kick drum is only hinted at until a cut brings it.
+    // Without (menus, LISTEN) the tune runs by itself.
     void byShots(bool on) { byShots_ = on; }
     // SILENCE holds layers of the song (a bit each: drums, bass, chords, pads and runs): what the player plays is left.
     void eaten(int layers) { eaten_ = layers; }
@@ -68,9 +68,7 @@ public:
     // What the cuts make of the ship's own instrument: more voices, a longer echo, longer notes, an octave below.
     void gunSound(int voices, int echo, int hold, int deep) { gunVoices_ = voices, gunEcho_ = echo, gunLong_ = hold, gunDeep_ = deep; }
     void gunSteps(int aBeat) { gunSteps_.store(aBeat, std::memory_order_relaxed); }  // shots a beat: 1, 2, 4, 6, 8, 12, 16
-    void needle(double beat, float height, float pan, float vel);  // an enemy's note as the needle crosses it; height 0..1
     void shot(int id, float gain, float pan = 0, float semis = 0, double beat = -1, bool dry = false);
-    void tone(float height, float gain, float pan);  // a pluck in the song's key (pickups, counting up)
     void speed(float to, float seconds);    // the turntable's motor: 1 plays, 0 stands still
     void rewind(float seconds, double toBeat);  // spins the last sound backwards for `seconds`, then goes on from there
     void muffle(float hz, float seconds);   // 20000: clear
@@ -123,20 +121,19 @@ private:
         bool used = false;
     };
     // from: 0 the pattern, 1 the drop's, 2 and 3 a riff's; len: beats it is held, 0 as written; midi: this note, whatever the step says.
-    struct Due { double beat; int track, step; u8 from; float vel = 1; i8 oct = 0; float len = 0; u8 midi = 0; i8 pan = 0; };  // pan: added, in tenths
+    // pan: added, in tenths; sung: a note of the tune.
+    struct Due { double beat; int track, step; u8 from; float vel = 1; i8 oct = 0; float len = 0; u8 midi = 0; i8 pan = 0; u8 sung = 0; };
 
     static constexpr int kBuilders = 4;
     void block(St& out);
     void run(const Cmd& c);
     void sixteenth(i64 n);
     void shoot(int track, double beat, int aBeat, float swing);   // the notes of the ship's shots in this sixteenth
-    void tuneNote(int gun, int lead, int step, double when, float vel);
+    void tuneNote(int track, int midi, double when, float vel, float len, bool rich);
     int under(int midi, double beat, int which) const;            // a chord tone a third or more below a note of the tune
-    int line(int side, i64 sixteenth, double beat, int top) const;  // the running line of chord notes, kept below it
     void add(const Due& d) { if (dues_ < 256) due_[dues_++] = d; }
     void playStep(int track, const Step& s, double beat, bool four, float restBeats);
-    void voice(int track, const Patch& p, float midi, float vel, float pan, float seconds);
-    void swarm(float midi, float vel, float pan);
+    void voice(int track, const Patch& p, float midi, float vel, float pan, float seconds, float level = 1);
     void master();
     void hit(int track, int shot, float vel, float pan, int delay, float semis);
     bool partOn(const Part& p, int lv) const;
@@ -176,7 +173,7 @@ private:
     int easy_ = 0, lowest_ = kSeats;
     Voice* least(int& used);           // the one to miss least, and how many play
     int most_ = 0;
-    u8 mostBy_[48] = {};   // (47: the needle's notes)
+    u8 mostBy_[48] = {};
     float faint_ = 0;      // the share of them nobody could hear
     Line strings_[16];
     int nextString_ = 0;
@@ -193,15 +190,10 @@ private:
     int lvAfter_ = 2;
     double kickAt_ = -100;             // seconds, for the ducking
     float kickDeep_ = 1, kickNow_ = 1;  // how far it pushes the others down; how much of the song's own kick is heard
-    i8 leads_[3][3] = {}, arp_[2] = {};  // the parts that sing the tune (side A, B, the drop; the main one first), and that run beneath it
-    int tuneLow_ = 60;                 // its lowest note
-    double swarmAt_[128] = {};         // when each pitch of the swarm's own notes began last
-    float swarmLoad_ = 0;              // how many of them lately
     float lift_ = 1;                   // a drop is louder
-    float swarmEnv_ = 0, swarmG_ = 1;  // their level, and what holds it under the song
+    float sing_ = 0;                   // the ship plays its tune: 0..1
     double time_ = 0;
     float fade_ = 1, fadeStep_ = 0;
-    int gunStep_ = 0;
     float gunCut_ = 1;
     u32 rnd_ = 1;
 

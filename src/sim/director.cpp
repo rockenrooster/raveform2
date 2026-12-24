@@ -165,7 +165,7 @@ void World::phrase(bool second) {
         }
     }
     // Now and then a side ends: be on the other one.
-    if (n >= (second ? 1 : 3) && (n % 3) == (second ? 1 : 0) && setup.mode != Mode::Listen && players == 1 && !building && !dropping) {
+    if (n >= (second ? 1 : 3) && (n % 3) == (second ? 1 : 0) && setup.mode != Mode::Listen && players == 1 && !building && !dropping && !trio[0].open) {
         D.floodAt = t + 12;
         D.floodSide = u8(here);
         emit(Ev::SideFlood, {}, {}, 12, 0, 0, 0, here, D.floodAt);

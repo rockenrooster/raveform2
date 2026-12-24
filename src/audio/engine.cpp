@@ -1,33 +1,42 @@
 #include "audio/engine.h"
 
 #include <cstdio>
+#include <cstdlib>
 
 namespace rv::snd {
 
 namespace {
 
-enum Op : u8 { OpPlay, OpStop, OpLevel, OpSide, OpBuild, OpDropEnd, OpNeedle, OpShot, OpTone, OpSpeed, OpRewind, OpMuffle, OpVolumes, OpCrackle, OpCrowd };
+enum Op : u8 { OpPlay, OpStop, OpLevel, OpSide, OpBuild, OpDropEnd, OpShot, OpSpeed, OpRewind, OpMuffle, OpVolumes, OpCrackle, OpCrowd };
 
 // What a part of each role weighs in the mix before its own trim (decibels). Measured into place by tools/levels.
 #include "audio/levels.inc"
 #include "audio/tune.inc"
+#include "audio/even.inc"
 
-Patch pluckPatch(int kind) {
-    Patch p;
-    if (kind == 0) {  // side A: glass struck in the dark
-        p.kind = Kind::Fm;
-        p.ratio[1] = 3.0f, p.ratio[2] = 1, p.ratio[3] = 7;
-        p.level[1] = 0.42f, p.level[2] = 0.12f, p.level[3] = 0.10f;
-        p.dec[1] = 0.13f, p.dec[2] = 0.3f, p.dec[3] = 0.03f;
-        p.a = 0.001f, p.d = 0.30f, p.s = 0, p.r = 0.25f, p.gain = 0.5f;
-    } else {          // side B: a kalimba
-        p.kind = Kind::Modal;
-        p.body = 1, p.ring = 0.9f, p.bright = 0.55f, p.strike = 0.55f;
-        p.a = 0.001f, p.d = 5, p.s = 1, p.r = 0.2f, p.gain = 0.9f;
+#if defined(RV_DEV)
+// For measuring what the ear gets (scripts/who-sings.ps1): with RV_STEMS=<file> every kind of sound goes into its own channel of that file (the ship's
+// tune, the other pitched parts, the bass, the drums, the effects: mono floats), and every note
+// begun into <file>.txt.
+enum Stem { StemTune, StemBand, StemBass, StemDrums, StemFx, kStems };
+struct Stems {
+    std::FILE *f = nullptr, *t = nullptr;
+    float x[kBlock][kStems] = {};
+    Stems() {
+        if (const char* p = std::getenv("RV_STEMS"); p && *p) {
+            char n[400];
+            std::snprintf(n, sizeof n, "%s.txt", p);
+            f = std::fopen(p, "wb"), t = std::fopen(n, "w");
+        }
     }
-    return p;
-}
-const Patch g_pluck[2] = {pluckPatch(0), pluckPatch(1)};
+    ~Stems() { if (f) std::fclose(f); if (t) std::fclose(t); }
+    void end() {
+        if (f) std::fwrite(x, sizeof x, 1, f);
+        std::memset(x, 0, sizeof x);
+    }
+};
+Stems g_stems;
+#endif
 
 }  // namespace
 
@@ -66,9 +75,7 @@ void Engine::level(int lv, double at) { cmds_.push({OpLevel, lv, 0, 0, 0, 0, at}
 void Engine::side(int s) { cmds_.push({OpSide, s}); }
 void Engine::build(double from, double drop) { cmds_.push({OpBuild, 0, float(drop - from), 0, 0, 0, from}); }
 void Engine::dropEnds(double at, int lv) { cmds_.push({OpDropEnd, lv, 0, 0, 0, 0, at}); }
-void Engine::needle(double b, float h, float pan, float vel) { cmds_.push({OpNeedle, 0, h, pan, vel, 0, b}); }
 void Engine::shot(int id, float g, float pan, float semis, double beat, bool dry) { cmds_.push({OpShot, id, g, pan, semis, dry ? 1.0f : 0.0f, beat}); }
-void Engine::tone(float h, float g, float pan) { cmds_.push({OpTone, 0, h, g, pan}); }
 void Engine::speed(float to, float sec) { cmds_.push({OpSpeed, 0, to, sec}); }
 void Engine::rewind(float sec, double to) { cmds_.push({OpRewind, 0, sec, 0, 0, 0, to}); }
 void Engine::muffle(float hz, float sec) { cmds_.push({OpMuffle, 0, hz, sec}); }
@@ -168,23 +175,6 @@ void Engine::load(int n) {
         t.gain = dbGain(kRoleDb[int(t.p->role)] + t.p->db + partTrim(n, int(i)));
         t.cho.init();
     }
-    // Who sings the tune: on each side the part that has it in the groove (and what joins it at the peak), and in the drop the drop's own.
-    std::memset(leads_, -1, sizeof leads_), std::memset(arp_, -1, sizeof arp_);
-    tuneLow_ = 127;
-    for (int sd = 0; sd < 3; ++sd) {
-        int n = 0;
-        for (int lo = 0; lo <= 4; ++lo)
-            for (int i = 0; i < int(parts_.size()) && n < 3; ++i) {
-                const Part& p = *parts_[size_t(i)].p;
-                if (p.role == Role::Lead && p.riff < 0 && p.lo == lo && (sd == 2 ? p.lo == 4 : p.side == sd && p.hi == 3)) leads_[sd][n++] = i8(i);
-            }
-    }
-    for (int i = 0; i < int(parts_.size()); ++i) {
-        const Track& t = parts_[size_t(i)];
-        if (t.p->role == Role::Arp && t.p->riff < 0 && t.p->side < 2 && arp_[t.p->side] < 0) arp_[t.p->side] = i8(i);
-        if (i == leads_[0][0])
-            for (const Step& x : t.steps) tuneLow_ = minv(tuneLow_, scaleNote(*song_, x.note, x.alter, x.oct + t.p->oct));
-    }
     perBlock_ = double(song_->bpm) / 60 * kBlock / double(kSr);
     const float b = 60 / song_->bpm;
     echo_.time(b * 0.75f, b * 0.5f);
@@ -217,7 +207,7 @@ Voice* Engine::least(int& used) {
     return it;
 }
 
-void Engine::voice(int track, const Patch& p, float midi, float vel, float pan, float seconds) {
+void Engine::voice(int track, const Patch& p, float midi, float vel, float pan, float seconds, float level) {
     Voice* best = nullptr;
     for (Voice& v : v_)
         if (!v.on) {
@@ -239,7 +229,11 @@ void Engine::voice(int track, const Patch& p, float midi, float vel, float pan, 
             if (v.on && v.line == str && v.p && v.p->kind == Kind::String && &v != best) v.on = false;
     float from = -1;
     if (track >= 0) from = parts_[size_t(track)].last, parts_[size_t(track)].last = midi;
+#if defined(RV_DEV)
+    if (g_stems.t) std::fprintf(g_stems.t, "N %lld %.4f %s %.2f %.3f %.3f\n", (long long)(time_ * double(kSr) + 0.5), beat_, track >= 0 ? parts_[size_t(track)].p->name : "~", double(midi), double(vel), double(seconds));
+#endif
     best->start(p, midi, vel, pan, seconds, from, str);
+    best->level = level;
     best->part = u8(track >= 0 ? track : 255);
 }
 
@@ -256,6 +250,9 @@ void Engine::hit(int track, int id, float vel, float pan, int delay, float semis
         if (w > far_) far_ = w, best = &h;
     }
     const float a = (clampv(pan, -1.0f, 1.0f) + 1) * 0.25f * kPi;
+#if defined(RV_DEV)
+    if (g_stems.t) std::fprintf(g_stems.t, "X %lld %s %d %.3f %.2f\n", (long long)(time_ * double(kSr) + 0.5) + delay, track >= 0 ? parts_[size_t(track)].p->name : "~", id, double(vel), double(semis));
+#endif
     *best = Hit{};
     best->s = &bank_[id];
     best->inc = std::exp2(semis / 12);
@@ -268,7 +265,7 @@ void Engine::playStep(int ti, const Step& s, double beat, bool four, float rest)
     Track& t = parts_[size_t(ti)];
     const Part& p = *t.p;
     const float spb = 60 / song_->bpm;
-    const float held = rest > 0 ? rest * spb : (s.len > 1 ? float(s.len) : p.gate * (p.role == Role::Gun ? 1 + 0.8f * float(gunLong_.load(std::memory_order_relaxed)) : 1.0f)) * spb * 0.25f;
+    const float held = rest > 0 ? rest * spb : (s.len > 1 ? float(s.len) : p.gate) * spb * 0.25f;
     const int off = int(maxv(beat - beat_, 0.0) / perBlock_ * kBlock);
     const float acc = s.vel;
     (void)four;
@@ -337,86 +334,32 @@ int Engine::under(int midi, double beat, int which) const {
     return midi - 12;
 }
 
-int Engine::line(int side, i64 sixteenth, double beat, int top) const {
-    int note = 1 + int(((sixteenth % 8) + 8) % 8) / 2;
-    if (arp_[side] >= 0) {
-        const Track& a = parts_[size_t(arp_[side])];
-        const i64 len = i64(a.at.size());
-        int k = int(((sixteenth % len) + len) % len);
-        while (k > 0 && a.at[size_t(k)] < 0) --k;
-        if (a.at[size_t(k)] >= 0) note = a.steps[size_t(a.at[size_t(k)])].note;
-    }
-    int n[8];
-    const int c = chordNotes(chordAt(beat), tuneLow_ - 5, 4, n);
-    int m = n[(note - 1) % c] + 12 * ((note - 1) / c);
-    while (m > top - 3) m -= 12;
-    return m;
+// A note of the tune, struck by the ship's instrument; and what the cuts add to it (`rich`: on the eighths only, a phone has other things to play).
+void Engine::tuneNote(int ti, int m, double when, float vel, float len, bool rich) {
+    const int more = gunVoices_.load(std::memory_order_relaxed), deep = gunDeep_.load(std::memory_order_relaxed), wide = wide_.load(std::memory_order_relaxed);
+    vel /= std::sqrt(1 + 0.16f * float(more) + (deep ? 0.12f + 0.06f * float(deep) : 0.0f) + 0.05f * float(wide));  // a wider sound, not a louder one
+    add({when, ti, 0, 0, vel, 0, len, u8(m), 0, 1});
+    if (!rich) return;
+    for (int h = 0; h < more; ++h) add({when, ti, 0, 0, 0.44f * vel, 0, len, u8(h == 2 ? m + 12 : under(m, when, h))});  // HARMONY: the chord's notes below it, then the octave
+    if (deep) add({when, ti, 0, 0, (0.32f + 0.10f * float(deep)) * vel, 0, len, u8(m - 12)});
+    for (int k = 0; wide && k < 2; ++k) add({when + 0.02 + 0.015 * k, ti, 0, 0, (0.24f + 0.08f * float(wide)) * vel, 0, len, u8(m), i8(k ? 9 : -9)});  // STEREO: once more on either side, a hair apart
 }
 
-// A note of the tune, on a shot: in the voice the song sings it with, struck by the shot's own pluck; and what the cuts add to it.
-void Engine::tuneNote(int gun, int lead, int step, double when, float vel) {
-    const Track& L = parts_[size_t(lead)];
-    const bool four = lv_ == 4;
-    const Step& s = (four ? L.steps4 : L.steps)[size_t(step)];
-    const int m = scaleNote(*song_, s.note, s.alter, s.oct + L.p->oct);
-    const float len = (s.len > 1 ? float(s.len) : L.p->gate) * 0.25f * (1 + 0.5f * float(gunLong_.load(std::memory_order_relaxed)));
-    const int more = gunVoices_.load(std::memory_order_relaxed), deep = gunDeep_.load(std::memory_order_relaxed);
-    vel /= std::sqrt(1 + 0.20f * float(more) + (deep ? 0.15f + 0.08f * float(deep) : 0.0f));  // a wider sound, not a louder one
-    add({when, lead, step, u8(four), vel, 0, len});
-    for (int k = 1; k < 3; ++k)  // what else sings it at the peak
-        if (const int j = leads_[four ? 2 : L.p->side == 1][k]; j >= 0 && lv_ >= parts_[size_t(j)].p->lo && lead == leads_[four ? 2 : L.p->side == 1][0]) add({when, j, step, u8(four), vel, 0, len});
-    if (gun >= 0) add({when, gun, 0, 0, 0.72f * s.vel * vel, 0, 0, u8(m)});
-    for (int h = 0; h < more; ++h) add({when, lead, 0, 0, 0.46f * s.vel * vel, 0, len, u8(h == 2 ? m + 12 : under(m, when, h))});  // HARMONY: the chord's notes below it, then the octave
-    if (deep) add({when, lead, 0, 0, (0.34f + 0.10f * float(deep)) * s.vel * vel, 0, len, u8(m - 12)});
-    if (const int wide = wide_.load(std::memory_order_relaxed))  // STEREO: the tune once more on either side, a hair apart
-        for (int k = 0; k < 2; ++k) add({when + 0.02 + 0.015 * k, lead, 0, 0, (0.26f + 0.08f * float(wide)) * s.vel * vel, 0, len, u8(m), i8(k ? 9 : -9)});
-}
-
-// A shot is a note. In play the song's tune is the ship's alone: the shot that comes with a note of it plays that note. The others carry it: on
-// the eighths the note that is still held once more, or the running line of the chord below it; between them one low note of the chord.
+// Every shot is the tune's next note (the first game's rule): the one that stands on its sixteenth, at full voice; two or three shots within one
+// sixteenth play it again in the next octave. In a drop side B's instrument has the same tune an octave below, and a wide one joins, both on the eighths.
 void Engine::shoot(int ti, double b, int shots, float swing) {
     const Part& p = *parts_[size_t(ti)].p;
-    const bool four = lv_ == 4;
-    const int sd = p.side, lead = byShots_.load(std::memory_order_relaxed) && lv_ > 0 && !(four && sd == 1) ? leads_[four ? 2 : sd][0] : -1;
+    const bool second = lv_ == 4 && p.side != 0;
     const int notes = shots > 8 ? shots / 2 : shots;  // (nobody hears more than eight a beat as notes, and they are dear)
     for (i64 k = i64(std::ceil(b * notes - 1e-6)); double(k) < (b + 0.25) * notes - 1e-6; ++k) {
-        const double at = double(k) / notes, x16 = at * 4;
-        const i64 x = i64(std::floor(x16 + 1e-6));
-        const bool grid = x16 - double(x) < 1e-3;
-        const double when = at + (grid && (x & 1) ? double(swing) : 0.0);
-        const float beat = k % notes == 0 ? 1.12f : 1.0f;
-        if (lead < 0) {  // beside a band that plays the tune itself: notes of the chord
-            const auto& st = parts_[size_t(ti)].steps;
-            if (!st.empty()) add({when, ti, gunStep_++ % int(st.size()), 0, (notes > 4 ? 0.55f : 0.75f) * beat, 0, notes > 4 ? 0.8f / float(notes) : 0.0f});
-            continue;
-        }
-        const Track& L = parts_[size_t(lead)];
-        const auto& la = four ? L.at4 : L.at;
-        const auto& ls = four ? L.steps4 : L.steps;
-        const int len = int(la.size()), begins = tuneStep(at, notes < 2 ? 0.25 : 1.0 / notes, len, [&](int i) { return la[size_t(i)] >= 0; });
-        if (begins >= 0) {
-            tuneNote(ti, lead, la[size_t(begins)], when, beat);
-        } else {
-            int back = 0;  // the note before: does it still sound?
-            while (back < 32 && la[size_t((((x - back) % len) + len) % len)] < 0) ++back;
-            const int i = la[size_t((((x - back) % len) + len) % len)];
-            const Step* s = i >= 0 ? &ls[size_t(i)] : nullptr;
-            const int top = s ? scaleNote(*song_, s->note, s->alter, s->oct + L.p->oct) : tuneLow_ + 7;
-            const bool held = s && back < s->len;
-            int m = 0;
-            float vel = 0;
-            if (grid && (x & 1) == 0) m = held ? top : line(sd, x, at, top), vel = held ? 0.60f : 0.66f;
-            else if (grid) {
-                const ChordDef& c = chordAt(at);
-                m = c.root;
-                while (m < tuneLow_ - 12) m += 12;
-                vel = 0.56f;
-            } else m = line(sd, x * 2 + 1, at, top), vel = 0.44f;
-            add({when, ti, 0, 0, vel * beat, 0, notes > 4 ? 0.8f / float(notes) : 0.0f, u8(m)});
-        }
-        // The brush by itself comes once a beat: what the tune has until the next stroke it draws along.
-        for (int j = 1; notes < 2 && j < 4; ++j)
-            if (const int i = la[size_t((((x + j) % len) + len) % len)]; i >= 0) tuneNote(-1, lead, i, at + 0.25 * j + ((x + j) & 1 ? double(song_->swing) * 0.25 : 0.0), 0.88f);
+        const TuneAt t = tuneAt(k, notes);
+        const bool eighth = (t.step & 1) == 0 && !t.again, strong = song_->strong[t.step] && !t.again;
+        if (second && !eighth) continue;
+        const double at = double(k) / notes;
+        const bool grid = at * 4 - std::floor(at * 4 + 1e-6) < 1e-3;
+        const float vel = strong ? 1.0f : (t.again ? 0.50f : (eighth ? 0.80f : 0.68f));
+        const float len = clampv(2.6f / float(notes), 0.45f, 1.1f) * (1 + 0.5f * float(gunLong_.load(std::memory_order_relaxed)));  // two or three sound into each other
+        tuneNote(ti, (t.again ? tuneAgain(song_->line[t.step]) : int(song_->line[t.step])) - (second && p.side == 1 ? 12 : 0), at + (grid && (t.step & 1) ? double(swing) : 0.0), second ? 0.7f * vel : vel, len, eighth && !second);
     }
 }
 
@@ -461,7 +404,7 @@ void Engine::sixteenth(i64 n) {
     const bool fill = !building && lvNext_ > lv_ && lvNext_ > 1 && lvAt_ - b <= 1.01 && lvAt_ - b > 0.01;
     if (fill) hit(-1, (n & 1) ? SnareTight : TomM, 0.20f + 0.10f * float(4 - (lvAt_ - b) * 4), (n & 1) ? 0.3f : -0.3f, 0, float(n & 3) * 1.5f);
 
-    const float sw = (n & 1) ? song_->swing * 0.25f : 0;
+    const float sw = song_->swing * 0.25f * float(n & 1), swing = song_->swing * 0.25f;
     const bool gunOn = gun_.load(std::memory_order_relaxed), own = byShots_.load(std::memory_order_relaxed);
     const int shots = clampv(gunSteps_.load(std::memory_order_relaxed), 1, 16);
     for (int i = 0; i < int(parts_.size()); ++i) {
@@ -472,11 +415,14 @@ void Engine::sixteenth(i64 n) {
         const auto& at = four ? t.at4 : t.at;
         const auto& st = four ? t.steps4 : t.steps;
         const int k = int(((n % i64(at.size())) + i64(at.size())) % i64(at.size()));
-        if (p.role == Role::Gun) {  // the ship's own instrument: it sounds while the trigger is held
-            if (gunOn && (lv_ == 4 ? p.drop : p.side == side_)) shoot(i, b, shots, sw);
+        if (p.role == Role::Gun) {  // the ship's own instrument: it plays while the ship fires
+            if (lv_ == 4 ? !p.drop : p.side != side_) continue;
+            const int step = int(((n % kTune) + kTune) % kTune);
+            if (gunOn) shoot(i, b, shots, swing);
+            else if (lv_ == 0 && n % 16 % 6 == 0 && n % 16 < 13) tuneNote(i, song_->line[step], b, 0.5f, 1.6f, false);  // a calm remembers it: three notes a bar
+            else if (!own && lv_ > 0 && !(building && dropAt_ - b <= 1.01)) shoot(i, b, shots, swing);  // nobody there to play it: the menus (at the pace of the ship behind them), LISTEN
             continue;
         }
-        if (own && lv_ > 0 && p.riff < 0 && (p.role == Role::Lead || p.role == Role::Arp)) continue;  // the shots play these (the calm hums by itself)
         if (p.riff >= 0) {  // the player's band: as long as the ship carries the cut
             const int l = riff_[p.riff].load(std::memory_order_relaxed), had = riffHad_[p.riff];
             if (l != had) riffFrom_[p.riff] = had >= 0 && l > had ? b : -99, riffHad_[p.riff] = l;
@@ -513,7 +459,6 @@ void Engine::run(const Cmd& c) {
             lvNext_ = -1, dropAt_ = buildFrom_ = dropEnd_ = -1;
             rolling_ = true;
             fade_ = 1, fadeStep_ = 0;
-            gunStep_ = 0;
             for (int& had : riffHad_) had = -1;
             for (int s = 0; s < 2; ++s) {
                 const float g = s == side_ || lv_ == 4 ? 1.0f : 0.0f, all[3] = {g, g, g};
@@ -525,7 +470,6 @@ void Engine::run(const Cmd& c) {
         case OpSide: {
             if (side_ == c.i) break;
             side_ = c.i;
-            gunStep_ = 0;
             if (!song_ || lv_ == 4) break;
             for (int i = 0; i < int(parts_.size()); ++i) {  // long notes already begun on that side come in with it
                 Track& t = parts_[size_t(i)];
@@ -537,30 +481,6 @@ void Engine::run(const Cmd& c) {
         }
         case OpBuild: buildFrom_ = c.t, dropAt_ = c.t + double(c.a); break;
         case OpDropEnd: dropEnd_ = c.t, lvAfter_ = c.i; break;
-        case OpNeedle:
-        case OpTone: {
-            if (!song_) break;
-            // The height picks a step of the song's five-note scale, nudged onto the bar's chord.
-            static const int kMin[5] = {0, 3, 5, 7, 10}, kMaj[5] = {0, 2, 4, 7, 9};
-            const int* pent = song_->scale[2] == 3 ? kMin : kMaj;
-            const int i = clampv(int(c.a * 11 + 0.5f), 0, 11);
-            int m = song_->key + pent[i % 5] + 12 * (i / 5);
-            const ChordDef& ch = chordAt(c.op == OpNeedle ? c.t : beat_);
-            for (int d = 0; d < 3; ++d) {
-                bool in = false;
-                for (int k = 0; k < ch.n; ++k) in = in || (m - ch.root - ch.iv[k] - 120 * 0) % 12 == 0 || ((m - ch.root - ch.iv[k]) % 12 + 12) % 12 == 0;
-                if (in || d == 2) break;
-                if (d == 0) ++m;
-                else m -= 2;
-            }
-            if (c.op == OpNeedle) {
-                if (dues_ < 256 && c.t > beat_ + perBlock_) due_[dues_++] = {c.t, -2 - m, int(c.c * 100) * 256 + int((c.b * 0.5f + 0.5f) * 255), 0};
-                else swarm(float(m), c.c, c.b);
-            } else {
-                swarm(float(m + 12), c.b, c.c);
-            }
-            break;
-        }
         case OpShot: {
             // What has a note of its own is moved to the song's key, the short way round.
             float key = 0;
@@ -588,24 +508,13 @@ void Engine::run(const Cmd& c) {
     }
 }
 
-// What the needle plays, what falls: one of each pitch at a time, and the more of them the softer each. (In a drop's crowd forty
-// notes at once stood 8 dB over the song.)
 void Engine::census(char* out, size_t n) const {
     size_t at = size_t(std::snprintf(out, n, "%d voices (room for %d at the least), %.0f%% of them too faint to hear:", most_, lowest_, double(faint_) * 100));
     for (int i = 0; i < 48; ++i)
-        if (mostBy_[i] > 1 && at + 40 < n) at += size_t(std::snprintf(out + at, n - at, " %s %d,", i == 47 ? "needle" : (i < int(parts_.size()) ? parts_[size_t(i)].p->name : "?"), int(mostBy_[i])));
-}
-
-void Engine::swarm(float midi, float vel, float pan) {
-    const int k = clampv(int(midi), 0, 127);
-    if (time_ - swarmAt_[k] < 0.11 || swarmLoad_ > 7) return;  // (more than that at once is no music, and a phone has other things to play)
-    swarmAt_[k] = time_;
-    swarmLoad_ += 1;
-    voice(-1, g_pluck[side_], midi, vel * 1.15f / std::sqrt(1 + 0.4f * swarmLoad_), pan, 0.3f);
+        if (mostBy_[i] > 1 && at + 40 < n) at += size_t(std::snprintf(out + at, n - at, " %s %d,", i < int(parts_.size()) ? parts_[size_t(i)].p->name : "?", int(mostBy_[i])));
 }
 
 void Engine::block(St& out) {
-    swarmLoad_ *= 0.9973f;  // a quarter of a second
     out.clear();
     St side[2], shared, fx, sHall, sRoom, sEcho;
     side[0].clear(), side[1].clear(), shared.clear(), fx.clear(), sHall.clear(), sRoom.clear(), sEcho.clear();
@@ -618,17 +527,16 @@ void Engine::block(St& out) {
             if (due_[i].beat < end) {
                 const Due d = due_[i];
                 due_[i] = due_[--dues_];
-                if (d.track <= -2) swarm(float(-2 - d.track), float(d.step / 256) * 0.01f, float(d.step % 256) / 127.5f - 1), tell(Role::Needle, side_, -2 - d.track, 1, 0.2f, d.beat);
-                else {
-                    Track& t = parts_[size_t(d.track)];
-                    if (d.midi) {
-                        t.used = true;
-                        voice(d.track, t.p->patch, float(d.midi), d.vel, clampv(t.p->pan + 0.1f * float(d.pan), -1.0f, 1.0f), (d.len > 0 ? d.len : t.p->gate * 0.25f) * 60 / song_->bpm);
-                    } else {
-                        Step st = (d.from >= 2 ? t.up[d.from - 2] : (d.from ? t.steps4 : t.steps))[size_t(d.step)];
-                        st.vel *= d.vel, st.oct = i8(st.oct + d.oct);
-                        playStep(d.track, st, d.beat, d.from == 1, d.len);
-                    }
+                Track& t = parts_[size_t(d.track)];
+                if (d.midi) {
+                    t.used = true;
+                    const float sec = (d.len > 0 ? d.len : t.p->gate * 0.25f) * 60 / song_->bpm;
+                    voice(d.track, t.p->patch, float(d.midi), d.vel, clampv(t.p->pan + 0.1f * float(d.pan), -1.0f, 1.0f), sec, dbGain(evenDb(songAt_, t.p->side, d.midi)));
+                    if (d.sung && (lv_ != 4 || t.p->side == 0)) tell(Role::Lead, lv_ == 4 ? side_ : t.p->side, d.midi, d.vel, sec, d.beat);
+                } else {
+                    Step st = (d.from >= 2 ? t.up[d.from - 2] : (d.from ? t.steps4 : t.steps))[size_t(d.step)];
+                    st.vel *= d.vel, st.oct = i8(st.oct + d.oct);
+                    playStep(d.track, st, d.beat, d.from == 1, d.len);
                 }
             } else {
                 ++i;
@@ -636,8 +544,6 @@ void Engine::block(St& out) {
         }
     }
     for (Track& t : parts_) t.buf.clear();
-    St loose;
-    loose.clear();
     if (int used = 0; live_.load(std::memory_order_relaxed) && seats() < kSeats)  // the room has shrunk: the least of them go
         for (int k = 0; k < 3; ++k)
             if (Voice* v = least(used); v && used > seats()) v->hush();
@@ -645,9 +551,12 @@ void Engine::block(St& out) {
     const float gunCut = gunCut_;
     for (Voice& v : v_) {
         if (!v.on) continue;
-        const bool own = v.part < parts_.size();
-        St& b = own ? parts_[v.part].buf : loose;
-        v.run(b.l, b.r, beat_, own && parts_[v.part].p->role == Role::Gun ? gunCut : 1.0f, 0);
+        if (v.part >= parts_.size()) {
+            v.on = false;
+            continue;
+        }
+        St& b = parts_[v.part].buf;
+        v.run(b.l, b.r, beat_, parts_[v.part].p->role == Role::Gun ? gunCut : 1.0f, 0);
     }
 #if defined(RV_DEV)
     int sounding = 0, faint = 0;
@@ -691,42 +600,35 @@ void Engine::block(St& out) {
     const bool own = byShots_.load(std::memory_order_relaxed);
     const int eaten = eaten_.load(std::memory_order_relaxed);
     for (int k = 0; k < 4; ++k) left_[k] += (((eaten >> k) & 1 ? 0.03f : 1.0f) - left_[k]) * 0.004f;
+    const bool sings = !own || gun_.load(std::memory_order_relaxed);
+    sing_ += ((sings ? 1.0f : 0.0f) - sing_) * (sings ? 0.010f : 0.0008f);  // while the ship plays the chords step back behind its tune (a second after it stops they are there again)
     kickNow_ += ((own ? (lv_ == 4 ? 0.50f : 0.25f) : 1.0f) - kickNow_) * 0.006f;
     for (Track& t : parts_) {
         const Part& p = *t.p;
         if (!t.used) continue;
         if (p.chorus > 0) t.cho.run(t.buf, p.chorus);
         float g = t.gain * (1 - p.duck * dip) * volMu_ * fade_;
-        if (p.riff < 0) g *= p.role == Role::Bass ? left_[1] : (p.role == Role::Chord ? left_[2] : (p.role == Role::Pad || p.role == Role::Arp ? left_[3] : (p.read == Read::Drum ? left_[0] : 1.0f)));
-        if (own && p.riff < 0 && (p.role == Role::Gun || p.role == Role::Lead) && lv_ > 0) g *= dbGain(kTuneDb[songAt_][lv_ == 4 ? 2 : p.side & 1]);
+        if (p.riff < 0) g *= p.role == Role::Bass ? left_[1] : (p.role == Role::Chord ? left_[2] : (p.role == Role::Pad ? left_[3] : (p.read == Read::Drum ? left_[0] : 1.0f)));
+        if (p.role == Role::Chord || p.role == Role::Pad || p.role == Role::Arp) g *= 1 - (raw ? 0.0f : 0.29f) * sing_;
+        if (p.role == Role::Gun && !raw) g *= dbGain(kTuneDb[songAt_][lv_ == 4 ? 2 : p.side & 1]);
         if (p.riff < 0 && p.role == Role::Bass) g *= 1 + 0.60f * (1 - kickNow_);  // where the drum stands back the bass line carries the bottom
         if (p.riff < 0 && p.role == Role::Kick) g *= kickNow_;
         else if (p.riff < 0 && p.role == Role::Perc && p.shot >= TomL && p.shot <= TomH) g *= 0.35f + 0.65f * kickNow_;
         if (lv_ == 4 && (p.role == Role::Kick || p.role == Role::Bass)) g *= 1.22f;  // two bands at once stand on a wider floor
         St& bus = p.side == 2 || p.role == Role::Gun ? shared : side[p.side];
-        const float echo = 1 + (p.role == Role::Gun ? 0.9f : (own && p.riff < 0 && p.role == Role::Lead ? 0.5f : 0.0f)) * float(gunEcho_.load(std::memory_order_relaxed));
+        const float echo = 1 + (p.role == Role::Gun ? 0.5f : 0.0f) * float(gunEcho_.load(std::memory_order_relaxed));
+#if defined(RV_DEV)
+        if (g_stems.f) {
+            const int k = p.role == Role::Gun ? StemTune : (p.role == Role::Bass ? StemBass : (p.read == Read::Drum ? StemDrums : StemBand));
+            for (int i = 0; i < kBlock; ++i) g_stems.x[i][k] += (t.buf.l[i] + t.buf.r[i]) * 0.5f * g * lift_;
+        }
+#endif
         for (int i = 0; i < kBlock; ++i) {
             const float l = t.buf.l[i] * g, r = t.buf.r[i] * g;
             bus.l[i] += l, bus.r[i] += r;
             sHall.l[i] += l * p.hall, sHall.r[i] += r * p.hall;
             sRoom.l[i] += l * p.room, sRoom.r[i] += r * p.room;
             sEcho.l[i] += l * p.echo * echo, sEcho.r[i] += r * p.echo * echo;
-        }
-    }
-    {
-        const float g0 = dbGain(kRoleDb[int(Role::Needle)]) * volFx_, cap = 0.145f * volFx_;
-        float e = 0;
-        for (int i = 0; i < kBlock; ++i) e += sq(loose.l[i]) + sq(loose.r[i]);
-        e = std::sqrt(e / (2 * kBlock)) * g0;
-        swarmEnv_ += (e - swarmEnv_) * (e > swarmEnv_ ? 0.30f : 0.004f);
-        const float was = swarmG_;
-        swarmG_ = swarmEnv_ > cap ? cap / swarmEnv_ : 1.0f;
-        for (int i = 0; i < kBlock; ++i) {
-            const float g = g0 * lerp(was, swarmG_, float(i + 1) / kBlock);
-            const float l = loose.l[i] * g, r = loose.r[i] * g;
-            shared.l[i] += l, shared.r[i] += r;
-            sHall.l[i] += l * 0.30f, sHall.r[i] += r * 0.30f;
-            sEcho.l[i] += l * 0.35f, sEcho.r[i] += r * 0.35f;
         }
     }
     // Each side as clear as the other, and a little clearer while few play.
@@ -775,6 +677,9 @@ void Engine::block(St& out) {
         if (lifted) x = hp_[1].high(hp_[0].high(x));
         if (dull) x = master_[1].low(master_[0].low(x));
         x += fxTop_.highs(f4{fx.l[i], fx.r[i], 0, 0}) * 0.62f;
+#if defined(RV_DEV)
+        g_stems.x[i][StemFx] += (fx.l[i] + fx.r[i]) * 0.31f;
+#endif
         if (ckOn) {
             const int n = int(ck.l.size()), k = int(crackPos_);
             x += f4{ck.l[size_t(k)], ck.r[size_t(k)], 0, 0} * crackle_;
@@ -791,6 +696,9 @@ void Engine::block(St& out) {
         }
         out.l[i] = x[0], out.r[i] = x[1];
     }
+#if defined(RV_DEV)
+    g_stems.end();
+#endif
     fade_ = clampv(fade_ + fadeStep_, 0.0f, 1.0f);
     if (fade_ <= 0 && fadeStep_ < 0) rolling_ = false, fadeStep_ = 0;
     if (rolling_) beat_ += perBlock_;

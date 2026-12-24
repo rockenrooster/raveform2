@@ -168,6 +168,23 @@ inline Patch singArp(float cut = 640, float env = 2.5f, float dec = 0.16f) {  //
     p.sub = 0.18f, p.spread = 0.5f, p.a = 0.002f, p.d = dec * 2.1f, p.s = 0, p.r = 0.18f, p.fd = dec * 0.75f, p.fs = 0, p.track = 0.5f;
     return p;
 }
+// The ship's own, for side A: struck, bright for a moment, then singing. Every shot is one note of these.
+inline Patch strike(float cut = 580, float env = 2.5f, float ring = 0.57f, int uni = 3, float det = 0.14f) {
+    Patch p = analog(Wave::Saw, uni, det, cut, env, 0.60f);
+    p.filt = Filt::Low12, p.mix2 = 0.17f, p.wave2 = Wave::Square, p.semi2 = -12, p.spread = uni > 4 ? 0.8f : 0.35f, p.track = 0.5f;
+    p.a = 0.002f, p.d = ring, p.s = 0, p.r = 0.20f, p.fd = 0.38f, p.fs = 0, p.fr = 0.2f;
+    return p;
+}
+inline Patch hollow(float cut = 600, float env = 2.4f, float ring = 0.52f) {  // a clarinet's shape, plucked
+    Patch p = strike(cut, env, ring, 2, 0.06f);
+    p.wave = Wave::Square, p.mix2 = 0.25f, p.wave2 = Wave::Tri, p.semi2 = 0;
+    return p;
+}
+inline Patch mellow(float cut = 640, float env = 2.0f, float ring = 0.75f) {  // round and warm, with a longer tail
+    Patch p = strike(cut, env, ring, 3, 0.12f);
+    p.mix2 = 0.55f, p.wave2 = Wave::Tri, p.semi2 = 0, p.res = 0.35f, p.r = 0.28f;
+    return p;
+}
 inline Patch warmLead(float cut = 1250) {  // it sings: slow to speak, slow to leave
     Patch p = analog(Wave::Saw, 3, 0.09f, cut * 1.70f, 1.5f, 0.08f);
     p.mix2 = 0.30f, p.wave2 = Wave::Tri, p.semi2 = 0;
@@ -233,6 +250,15 @@ inline Patch fmPluck(float mod = 0.45f, float dec = 0.12f, float ratio = 2) {
     p.level[1] = mod, p.level[2] = 0.18f, p.level[3] = 0.06f;
     p.dec[1] = dec, p.dec[2] = 0.3f, p.dec[3] = 0.03f;
     p.a = 0.001f, p.d = 0.32f, p.s = 0, p.r = 0.16f;
+    return p;
+}
+inline Patch musicBox() {  // small steel teeth over a warm tone
+    Patch p;
+    p.kind = Kind::Fm;
+    p.ratio[1] = 4, p.ratio[2] = 1, p.ratio[3] = 9;
+    p.level[1] = 0.34f, p.level[2] = 0.10f, p.level[3] = 0.07f;
+    p.dec[1] = 0.16f, p.dec[2] = 0.5f, p.dec[3] = 0.04f;
+    p.a = 0.001f, p.d = 0.70f, p.s = 0, p.r = 0.30f;
     return p;
 }
 inline Patch flute() {

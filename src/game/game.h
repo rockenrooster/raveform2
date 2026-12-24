@@ -219,6 +219,7 @@ private:
     float songAgain_ = 0;             // after a jump in time: seconds until the band is told again where it is
     int partLv_ = 0;                  // how much of the band this part has now
     double thump_[4] = {-99, -99, -99, -99};  // the last low thump: their blast, ours, an enemy that lands, a headliner's step
+    double tickBeat_ = -99;           // the last tick of the needle
     bool deep_ = false;               // SLOW JAM: the song is muffled
     float slowFor_ = 0;               // seconds of slow motion left
     double lootBeat_ = -99;           // notes gathered in a row climb the scale

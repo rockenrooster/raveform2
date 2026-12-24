@@ -31,9 +31,9 @@ It is the sequel to [RAVEFORM](https://github.com/rockenrooster/raveform).
 
 ## How to play
 
-- **Left thumb flies.** The ship fires by itself, on the beat. **Your shots are the tune**: the band leaves it to you. Aim with the right thumb
-  and you fire twice as fast.
-- **The Needle** sweeps round the record and plays it. What it touches sounds, and fires. Each side has its own Needle.
+- **Left thumb flies.** The ship fires by itself, on the beat. **Your shots are the tune**: every one is its next note, and nobody else plays
+  it. Aim with the right thumb and you fire twice as fast.
+- **The Needle** sweeps round the record. What it touches answers on the beat, and fires. Each side has its own Needle.
 - **FLIP**: the crowd near you is thrown in the air, the bullets round you are gone. On the beat it is **in the mix**: wider, harder, and
   ready again at once.
 - **The swarm** dances over the record in hundreds of lights. Mow it down.

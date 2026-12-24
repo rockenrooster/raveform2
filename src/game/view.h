@@ -15,6 +15,13 @@ struct Fx {                    // something that happened and is still fading
     float t = 0, dur = 0.4f, size = 1, k = 0;
 };
 
+struct Pluck {                 // the string of light a shot plucks: from the ship to its bolt, and it rings on a little when that has hit
+    V2 from, dir;
+    float t = 9, gone = 9, len = 0, waves = 2, swing = 0;
+    V3 col;
+    u8 owner = 0, side = 0;
+};
+
 class Eye {                    // everything that must be remembered between frames to draw well
 public:
     void reset();
@@ -45,7 +52,11 @@ private:
     void thump(DrawList& d, V2 at, float r, float speed);
     void cannons(DrawList& d, const SidePal* pal, int each);  // confetti from all round the rim
     void firework(DrawList& d, const SidePal* pal);
+    V3 toneColour(const sim::World& w, const SidePal& P, int tone, int side) const;  // a note's: by its height in the tune
     Fx fx_[160];
+    Pluck pluck_[16];
+    int pluckAt_ = 0;
+    float strike_[sim::kPlayers] = {};  // a ship swells with every note it plays
     float inked_ = 0;                // how much of their colour the fallen of the swarm have poured out just now
     int fxAt_ = 0, partyBeat_ = -1, popped_ = 0;  // popped_: how many of the swarm burst in this frame
     bool finale_ = false;

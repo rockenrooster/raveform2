@@ -60,6 +60,15 @@ void Eye::reset() {
     shake = punch = split = flash = hurt = splitIn = splitOut = cheer = 0;
     finale_ = false;
     for (V4& s : shock) s = V4{};
+    for (Pluck& p : pluck_) p = Pluck{};
+}
+
+// Low to high: through the side's three accents, a little brighter at the top.
+static V3 toned_(const SidePal& P, float u, int sd) {
+    return u < 0.5f ? lerp(rgb(P.acc[0]), rgb(P.acc[1]), u * 2) : lerp(rgb(P.acc[1]), sd ? rgb(P.acc[2]) : lerp(rgb(P.acc[2]), V3{1, 1, 1}, 0.25f), u * 2 - 1);
+}
+V3 Eye::toneColour(const sim::World& w, const SidePal& P, int tone, int sd) const {
+    return toned_(P, w.pitch(u8(tone)), sd);
 }
 
 // ---- Little helpers --------------------------------------------------------------------------------------------------------------
@@ -144,13 +153,25 @@ void Eye::event(const sim::Event& e, const sim::World& w, DrawList& d, const Sid
     const V3 own = rgb(P.acc[3]), danger = rgb(P.danger), white{1, 1, 1};
     const bool mine = e.side >= 2 || e.side == side.side || side.split;
     switch (e.type) {
-        case Ev::Shoot:
-            glow(ground(e.pos, 0.6f), e.w > 0.5f ? 1.25f : 0.7f, 0.07f, own * (e.w > 0.5f ? 2.2f : 1.1f), 0);
+        case Ev::Shoot: {  // a note: the nose flashes in its colour, a ring leaves the ship, a string is plucked
+            const V3 c = toneColour(w, pal[0], e.b, 0);
+            const bool strong = e.w > 0.5f, fast = w.p[e.a & 1].steps > 4;  // (in the fast gears only the strong ones ring: too many would drown the ship in light)
             d.push.add({{e.pos.x, e.pos.y, 1.5f, 0.8f}, {e.dir.x, e.dir.y, kBlob, 0}, {e.dir.x * 1.6f, e.dir.y * 1.6f, 0, 0}});
+            glow(ground(e.pos, 0.6f), strong ? 1.35f : (fast ? 0.6f : 0.95f), 0.09f, lerp(c, white, 0.3f) * (strong ? (fast ? 1.6f : 2.6f) : (fast ? 0.7f : 1.7f)), 0);
+            if (fast && !strong) break;
+            ring(w.p[e.a & 1].pos, strong ? 2.6f : 1.9f, 0.24f, c * (strong ? 1.8f : 1.1f), 0, 0.10f);
+            strike_[e.a & 1] = strong ? 1.0f : 0.7f;
+            Pluck& k = pluck_[pluckAt_ = (pluckAt_ + 1) % countOf(pluck_)];
+            k = Pluck{};
+            k.from = e.pos, k.dir = e.dir, k.t = k.gone = 0, k.col = c;
+            k.waves = 1 + std::floor(4.5f * w.pitch(u8(e.b)) + 0.5f), k.swing = strong ? 0.85f : 0.60f;
+            k.owner = e.a & 1, k.side = side.split ? 2 : 0;
             break;
+        }
         case Ev::Brush:
-            d.push.add({{e.pos.x, e.pos.y, 2.2f, 1.5f}, {e.dir.x, e.dir.y, kBlob, 0}, {e.dir.x * 4.5f, e.dir.y * 4.5f, 0, 0}});
-            sparks(d, ground(e.pos, 0.6f), 10, 7, rgb(pal[1].acc[0]), rgb(pal[1].acc[1]), 1, kDrop, 0.07f, 0.8f, 0.5f, {e.dir.x, 0.35f, e.dir.y});
+            d.push.add({{e.pos.x, e.pos.y, 2.2f, 1.5f}, {e.dir.x, e.dir.y, kBlob, 0}, {e.dir.x * 3.2f, e.dir.y * 3.2f, 0, 0}});
+            if (e.w > 0.5f || w.p[e.a & 1].steps <= 4) ring(w.p[e.a & 1].pos, e.w > 0.5f ? 2.5f : 1.9f, 0.24f, toneColour(w, pal[1], e.b, 1), 1, 0.13f), strike_[e.a & 1] = e.w > 0.5f ? 1.0f : 0.7f;
+            sparks(d, ground(e.pos, 0.6f), 6, 7, rgb(pal[1].acc[0]), rgb(pal[1].acc[1]), 1, kDrop, 0.07f, 0.8f, 0.5f, {e.dir.x, 0.35f, e.dir.y});
             break;
         case Ev::Hit:
             if (mine && Foe(e.a) != Foe::Crackle) sparks(d, ground(e.pos, 0.6f + e.w), e.v > 2 ? 9 : 4, 8, heartOf(P, kLook[e.a].heart), white, e.side, sd ? kDrop : kSpark, 0.035f, 0.35f, 0.7f, ground(norm(e.dir), 0.6f));
@@ -429,6 +450,8 @@ void Eye::update(float dt) {
     popped_ = 0, inked_ = maxv(0.0f, inked_ - 9 * dt);
     for (Fx& f : fx_)
         if (f.t < f.dur) f.t += dt;
+    for (Pluck& k : pluck_) k.t += dt, k.gone += dt;
+    for (float& v : strike_) v = damp(v, 0, 9, dt);
     shake = damp(shake, 0, 5.5f, dt), punch = damp(punch, 0, 6.5f, dt), split = damp(split, 0, 5.0f, dt), flash = damp(flash, 0, 4.2f, dt), hurt = damp(hurt, 0, 2.2f, dt), cheer = damp(cheer, 0, 3.0f, dt);
     if (side.wave) {  // the flip rolls out faster and faster, over the edge and up the sky
         side.radius += (16 + side.radius * 3.4f) * dt;
@@ -843,24 +866,43 @@ void Eye::draw(const sim::World& w, DrawList& d, FrameU& f, const SideState& s, 
         d.pourRipple({{b.pos.x, b.pos.y, b.rad * 1.1f, b.rad * 1.1f}, {1, 0, kRingS, 0.9f}, {0, 0.8f, 0, 0}});
     }
 
-    // ---- Our shots: a note of the tune in the colour of its height, low to high; those between them small and pale ----
+    // ---- The strings they pluck: between the ship and the bolt, as many waves as the note is high ----
+    for (Pluck& k : pluck_) {
+        if (k.gone > 0.22f) continue;
+        bool flies = false;
+        for (int i = 0; i < w.shots && k.gone < 0.05f; ++i) {
+            const sim::Shot& q = w.s[i];
+            if (!q.on || q.kind != 0 || q.owner != k.owner || dot(q.vel, k.dir) < 35.8f) continue;
+            const V2 o = q.pos - q.vel * (0.66f - q.life);
+            if (len2(o - k.from) < 0.4f) flies = true, k.len = maxv(k.len, dot(q.pos - k.from, k.dir));
+        }
+        if (flies) k.gone = 0;
+        const V2 a = w.p[k.owner].pos + w.p[k.owner].vel * lead, b = k.from + k.dir * k.len;
+        const float left = 1 - k.gone / 0.22f;
+        if (k.len > 1 && (k.side == 2 || s.side == 0 || cutAll))
+            d.beams.add({v4(ground(a, 0.5f), 0.09f), v4(ground(b, 0.5f), 0.13f), v4(k.col * (3.0f * left), left), {kString, float(k.side), k.waves, k.swing * std::exp(-2.2f * k.t) * std::cos(k.t * 60)}});
+    }
+
+    // ---- Our shots: every one a note of the tune, in the colour of its height, low to high; the strong ones are bigger ----
     float toneAt[128];
     for (float& t : toneAt) t = -1;
     auto toned = [&](u8 tone, int sd) {
         float& u = toneAt[tone & 127];
         if (u < 0) u = w.pitch(tone);
-        const SidePal& P = pal[sd];
-        return u < 0.5f ? lerp(rgb(P.acc[0]), rgb(P.acc[1]), u * 2) : lerp(rgb(P.acc[1]), sd ? rgb(P.acc[2]) : lerp(rgb(P.acc[3]), V3{1, 1, 1}, 0.55f), u * 2 - 1);
+        return toned_(pal[sd], u, sd);
     };
+    int flying = 0;
+    for (int i = 0; i < w.shots; ++i) flying += w.s[i].on && (w.s[i].kind == 0 || w.s[i].kind == 4);
+    const float each = 1 / (1 + 0.05f * float(maxv(flying - 8, 0)));  // the more of them, the less light each
     for (int i = 0; i < w.shots; ++i) {
         const sim::Shot& q = w.s[i];
         if (!q.on) continue;
         const V2 at = q.pos + q.vel * lead, n = norm(q.vel);
         const bool boltish = q.kind == 0 || q.kind == 4;
         if (boltish) {
-            const V3 c = q.hue ? kWheel[q.hue % 7] * 3.0f : q.kind == 4 ? rgb(pal[0].acc[0]) * 1.4f : (q.tone ? toned(q.tone, 0) * 3.4f : rgb(pal[0].acc[3]) * 1.5f);
-            const float big = q.accent ? 1.9f : 0.80f;  // the melody's are the big ones
-            d.beams.add({v4(ground(at - n * (1.15f * (q.accent ? 1.5f : 0.85f) * (1 + 0.30f * float(w.p[q.owner].lv(sim::Cut::Sustain)))), 0.55f), 0.13f * big), v4(ground(at + n * 0.25f, 0.55f), 0.13f * big), v4(q.accent ? lerp(c, V3{3.2f, 3.2f, 3.2f}, 0.22f) : c, 1), {kBolt, q.side == 2 ? 2.0f : 0.0f, 0, 0}});
+            const V3 c = (q.hue ? kWheel[q.hue % 7] * 3.0f : q.kind == 4 ? rgb(pal[0].acc[0]) * 1.4f : (q.tone ? toned(q.tone, 0) * (q.accent ? 3.4f : 2.7f) : rgb(pal[0].acc[3]) * 1.5f)) * (0.25f + 0.75f * each);
+            const float big = q.accent ? 1.9f : 1.25f;
+            d.beams.add({v4(ground(at - n * (1.15f * (q.accent ? 1.5f : 1.1f) * (1 + 0.30f * float(w.p[q.owner].lv(sim::Cut::Sustain)))), 0.55f), 0.13f * big), v4(ground(at + n * 0.25f, 0.55f), 0.13f * big), v4(q.accent ? lerp(c, V3{3.2f, 3.2f, 3.2f} * each, 0.15f) : c, 1), {kBolt, q.side == 2 ? 2.0f : 0.0f, 0, 0}});
             if ((i & 1) == 0) light(at, 1.7f, rgb(pal[0].acc[3]) * 0.5f, 0);
             if ((i + int(time * 60)) % 3 == 0) ink(d, at, 0.55f, rgb(pal[0].acc[3]), 0.05f * d.rate);
         } else if (q.kind == 1) {  // a stroke of the brush, drying behind itself
@@ -1027,8 +1069,8 @@ void Eye::draw(const sim::World& w, DrawList& d, FrameU& f, const SideState& s, 
         const V4 rot = quatMul(quatYaw(q.ang), quatMul(quatAxis({1, 0, 0}, bank), quatAxis({0, 0, 1}, -0.012f * speed * dot(ddir(q.ang), norm(q.vel)))));
         const bool blink = q.safe > 0 && !w.dropping && !w.building && w.phase != sim::Phase::RunOut && q.safe > 0.12f && q.hits > 0 && q.fresh <= 0 && std::sin(time * 32) > 0.2f;  // (in a ring it is safe without blinking)
         const V3 shell = on ? V3{0.035f, 0.05f, 0.14f} : V3{0.80f, 0.84f, 0.95f}, heart = own * (on ? 1.0f : 1.1f);
-        const float giant = q.on(sim::Single::Giant) ? sat(minv(sim::kSingle[int(sim::Single::Giant)].beats - q.single[int(sim::Single::Giant)], q.single[int(sim::Single::Giant)]) * 1.5f) : 0.0f, big = 1 + 1.5f * giant * (1 + 0.06f * pulse);
-        const float glow = 0.60f + 0.40f * m.kick + (q.charge > 0 || q.on(sim::Single::DoubleTime) ? 0.9f : 0.0f) + 0.8f * giant, white = w.building ? 0.25f + 0.25f * std::sin(time * 40) : 0.0f;
+        const float giant = q.on(sim::Single::Giant) ? sat(minv(sim::kSingle[int(sim::Single::Giant)].beats - q.single[int(sim::Single::Giant)], q.single[int(sim::Single::Giant)]) * 1.5f) : 0.0f, big = 1 + 1.5f * giant * (1 + 0.06f * pulse) + 0.13f * strike_[i];
+        const float glow = 0.60f + 0.25f * m.kick + 0.55f * strike_[i] + (q.charge > 0 || q.on(sim::Single::DoubleTime) ? 0.9f : 0.0f) + 0.8f * giant, white = w.building ? 0.25f + 0.25f * std::sin(time * 40) : 0.0f;
         if (!blink) mesh(Mdl::Ship, ground(at, y * big + 0.10f), rot, 1.22f * big, sd, shell, heart, glow, white, 1, 1, 0.5f);
         // Its cells are the ring round it, open in front. It leans into the way it goes; on every beat light runs round it from the back.
         {

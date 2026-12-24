@@ -47,6 +47,7 @@ struct Voice {
     u8 part = 0;
     int age = 0;
     float note = 60, from = 60, vel = 1, len = 0;          // len: control blocks until note-off
+    float level = 1;                                       // louder or softer without another touch (vel changes the colour too)
     float panL = 0.7f, panR = 0.7f;
     Env amp, fil;
     float gNow = 0;

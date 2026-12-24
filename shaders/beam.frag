@@ -26,6 +26,9 @@ void main() {
     } else if (vMisc.x < 2.5) {  // it hurts: a white heart in the danger colour, dark-edged on side B
         core = smoothstep(0.42, 0.30, y);
         a = smoothstep(1.0, 0.72, y) + exp(-y * 3.0) * 0.2;
+    } else if (vMisc.x > 3.5) {  // a string, brightest where the bolt pulls it
+        core = exp(-y * y * 8.0);
+        a = core * mix(0.30, 1.0, u * u) * smoothstep(0.0, 0.08, u);
     } else {                     // a bolt: round-ended, hot
         vec2 q = vec2(max(abs(u - 0.5) * 2.0 - 0.72, 0.0) / 0.28, y);
         float d = length(q);

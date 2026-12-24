@@ -185,7 +185,7 @@ void Game::resize(const Env& e) {
 
 void Game::applyVolumes() {
     const float m = float(args_.music >= 0 ? args_.music : save_.music) / 100, x = float(args_.effects >= 0 ? args_.effects : save_.effects) / 100;
-    audio_.volumes(1, m * m, x * x * 1.05f);
+    audio_.volumes(1, m * m, x * x * 0.84f);
 }
 
 // Even a small picture comes late: a step lighter, and remembered. (On a fast panel sixty clean frames beat a poorer picture.)
@@ -255,7 +255,7 @@ sim::Setup Game::setupFor(int rec, sim::Mode mode) const {
     st.hooks = S::hookNotes(s, h, 80);
     for (int i = 0; i < st.hooks; ++i) st.hook[i] = {h[i].beat, h[i].midi, h[i].len};
     const S::Score sc = S::scoreOf(s);
-    std::memcpy(st.tune, sc.tune, sizeof st.tune), std::memcpy(st.kick, sc.kick, sizeof st.kick);
+    std::memcpy(st.tune, sc.tune, sizeof st.tune), std::memcpy(st.strong, sc.strong, sizeof st.strong), std::memcpy(st.kick, sc.kick, sizeof st.kick);
     return st;
 }
 
@@ -604,6 +604,17 @@ void Game::hint(int bit, const char* t, float hold, bool now) {
 }
 
 void Game::event(const sim::Event& e) {
+#if defined(RV_DEV)
+    if (e.type == Ev::Shoot || e.type == Ev::Brush) {  // scripts/who-sings.ps1: every shot that is seen, to be held against the notes that are heard
+        static std::FILE* f = [] {
+            char n[400];
+            const char* p = std::getenv("RV_STEMS");
+            std::snprintf(n, sizeof n, "%s.shots", p ? p : "");
+            return p && *p ? std::fopen(n, "w") : nullptr;
+        }();
+        if (f) std::fprintf(f, "%.4f %d %d\n", w_->beat, int(e.b), w_->p[e.a & 1].steps), std::fflush(f);
+    }
+#endif
     const bool behind = screen_ != Screen::Play && screen_ != Screen::Pause;  // the menus' demonstration stays quiet
     const float pan = clampv((e.pos.x - view_.at.x) / 24, -0.85f, 0.85f);
     const bool here = e.side >= 2 || e.side == mine().side || w_->dropping;
@@ -657,16 +668,10 @@ void Game::event(const sim::Event& e) {
             break;
         case Ev::Ahead:
             if (behind || !here || screen_ != Screen::Play) break;
-            {   // where it stands is where it is heard
-                const float p = clampv((e.pos.x - mine().pos.x) / 16, -0.95f, 0.95f);
-                float h = e.v;
-                if (e.b > 0) {  // the tune's own notes
-                    int lo = 127, hi = 0;
-                    for (int k = 0; k < w_->setup.hooks; ++k) lo = minv(lo, int(w_->setup.hook[k].pitch)), hi = maxv(hi, int(w_->setup.hook[k].pitch));
-                    h = hi > lo ? 0.25f + 0.75f * float(int(e.b) - lo) / float(hi - lo) : 0.5f;
-                }
-                audio_.needle(e.beat, h, p, 0.35f + 0.55f * e.w);
-            }
+            // Where it stands is where it is heard: a dry tick, no note, for notes are the bullets' alone; and those of one moment are one.
+            if (std::fabs(e.beat - tickBeat_) < 0.05) break;
+            tickBeat_ = e.beat;
+            audio_.shot(S::Tick2, 0.05f, clampv((e.pos.x - mine().pos.x) / 16, -0.95f, 0.95f), 0, e.beat);
             break;
         case Ev::Kill: {
             if (Foe(e.a) == Foe::Crackle) {
@@ -683,7 +688,7 @@ void Game::event(const sim::Event& e) {
             const int at = killRun_ % 18 < 10 ? killRun_ % 18 : 18 - killRun_ % 18;
             const float note = kStep[major][at % 5] + (at >= 5 ? 12.0f : 0.0f);
             if (big) sfx(S::PopBig, 0.36f, -3);
-            sfx(S::Pop, (big ? 0.30f : 0.24f) / (1 + 0.45f * killHeat_), note);
+            sfx(S::Pop, (big ? 0.24f : 0.18f) / (1 + 0.45f * killHeat_), note);
             killHeat_ = minv(killHeat_ + 1, 8.0f);
             if (e.w > 0.3f) sfx(S::Glass, 0.20f, 0);
             break;
@@ -771,7 +776,7 @@ void Game::event(const sim::Event& e) {
             break;
         }
         case Ev::Beam: sfx(S::Zap, 0.34f, -5); break;
-        case Ev::Laser: sfx(S::Zap, 0.13f, 0); break;
+        case Ev::Laser: sfx(S::Zap, 0.10f, 0); break;
         case Ev::SingleIn: if (!behind) sfx(S::Glass, 0.20f, 12), sfx(S::Whoosh, 0.16f, 7); break;
         case Ev::Single: {
             if (behind) break;
@@ -1089,8 +1094,8 @@ void Game::frame(float dt, Picture& p) {
             dustBeat_ = at;
             const int k = dustRun_ % 18 < 10 ? dustRun_ % 18 : 18 - dustRun_ % 18;
             static const bool tell = std::getenv("RV_SFX") != nullptr;
-            if (tell) std::printf("SFX %.3f %d %.3f 0 swarm %d\n", at, int(S::Pop), double(minv(0.036f + 0.007f * float(dusted_), 0.085f) / (1 + 0.05f * float(minv(dustRun_, 20)))), dusted_);
-            audio_.shot(S::Pop, minv(0.036f + 0.007f * float(dusted_), 0.085f) / (1 + 0.05f * float(minv(dustRun_, 20))), dustPan_, 12 + kStep[S::song(rec_ + 1).scale[2] == 4][k % 5] + (k >= 5 ? 12.0f : 0.0f), at);
+            if (tell) std::printf("SFX %.3f %d %.3f 0 swarm %d\n", at, int(S::Pop), double(minv(0.028f + 0.0055f * float(dusted_), 0.066f) / (1 + 0.05f * float(minv(dustRun_, 20)))), dusted_);
+            audio_.shot(S::Pop, minv(0.028f + 0.0055f * float(dusted_), 0.066f) / (1 + 0.05f * float(minv(dustRun_, 20))), dustPan_, 12 + kStep[S::song(rec_ + 1).scale[2] == 4][k % 5] + (k >= 5 ? 12.0f : 0.0f), at);
         }
     }
     dusted_ = 0;

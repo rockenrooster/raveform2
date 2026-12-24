@@ -63,7 +63,7 @@ void Voice::start(const Patch& patch, float midi, float velocity, float pan, flo
     on = held = true, going = false;
     age = 0;
     note = midi, from = patch.glide > 0 && fromMidi > 0 ? fromMidi : midi;
-    vel = velocity;
+    vel = velocity, level = 1;
     len = lengthSec > 0 ? lengthSec * kSr / float(kBlock) : 1e9f;
     const float an = (clampv(pan, -1.0f, 1.0f) + 1) * 0.25f * kPi;
     panL = std::cos(an) * 1.2f, panR = std::sin(an) * 1.2f;
@@ -130,7 +130,7 @@ void Voice::start(const Patch& patch, float midi, float velocity, float pan, flo
                 line->clear();
                 const int n = int(period);
                 float z = 0;
-                const float bright = 0.15f + 0.8f * patch.bright * (0.5f + 0.5f * velocity);
+                const float bright = minv(0.15f + 0.8f * patch.bright * (0.5f + 0.5f * velocity), 0.97f);
                 for (int i = 0; i < n + 2; ++i) {
                     z += (noise(seed) - z) * bright;
                     line->put(z);
@@ -164,8 +164,12 @@ void Voice::run(float* l, float* r, double beat, float cutMul, float bend) {
         case Kind::String: runString(out, bend); break;
         case Kind::Vox: runVox(out, bend); break;
     }
+    if (!(std::fabs(out[kBlock - 1][0]) + std::fabs(out[kBlock - 1][1]) < 60)) {  // it runs wild (or is no number any more): out with it, unheard
+        on = false;
+        return;
+    }
     const float e = amp.next();
-    float target = e * vel * p->gain;
+    float target = e * vel * level * p->gain;
     if (p->lfoAmp > 0) target *= 1 - p->lfoAmp * (0.5f + 0.5f * fastSin(p->lfoBeats > 0 ? float(fract(beat / double(p->lfoBeats))) : lfo));
     const float step = (target - gNow) * (1.0f / kBlock);
     float g = gNow;
@@ -274,7 +278,7 @@ void Voice::runFm(f4* out, float bend) {
 
 void Voice::runModal(f4* out) {
     const int vecs = (modes + 3) / 4;
-    const float hardness = 0.12f + 0.85f * p->bright * (0.4f + 0.6f * vel);
+    const float hardness = minv(0.12f + 0.85f * p->bright * (0.4f + 0.6f * vel), 0.97f);  // (at 2 the hammer would swing itself up)
     for (int s = 0; s < kBlock; ++s) {
         float x = 0;
         if (hit > 0) {

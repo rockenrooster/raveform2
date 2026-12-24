@@ -24,9 +24,11 @@ music, sounds, icon. The engines are this project's own: LACQUER (Vulkan 1.1 ren
 | A whole set through every screen, automatically | `build\dev\raveform2.exe --offscreen --silent --fixed --fresh --bot steady --flow` |
 | Determinism | `build\dev\raveform2_headless.exe same`; the same bits on a phone's ARM: `scripts\same-phone.ps1` (after an APK build) |
 | Sound into files (the PC stays silent) | `raveform2_headless.exe song n A\|B\|drop level seconds out.wav`, `demo n out.wav`, `medley out.wav`, `shots out.wav`; `python -I -B tools\hear.py x.wav --png x.png` |
-| After a change to a song or a voice: every part to its role's loudness, then rebuild | `scripts\levels.ps1` (one song's parts: `raveform2_headless.exe parts n`) |
+| After a change to a song, an instrument or a level: everything measured into place again and built (a minute and a half, in the background) | `scripts\tune-up.ps1` (= `levels.ps1`: parts to their role's loudness, every pitch of the ship's instruments to one strike; then `shots-mix.ps1 -Write`: the tune in front) ; one song's parts: `raveform2_headless.exe parts n` |
+| The tunes bar by bar, note names; do they sit in their chords | `raveform2_headless.exe lines [n]`; `raveform2_headless.exe check` |
 | Do the songs still please, as in play (the shots are the tune, the kick is quiet)? Against the first game's ten approved tracks; are the scores right | `scripts\ears.ps1 [-Songs 2,4] [-Level 2] [-Shots 4] [-Band 2]`; `raveform2_headless.exe check` |
-| Is every note of every tune a shot, at every gear, and none without shots; how loud the shots stand under the band (`-Write` sets `tune.inc`, then rebuild) | `raveform2_headless.exe played [n]`; `scripts\shots-mix.ps1 [-Write]` |
+| **Do the bullets sing?** In a bot's real play, for every bullet: how far its note stands in front of everything else at its moment, on a phone's speaker too, how even they are; the first game's figures are in the tool | `scripts\who-sings.ps1 [-Records 1,4,8] [-Phase part2\|drop\|boss] [-Side B]` |
+| Is every shot of every gear the right note of the tune, and no note without a shot | `raveform2_headless.exe played [n]` |
 | What each cut and mashup is worth (no trap among them) | `scripts\worth.ps1 [-Records 3,6] [-Seeds 6]` |
 | **The spirit in numbers:** how full the screen is, kills a minute, the first drop, who hits whom (DESIGN.md section 0 has the first game's) | `raveform2_headless.exe sim --record 3 --seeds 8 --skill 0 --why`; bar by bar: `--seeds 1 --trace` |
 | Which effects make the noise in a scene | `scripts\loud.ps1 -Record 5 [-Phase boss]` |
@@ -70,7 +72,8 @@ wrong on purpose), `--net-freeze ms` (one that stands still once). For measuring
   are felt at once, seen and heard; the game shows what combines; the tempo starts at 110 BPM and climbs.
 - **Keep the spirit of the first game** (the owner, 2026-12-23): DESIGN.md section 0 says what it is, with numbers. A screen full of small enemies that the
   player mows down, the song's own build and drop, pick-ups, big numbers, easy.
-- The bullets play the tune; the big kick drum comes from a cut (SIDECHAIN), all other kicks and thumps stay quiet (2026-12-23).
+- **Every bullet is a full note of the main tune, and nobody else plays one** (asked for three times, 2026-12-23: DESIGN.md section 8). Average loudness proves
+  nothing here: run `who-sings.ps1`. The big kick drum comes from a cut (SIDECHAIN), all other kicks and thumps stay quiet.
 - Music: melodic and pleasant like the first game's, never harsh. The ship: nothing that looks like an airplane.
 - You cannot hear or see motion: report measurements, not that something sounds good.
 

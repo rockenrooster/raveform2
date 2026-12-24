@@ -50,6 +50,10 @@ struct Step {
 
 struct ChordDef { int root = 0; int iv[6]; int n = 0; int bass = -1; };
 
+// What goes between the eighths of a tune when a thumb doubles the shots: a note of the chord a third or more below its neighbours; one deep note for the
+// whole bar; the note before, an octave down; a note of the chord on the way; the note three sixteenths ago, like an echo.
+enum class Fill : u8 { Under, Deep, Octave, Between, Echo };
+
 struct Song {
     const char* title = "";
     float bpm = 120;
@@ -58,19 +62,25 @@ struct Song {
     float swing = 0;            // 0..0.33 of a sixteenth
     std::vector<ChordDef> chords;  // one a bar
     std::vector<Part> parts;
-    const char* hook = "";      // the melody, for the swarm's melody waves
+    // The tune, which never rests, for every shot is its next note: eight bars of eight eighths (or of sixteen sixteenths) in steps of the scale; ' marks
+    // the strong ones, which carry the melody. writeLine() makes the notes of it.
+    const char* tune = "";
+    Fill fill = Fill::Under;
+    u8 line[kTune] = {};        // MIDI, one on every sixteenth
+    bool strong[kTune] = {};
     float hallSec = 2.6f;
 };
 
 constexpr int kSongs = 11;      // 0 the title's, 1..10 the records'
 const Song& song(int i);
 
-// What the rules need of a song: the note that begins on each sixteenth of the tune's eight bars (MIDI, 0: none), and on which sixteenths of two
-// bars each side's kick drum falls.
-struct Score { u8 tune[kTune]; u32 kick[2]; };
+// What the rules need of a song: the tune's note on each sixteenth of its eight bars (MIDI) and which of them are strong, and on which sixteenths of
+// two bars each side's kick drum falls.
+struct Score { u8 tune[kTune]; bool strong[kTune]; u32 kick[2]; };
 Score scoreOf(const Song& s);
 struct HookNote { float beat; u8 midi; float len; };
-int hookNotes(const Song& s, HookNote* out, int max);  // its thirty-two beats
+int hookNotes(const Song& s, HookNote* out, int max);  // the strong ones: what the swarm's melody waves write on the record
+bool writeLine(Song& s);        // the tune's 128 notes from its text; false: the text is wrong
 
 int patternSteps(const char* p);                            // its length in sixteenths
 void readPattern(const char* p, bool drum, std::vector<Step>& out);
